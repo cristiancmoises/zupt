@@ -58,7 +58,7 @@ impl FileIdentity {
     fn from_stat(entry: &libc::stat) -> Self {
         Self {
             dev: entry.st_dev as u64,
-            ino: entry.st_ino as u64,
+            ino: entry.st_ino,
         }
     }
 
@@ -68,7 +68,7 @@ impl FileIdentity {
 
     #[cfg(target_os = "macos")]
     fn matches_stat(&self, entry: &libc::stat) -> bool {
-        self.dev == entry.st_dev as u64 && self.ino == entry.st_ino as u64
+        self.dev == entry.st_dev as u64 && self.ino == entry.st_ino
     }
 }
 
