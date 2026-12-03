@@ -144,14 +144,29 @@ fn key_files_roundtrip_unicode_paths_and_protect_recipient_aliases() -> io::Resu
         }
     }
     let directory = Scratch::new()?;
-    let private_path = directory.path("ação-私.key");
-    let public_path = directory.path("ação-公.pub");
+    let keys = directory.0.join("keys");
+    fs::create_dir(&keys)?;
+    #[cfg(unix)]
+    std::os::unix::fs::symlink("keys", directory.0.join("selected"))?;
+    #[cfg(windows)]
+    {
+        let junction = std::process::Command::new("cmd.exe")
+            .args(["/d", "/c", "mklink", "/j", "selected", "keys"])
+            .current_dir(&directory.0)
+            .output()?;
+        assert!(junction.status.success(), "{junction:?}");
+    }
+    let private_path = directory.path("keys/ação-私.key");
+    let public_path = directory.path("keys/ação-公.pub");
+    let selected_private = directory.path("selected/ação-私.key");
+    let selected_public = directory.path("selected/ação-公.pub");
+    let public_file = keys.join("ação-公.pub");
     let image = directory.path("image.raw");
     let archive = directory.path("archive");
     fs::write(directory.0.join("image.raw"), b"normal image")?;
     let peer = directory.0.join("prior public peer");
     fs::write(&peer, b"prior public key")?;
-    fs::hard_link(&peer, directory.0.join("ação-公.pub"))?;
+    fs::hard_link(&peer, &public_file)?;
     unsafe {
         let mut generated = OwnedKey(ptr::null_mut());
         assert_eq!(
@@ -167,24 +182,24 @@ fn key_files_roundtrip_unicode_paths_and_protect_recipient_aliases() -> io::Resu
             0
         );
         assert_eq!(fs::read(&peer)?, b"prior public key");
-        assert_ne!(
-            fs::read(directory.0.join("ação-公.pub"))?,
-            b"prior public key"
-        );
+        assert_ne!(fs::read(&public_file)?, b"prior public key");
         let mut private = OwnedKey(ptr::null_mut());
         let mut public = OwnedKey(ptr::null_mut());
         assert_eq!(
-            zuptsdk_privkey_load(private_path.as_ptr(), &mut private.0),
+            zuptsdk_privkey_load(selected_private.as_ptr(), &mut private.0),
             0
         );
-        assert_eq!(zuptsdk_pubkey_load(public_path.as_ptr(), &mut public.0), 0);
+        assert_eq!(
+            zuptsdk_pubkey_load(selected_public.as_ptr(), &mut public.0),
+            0
+        );
         let other_public = directory.path("copy.pub");
         assert_eq!(
             zuptsdk_keypair_save_public(private.0, other_public.as_ptr()),
             0
         );
         let expected = fs::read(directory.0.join("copy.pub"))?;
-        assert!(expected == fs::read(directory.0.join("ação-公.pub"))?);
+        assert_eq!(expected, fs::read(&public_file)?);
 
         let backup = |source: &CString, output: &CString| {
             zuptsdk_disk_backup(
@@ -199,7 +214,7 @@ fn key_files_roundtrip_unicode_paths_and_protect_recipient_aliases() -> io::Resu
         assert_ne!(backup(&public_path, &archive), 0);
         assert!(!directory.0.join("archive").exists());
         assert_ne!(backup(&image, &public_path), 0);
-        assert!(expected == fs::read(directory.0.join("ação-公.pub"))?);
+        assert_eq!(expected, fs::read(&public_file)?);
     }
     Ok(())
 }

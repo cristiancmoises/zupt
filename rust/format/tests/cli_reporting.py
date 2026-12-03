@@ -41,7 +41,9 @@ def main():
     for name in ("pq-only", "pq-sdk", "pq-box", "argon2id"):
         assert caps[name] == "enabled", caps
     assert caps["vv-level"] == (
-        "enabled" if sys.platform.startswith("linux") else "disabled"
+        "enabled"
+        if sys.platform.startswith("linux") or sys.platform in ("darwin", "win32")
+        else "disabled"
     ), caps
     help_text = subprocess.run(
         [cli, "help"], capture_output=True, text=True, timeout=5, check=True
@@ -57,7 +59,7 @@ def main():
         assert flag in help_text, flag
     assert "-p, --password [TEXT]" in help_text
     assert "prompt when TEXT is omitted" in help_text
-    if sys.platform.startswith("linux"):
+    if sys.platform.startswith("linux") or sys.platform in ("darwin", "win32"):
         for flag in ("--solid", "--dedup", "--comment-file", "--threads", "--kdf"):
             assert flag in help_text, flag
         assert "[-o DIR]" in help_text and "current directory" in help_text

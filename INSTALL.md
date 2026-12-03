@@ -1,7 +1,8 @@
 # Installing ZUPT
 
-The current development checkout defaults to Rust on Linux and requires Rust/Cargo
-1.93 or later. The migration is not yet complete on Windows or macOS. Release
+The current development checkout defaults to Rust on Linux and macOS and requires
+Rust/Cargo 1.93 or later. Native Windows builds use the MSVC script below.
+Platform and release qualification remain in progress. Release
 downloads and pinned recipe checksums below describe the published 5.2.10
 artifacts; they do not identify a published Rust migration release.
 
@@ -131,6 +132,27 @@ sudo pacman -S base-devel rust gzip
 
 Package names can differ by distribution release. These commands are examples,
 not a statement that 5.2.10 has been accepted into each distribution repository.
+
+### Native Windows development build
+
+Use PowerShell 7.2 or later in an x64 MSVC developer environment with the Windows
+SDK and Rust 1.93.0 for `x86_64-pc-windows-msvc` already installed. From this source
+checkout, choose a new output directory and run:
+
+```powershell
+./scripts/build-rust-windows.ps1 -OutputDirectory out/windows-rust
+./tests/test_windows_rust_products.ps1 -Products out/windows-rust
+```
+
+The script builds offline with the committed lockfiles. It rejects existing
+output directories and Rust compiler flag overrides, and selects the static CRT.
+Output includes `bin/zupt.exe`, `bin/zuptsdk.dll`, `include/zuptsdk.h`,
+`lib/zuptsdk.lib` (DLL import library), and `lib/zuptsdk-static.lib` (static library).
+Static C consumers use `/MT` and the libraries recorded in
+`lib/native-static-libs.txt`. The product test compiles independent C callers
+against both SDK forms and tests CLI round trips and runtime dependencies.
+Native Windows qualification is still in progress. Redistribution must also
+include the project and dependency notices described in [DISTRIBUTION.md](DISTRIBUTION.md).
 
 ## Build and test from source
 

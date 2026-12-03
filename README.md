@@ -8,9 +8,10 @@ containers, supports multithreaded operation and provides a Python/Qt desktop
 interface.
 
 This development checkout builds the Rust CLI and C ABI SDK by default on
-Linux. The migration is still in progress: Rust Windows/macOS support and the
-remaining release gates are not complete. Published release packages and pinned
-downstream recipes retain their original implementation and verification scope.
+Linux and macOS. Windows has a native MSVC build script. The migration remains
+in progress: native disk I/O, Windows products and release packages still need
+qualification. Published release packages and pinned downstream recipes retain
+their original implementation and verification scope.
 
 [Downloads](https://github.com/cristiancmoises/zupt/releases/latest) ·
 [Installation](INSTALL.md) · [User guide](docs/USER_GUIDE.md) ·
@@ -91,6 +92,8 @@ make check
 make sdk
 ```
 
+These Make commands apply to Linux and macOS. For native Windows builds, see
+[the MSVC instructions](INSTALL.md#native-windows-development-build).
 Build artifacts use `build/rust`; set `RUST_TARGET_DIR` to use another location.
 `make c-reference` builds the independent C oracle in `build/c-reference/zupt`.
 `make IMPLEMENTATION=c` explicitly selects the C CLI and SDK. The Python/Qt

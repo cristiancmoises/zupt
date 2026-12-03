@@ -2,12 +2,12 @@
 
 Public C ABI for the [ZUPT](https://github.com/cristiancmoises/zupt) backup compression library.
 
-Provides post-quantum encrypted compression as a stable, embeddable shared library, independent of the `zupt` CLI. The default Linux implementation uses the Rust archive engine and bundled, pinned Rust cryptography dependencies; it does not invoke the C CLI.
+Provides post-quantum encrypted compression as a stable, embeddable shared library, independent of the `zupt` CLI. The default implementation uses the Rust archive engine and bundled, pinned Rust cryptography dependencies; it does not invoke the C CLI.
 
 - **Version:** 1.0.0
 - **Licenses:** see [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md), the source headers, and installed dependency notices. The Rust and C implementations use different dependency sets.
-- **ABI:** Stable across 1.x via versioned symbols (`ZUPTSDK_1.0`)
-- **Public header:** C99, usable from C++17; Rust implementation on Linux, retained C11 reference implementation
+- **ABI:** Stable across 1.x; ELF symbols are versioned as `ZUPTSDK_1.0`
+- **Public header:** C99, usable from C++17; Rust implementation with Linux, macOS and Windows adapters, retained C11 reference implementation
 
 This in-tree compatibility SDK is named **libzuptsdk**. It is not the separately
 packaged **libvuptsdk** dependency used by the CLI's optional `WITH_SDK=1`
@@ -22,12 +22,14 @@ callbacks, buffer ownership, errors, disk images, progress and secure buffers.
 Builds use `--locked --offline`; `make sdk-install` includes the original
 bundled-crate license files. No provider library is downloaded during a build.
 
-The current Rust SDK is Linux-only. Its callback interface stages data rather
-than implementing an incremental decoder. The v1 extraction calls do not take
+Native Make builds produce Linux ELF and macOS dylib/static libraries. The
+[Windows MSVC script](../INSTALL.md#native-windows-development-build) produces
+a DLL, import library and static library with the same 55 public entry points.
+Its callback interface stages data rather than implementing an incremental decoder. The v1 extraction calls do not take
 an options argument, so their Rust implementation enforces a 16 GiB default
 maximum decompressed size. Password writes retain the SDK's PBKDF2 format;
 the Rust CLI's default Argon2id choice does not change that ABI behavior.
-Native Windows/macOS support and release qualification remain unfinished.
+Native Windows product verification and broader platform/release qualification remain unfinished.
 
 ## Features
 
@@ -109,7 +111,7 @@ with zuptsdk.Context() as ctx:
 ```sh
 git clone https://github.com/cristiancmoises/zupt
 cd zupt
-make            # builds the Rust CLI on Linux (Rust/Cargo >= 1.93)
+make            # builds the Rust CLI on Linux/macOS (Rust/Cargo >= 1.93)
 make sdk        # builds libzuptsdk.so.1.0.0 + libzuptsdk.a + zuptsdk.pc
 make sdk-test   # SDK runtime tests and focused regression groups
 sudo make sdk-install PREFIX=/usr/local
@@ -117,8 +119,10 @@ sudo make sdk-install PREFIX=/usr/local
 
 This SDK is built from source via `make sdk`; the previously vendored prebuilt
 `vendor/zuptsdk/libzuptsdk.so` has been removed from the tree. Build output is
-written below the ignored `sdk/build/` directory and is never part of Git or an
-upstream source archive.
+written by Cargo below `build/rust/` (`RUST_TARGET_DIR` overrides that location).
+Make publishes the selected shared/static libraries, library symlinks and
+pkg-config metadata in `sdk/build/` for consumers. macOS builds use `.dylib`
+files instead of `.so`. Generated output is excluded from Git and source archives.
 
 ### Retained C implementation checks
 

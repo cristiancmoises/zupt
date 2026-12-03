@@ -10,9 +10,13 @@ use zupt_linux_io::FileIdentity as KeyIdentity;
 pub(super) struct Key(pub(super) RecipientKey, pub(super) Option<KeyIdentity>);
 fn public(key: &Key) -> Result<Key> {
     let encoded = key.0.public_bytes()?;
+    #[cfg(unix)]
+    let identity = key.1.clone();
+    #[cfg(windows)]
+    let identity = key.1;
     Ok(Key(
         RecipientKey::read(encoded.as_slice(), Mode::Hybrid, false)?,
-        key.1.clone(),
+        identity,
     ))
 }
 #[cfg(unix)]
@@ -30,7 +34,7 @@ fn open_key(path: &Path) -> Result<(File, KeyIdentity)> {
 
 #[cfg(windows)]
 fn open_key(path: &Path) -> Result<(File, KeyIdentity)> {
-    let input = zupt_linux_io::open_regular(path)?;
+    let input = zupt_linux_io::open_credential(path)?;
     let identity = zupt_linux_io::file_identity(&input)?;
     Ok((input, identity))
 }

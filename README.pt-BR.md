@@ -9,9 +9,10 @@ criptografia autenticada opcional. Reúne arquivos e diretórios em contêineres
 de desktop em Python/Qt.
 
 Esta árvore de desenvolvimento compila a CLI e a SDK com ABI C em Rust por
-padrão no Linux. A migração continua em andamento: o suporte Rust para Windows
-e macOS e as verificações restantes de lançamento ainda não estão completos.
-Pacotes publicados e receitas fixadas mantêm sua implementação e validação originais.
+padrão no Linux e no macOS. O Windows tem um script de compilação nativa com
+MSVC. A migração continua em andamento: a E/S nativa de discos, os produtos
+Windows e os pacotes de lançamento ainda precisam de validação. Pacotes publicados
+e receitas fixadas mantêm sua implementação e validação originais.
 
 [Downloads](https://github.com/cristiancmoises/zupt/releases/latest) ·
 [Instalação](INSTALL.md) · [Guia de usuário](docs/GUIA_USUARIO.pt-BR.md) ·
@@ -93,6 +94,8 @@ make check
 make sdk
 ```
 
+Esses comandos Make se aplicam ao Linux e ao macOS. Para o Windows nativo,
+consulte as [instruções MSVC](INSTALL.md#native-windows-development-build).
 Os artefatos ficam em `build/rust`; `RUST_TARGET_DIR` seleciona outro local.
 `make c-reference` compila a referência C em `build/c-reference/zupt`.
 `make IMPLEMENTATION=c` seleciona explicitamente a CLI e a SDK em C.

@@ -59,14 +59,6 @@ jobs:
         run: rustup target add x86_64-pc-windows-msvc
       - name: Audit source before building
         run: bash scripts/check-source-only.sh
-      - name: Check Windows adapters from macOS
-        if: runner.os == 'macOS'
-        run: |
-          # Type and lint checks complement the Windows runtime jobs below.
-          cargo clippy --locked --offline --target x86_64-pc-windows-msvc \
-            --manifest-path rust/format/Cargo.toml -p zupt-format -p zupt-linux-io --all-targets -- -D warnings
-          cargo clippy --locked --offline --target x86_64-pc-windows-msvc \
-            --manifest-path rust/sdk/Cargo.toml --all-targets -- -D warnings
       - name: Windows product script syntax
         if: runner.os == 'Windows'
         shell: pwsh
@@ -150,8 +142,14 @@ jobs:
             -L"$stage/usr/local/lib" -lzuptsdk -Wl,-rpath,"$stage/usr/local/lib" -o "$stage/installed-sdk-abi"
           "$stage/installed-sdk-abi"
 
+      - name: macOS raw disk I/O on owned virtual images
+        if: runner.os == 'macOS'
+        timeout-minutes: 6
+        run: python3 tests/test_macos_virtual_disk.py "$PWD/zupt"
+
       - name: Windows native products and C callers
         if: runner.os == 'Windows'
+        timeout-minutes: 15
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -182,6 +180,26 @@ jobs:
           $products = Join-Path $work 'products'
           & ./scripts/build-rust-windows.ps1 -OutputDirectory $products
           & ./tests/test_windows_rust_products.ps1 -Products $products
+          $diskFixture = Join-Path $work 'virtual-disk.exe'
+          $diskObject = Join-Path $work 'virtual-disk.obj'
+          & cl.exe /nologo /TC /std:c11 /W4 /WX "/Fe$diskFixture" "/Fo$diskObject" tests/test_windows_virtual_disk.c virtdisk.lib ole32.lib
+          if ($LASTEXITCODE -ne 0) { throw 'Virtual disk fixture build failed' }
+          $cli = Join-Path $products 'bin/zupt.exe'
+          $version = & $cli --version
+          if ($LASTEXITCODE -ne 0 -or ($version -join "`n") -notmatch '(?m)^Implementation: Rust(?:;|$)') {
+            throw 'Virtual disk verification requires the Rust CLI'
+          }
+          & $diskFixture $cli
+          if ($LASTEXITCODE -ne 0) { throw 'Read-only owned VHD verification failed' }
+
+      - name: Check Windows adapters from macOS
+        if: runner.os == 'macOS'
+        run: |
+          # Type and lint checks complement the Windows runtime jobs below.
+          cargo clippy --locked --offline --target x86_64-pc-windows-msvc \
+            --manifest-path rust/format/Cargo.toml -p zupt-format -p zupt-linux-io --all-targets -- -D warnings
+          cargo clippy --locked --offline --target x86_64-pc-windows-msvc \
+            --manifest-path rust/sdk/Cargo.toml --all-targets -- -D warnings
 
   macos-checks:
     name: macOS source-check diagnostics

@@ -25,14 +25,16 @@ GitHub is the canonical source and release host. Packaging must never fetch
 
 ## Rust migration checkout
 
-The working source defaults to the Rust CLI and C ABI SDK on Linux and needs
-Rust/Cargo 1.93 or newer. Dependencies are bundled source and builds run offline
+The working source defaults to the Rust CLI and C ABI SDK on Linux and macOS
+and needs Rust/Cargo 1.93 or newer. Windows uses the native MSVC build script
+in `scripts/build-rust-windows.ps1`. Dependencies are bundled source and builds run offline
 with the committed lockfiles. The dependency license installer must accompany
 Rust CLI and SDK packages. `IMPLEMENTATION=c` retains the C reference for
 archive interoperability and regression checks.
 
-This migration has not qualified new release artifacts. Windows/macOS Rust
-support and CI/package validation remain incomplete. Historical signed tags
+This migration has not qualified new release artifacts. Native disk I/O,
+Windows products and CI/package validation remain incomplete. Migration-branch
+CI builds and tests Windows ZIP and macOS DMG packages without uploading them. Historical signed tags
 and pinned release recipes retain their original implementation and evidence;
 do not describe those C artifacts as Rust builds. The release requirements
 below still apply to any newly proposed artifacts.
