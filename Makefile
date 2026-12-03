@@ -296,8 +296,10 @@ rust-sdk-shared: rust-sdk
 	cd "$(RUST_RELEASE_DIR)" && ln -sfn libzuptsdk.so.1.0.0 libzuptsdk.so.1
 	cd "$(RUST_RELEASE_DIR)" && ln -sfn libzuptsdk.so.1 libzuptsdk.so
 
-# Public ABI tests use the unchanged C header and a disposable private directory.
+# Rust API tests and C callers cover the same public ABI.
 test-rust-sdk: rust-sdk-shared
+	$(CARGO) test --locked --offline $(RUST_TARGET_FLAG) --jobs $(RUST_BUILD_JOBS) \
+		--manifest-path rust/sdk/Cargo.toml --target-dir "$(RUST_TARGET_DIR)" --all-targets
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isdk/include $(LDFLAGS) rust/sdk/tests/abi.c \
 		-L"$(RUST_RELEASE_DIR)" -lzuptsdk $(LDLIBS) -o "$(RUST_RELEASE_DIR)/test_sdk_abi"
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isdk/include $(LDFLAGS) rust/sdk/tests/files.c \

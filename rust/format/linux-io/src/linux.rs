@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Linux kernel calls needed for publishing validated archives and disk images.
-#![cfg(target_os = "linux")]
 #![deny(unsafe_code)]
 
 use std::{

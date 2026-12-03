@@ -13,4 +13,4 @@ pub mod posix;
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
-pub use windows::fill_random;
+pub use windows::{fill_random, scratch_file};

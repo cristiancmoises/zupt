@@ -12,8 +12,20 @@ mod comment;
 mod entropy;
 #[cfg(target_os = "linux")]
 pub mod extract;
+#[cfg(target_os = "macos")]
+#[path = "extract/posix.rs"]
+pub mod extract;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[path = "extract/members.rs"]
+mod extract_members;
+#[cfg(all(target_os = "linux", test))]
+#[path = "extract/posix.rs"]
+mod posix_extract;
 pub use comment::ArchiveComment;
 #[cfg(target_os = "linux")]
+pub mod disk;
+#[cfg(target_os = "macos")]
+#[path = "disk/regular.rs"]
 pub mod disk;
 pub mod index;
 pub mod info;
@@ -22,6 +34,11 @@ mod lz_encode;
 mod lzh;
 pub mod password;
 pub mod pq;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub mod private_file;
+#[cfg(all(target_os = "linux", test))]
+#[path = "disk/regular.rs"]
+mod regular_disk;
 mod sha256;
 mod solid;
 pub mod store;

@@ -6,7 +6,7 @@ mod merge;
 use std::{
     ffi::{CStr, CString, OsStr},
     fs::{self, DirBuilder, File, Metadata, OpenOptions},
-    io::{self, Read, Seek, Write},
+    io::{self, Read, Seek},
     os::{
         fd::AsRawFd,
         unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
@@ -281,26 +281,7 @@ fn same_inode(left: &Metadata, right: &Metadata) -> bool {
     left.dev() == right.dev() && left.ino() == right.ino()
 }
 
-struct StagedFile(File);
-
-impl Write for StagedFile {
-    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
-        self.0.write(data)
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        self.0.sync_all()
-    }
-}
-
-/// Restore a verified archive into a directory, publishing its staged tree only
-/// after every member has passed archive integrity checks.
-pub struct ExtractOptions<'a> {
-    pub threads: usize,
-    pub allow_legacy: bool,
-    pub key: Option<&'a crate::password::PasswordKeyring>,
-    pub max_decompressed: u64,
-}
+pub use crate::extract_members::ExtractOptions;
 
 pub fn extract_to_dir<R: Read + Seek>(
     input: &mut R,
@@ -359,34 +340,16 @@ fn restore<R: Read + Seek>(
     input: &mut R,
     destination: Destination,
     options: ExtractOptions<'_>,
-    mut on_member: impl FnMut(&crate::index::Entry) -> io::Result<()>,
-    mut on_progress: impl FnMut(u64, u64) -> io::Result<()>,
+    on_member: impl FnMut(&crate::index::Entry) -> io::Result<()>,
+    on_progress: impl FnMut(u64, u64) -> io::Result<()>,
 ) -> io::Result<crate::store::RestoreSummary> {
-    let ExtractOptions {
-        threads,
-        allow_legacy,
-        key,
-        max_decompressed,
-    } = options;
     let mut stage = destination.stage()?;
     let root = stage.tree().join(&destination.suffix);
     DirBuilder::new()
         .recursive(true)
         .mode(0o755)
         .create(&root)?;
-    let mut processed = 0u64;
     let open = |entry: &crate::index::Entry| {
-        processed = processed.checked_add(entry.original_size).ok_or_else(|| {
-            io::Error::new(io::ErrorKind::InvalidData, "decompressed size overflow")
-        })?;
-        if max_decompressed != 0 && processed > max_decompressed {
-            return Err(io::Error::new(
-                io::ErrorKind::FileTooLarge,
-                "decompressed size exceeds limit",
-            ));
-        }
-        on_member(entry)?;
-        on_progress(processed, 0)?;
         let path = root.join(&entry.path);
         DirBuilder::new().recursive(true).mode(0o755).create(
             path.parent()
@@ -397,13 +360,8 @@ fn restore<R: Read + Seek>(
             .create_new(true)
             .mode(0o600)
             .open(path)
-            .map(StagedFile)
     };
-    let result = match key {
-        Some(key) => crate::store::restore_with_password(input, open, key)?,
-        None => crate::store::restore_with_policy(input, open, threads, allow_legacy)?,
-    };
-    on_progress(processed, processed)?;
+    let result = crate::extract_members::restore(input, options, on_member, on_progress, open)?;
     stage.publish(&destination)?;
     Ok(result)
 }

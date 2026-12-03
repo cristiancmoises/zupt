@@ -108,3 +108,6 @@ pub unsafe extern "C" fn zuptsdk_disk_restore(
         Ok(())
     })
 }
+
+#[cfg(test)]
+mod tests;

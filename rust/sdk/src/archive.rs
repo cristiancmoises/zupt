@@ -341,13 +341,10 @@ pub unsafe extern "C" fn zuptsdk_compress_stream(
             .to_str()
             .ok_or_else(|| invalid("archive member name is not UTF-8"))?;
         let mut ops = Ops::new(ctx, opts, pw, key)?;
-        let root = std::env::temp_dir();
-        let stage = stage::Stage::new(&root)?;
-        let mut source = stage.create()?;
+        let mut source = stage::scratch()?;
         ops.staged_bytes = drain(input, input_ud, &mut source, &ops)?;
         let mut source_reader = rewind_scratch(source)?;
-        let destination = stage::Stage::new(&root)?;
-        let mut archive = destination.create()?;
+        let mut archive = stage::scratch()?;
         write_archive_single(
             &ops,
             &mut archive,
@@ -384,8 +381,7 @@ pub unsafe extern "C" fn zuptsdk_decompress_stream(
     operation(ctx, || {
         let emit = output.ok_or_else(|| invalid("null write callback"))?;
         let mut ops = Ops::new(ctx, ptr::null(), pw, key)?;
-        let stage = stage::Stage::new(&std::env::temp_dir())?;
-        let mut archive = stage.create()?;
+        let mut archive = stage::scratch()?;
         ops.staged_bytes = drain(input, input_ud, &mut archive, &ops)?;
         let mut archive_reader = rewind_scratch(archive)?;
         let data = extract(&ops, &mut archive_reader)?;

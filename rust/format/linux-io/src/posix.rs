@@ -66,31 +66,136 @@ pub fn mkdir(parent: &File, name: &CStr, mode: u32) -> io::Result<()> {
     syscall_result(rc)
 }
 
+/// Restore owner access to a newly created directory inside a protected parent.
+/// The caller must ensure other users cannot replace its entry while repairing
+/// umask-stripped permissions. The syscall never follows a symlink.
+#[cfg(target_os = "macos")]
+pub fn set_directory_mode(parent: &File, name: &CStr, mode: libc::mode_t) -> io::Result<()> {
+    check_leaf(name)?;
+    #[expect(
+        unsafe_code,
+        reason = "fchmodat requires a live descriptor and C string"
+    )]
+    // SAFETY: the single-component name and parent remain live throughout.
+    // AT_SYMLINK_NOFOLLOW prevents a substituted link from changing its target.
+    let rc = unsafe {
+        libc::fchmodat(
+            parent.as_raw_fd(),
+            name.as_ptr(),
+            mode & 0o777,
+            libc::AT_SYMLINK_NOFOLLOW,
+        )
+    };
+    syscall_result(rc)
+}
+
 /// Pin an existing child directory without following a symlink. Linux O_PATH
 /// does not require read permission; Darwin uses O_RDONLY and does.
 pub fn pin_private_dir(parent: &File, name: &CStr) -> io::Result<File> {
     check_leaf(name)?;
+    open_directory_at(parent, name)
+}
+
+/// Pin the parent of an open directory when traversing an explicit ".." in a
+/// caller-supplied path.
+pub fn parent_directory(parent: &File) -> io::Result<File> {
+    open_directory_at(parent, c"..")
+}
+
+fn open_directory_at(parent: &File, name: &CStr) -> io::Result<File> {
     #[cfg(target_os = "linux")]
-    let flags = libc::O_PATH | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
+    let flags = libc::O_PATH | libc::O_DIRECTORY | libc::O_NOFOLLOW;
     #[cfg(target_os = "macos")]
-    let flags = libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
+    let flags = libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW;
+    open_existing_at(parent, name, flags)
+}
+
+fn open_existing_at(parent: &File, name: &CStr, flags: libc::c_int) -> io::Result<File> {
     #[expect(
         unsafe_code,
-        reason = "libc variadic openat requires an explicit C call"
+        reason = "libc openat requires a live descriptor and C string"
     )]
-    // SAFETY: the descriptor and name remain live; platform flags request a
-    // no-follow directory descriptor with close-on-exec set.
-    let fd = unsafe { libc::openat(parent.as_raw_fd(), name.as_ptr(), flags) };
+    // SAFETY: the validated name and parent remain live. Callers supply only
+    // non-creating open flags, so no variadic mode argument is needed.
+    let fd = unsafe { libc::openat(parent.as_raw_fd(), name.as_ptr(), flags | libc::O_CLOEXEC) };
     if fd < 0 {
         return Err(io::Error::last_os_error());
     }
-    #[expect(
-        unsafe_code,
-        reason = "the successful openat descriptor is uniquely owned"
-    )]
-    // SAFETY: openat returned a new descriptor, and this transfers its unique
-    // ownership to File exactly once.
+    #[expect(unsafe_code, reason = "openat returned a new owned descriptor")]
+    // SAFETY: fd was just opened and transfers into File exactly once.
     Ok(unsafe { File::from_raw_fd(fd) })
+}
+
+fn check_opened(file: File, before: &libc::stat) -> io::Result<File> {
+    use std::os::unix::fs::MetadataExt;
+    let metadata = file.metadata()?;
+    if metadata.dev() as libc::dev_t != before.st_dev
+        || metadata.ino() as libc::ino_t != before.st_ino
+        || (metadata.mode() as libc::mode_t & libc::S_IFMT) != (before.st_mode & libc::S_IFMT)
+    {
+        return Err(io::Error::other("file changed while opening"));
+    }
+    Ok(file)
+}
+
+/// Hold a regular file or symlink itself for identity checks during replacement.
+pub fn pin_entry(parent: &File, name: &CStr) -> io::Result<File> {
+    let before = stat(parent, name)?;
+    if !matches!(before.st_mode & libc::S_IFMT, libc::S_IFREG | libc::S_IFLNK) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "expected a file or link",
+        ));
+    }
+    #[cfg(target_os = "linux")]
+    let flags = libc::O_PATH | libc::O_NOFOLLOW;
+    #[cfg(target_os = "macos")]
+    let flags = libc::O_EVTONLY | libc::O_SYMLINK | libc::O_NONBLOCK | libc::O_NOCTTY;
+    check_opened(open_existing_at(parent, name, flags)?, &before)
+}
+
+/// Open a regular input after inspecting its leaf without following a symlink.
+/// A changed result is discarded before reading from the descriptor.
+pub fn open_regular(parent: &File, name: &CStr) -> io::Result<File> {
+    let before = stat(parent, name)?;
+    if before.st_mode & libc::S_IFMT != libc::S_IFREG {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "expected a regular file",
+        ));
+    }
+    let flags = libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY;
+    check_opened(open_existing_at(parent, name, flags)?, &before)
+}
+
+/// Atomically move an entry between open directories without overwriting an
+/// existing name. This supports both directories and regular files.
+pub fn rename_new(from: &File, old: &CStr, to: &File, new: &CStr) -> io::Result<()> {
+    check_leaf(old)?;
+    check_leaf(new)?;
+    #[cfg(target_os = "linux")]
+    {
+        crate::rename_new(from, old, to, new)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        #[expect(
+            unsafe_code,
+            reason = "Darwin renameatx_np requires live descriptors and names"
+        )]
+        // SAFETY: names and descriptors stay live during the call. RENAME_EXCL
+        // performs the no-replace check atomically for files and directories.
+        let rc = unsafe {
+            libc::renameatx_np(
+                from.as_raw_fd(),
+                old.as_ptr(),
+                to.as_raw_fd(),
+                new.as_ptr(),
+                libc::RENAME_EXCL,
+            )
+        };
+        syscall_result(rc)
+    }
 }
 
 /// Create and open a new regular file exclusively, relative to an open parent.
@@ -126,6 +231,16 @@ pub fn create_file(parent: &File, name: &CStr, mode: u32) -> io::Result<File> {
 
 /// Return metadata for a child without following a symlink.
 pub fn stat(parent: &File, name: &CStr) -> io::Result<libc::stat> {
+    stat_at(parent, name, libc::AT_SYMLINK_NOFOLLOW)
+}
+
+/// Inspect a leaf's target solely for identifying aliases; publication and
+/// mutable operations continue to address the leaf itself.
+pub fn stat_follow(parent: &File, name: &CStr) -> io::Result<libc::stat> {
+    stat_at(parent, name, 0)
+}
+
+fn stat_at(parent: &File, name: &CStr, flags: libc::c_int) -> io::Result<libc::stat> {
     check_leaf(name)?;
     let mut metadata = MaybeUninit::<libc::stat>::uninit();
     #[expect(unsafe_code, reason = "fstatat writes the platform stat structure")]
@@ -136,7 +251,7 @@ pub fn stat(parent: &File, name: &CStr) -> io::Result<libc::stat> {
             parent.as_raw_fd(),
             name.as_ptr(),
             metadata.as_mut_ptr(),
-            libc::AT_SYMLINK_NOFOLLOW,
+            flags,
         )
     };
     syscall_result(rc)?;
@@ -156,6 +271,22 @@ pub fn remove(parent: &File, name: &CStr, is_dir: bool) -> io::Result<()> {
     // SAFETY: the descriptor and name remain valid during unlinkat; the only
     // path component is the validated leaf and unlinkat does not follow it.
     let rc = unsafe { libc::unlinkat(parent.as_raw_fd(), name.as_ptr(), flags) };
+    syscall_result(rc)
+}
+
+/// Atomically replace a destination entry using pinned source and destination
+/// directories. Both names must be single components.
+pub fn rename_replace(from: &File, old: &CStr, to: &File, new: &CStr) -> io::Result<()> {
+    check_leaf(old)?;
+    check_leaf(new)?;
+    #[expect(
+        unsafe_code,
+        reason = "renameat requires live descriptors and C strings"
+    )]
+    // SAFETY: both descriptors and both validated names stay live for renameat.
+    // The POSIX call does not retain their pointers or follow either leaf.
+    let rc =
+        unsafe { libc::renameat(from.as_raw_fd(), old.as_ptr(), to.as_raw_fd(), new.as_ptr()) };
     syscall_result(rc)
 }
 

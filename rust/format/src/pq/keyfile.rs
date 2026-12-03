@@ -1,35 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Stage complete recipient key files and publish them without replacing a name.
 use super::{Mode, RecipientKey};
+#[cfg(target_os = "macos")]
+use crate::private_file::random_name;
+use crate::private_file::{same_entry, PrivateDirectory};
 use std::{
     ffi::{CStr, CString},
-    fs::{self, File, Metadata},
-    io::{self, Read, Write},
-    os::unix::fs::{MetadataExt, PermissionsExt},
+    fs::{self, File},
+    io::{self, Write},
+    os::unix::fs::PermissionsExt,
     path::Path,
 };
 use zupt_linux_io::posix;
-
-fn random_name() -> io::Result<CString> {
-    let mut bytes = [0; 16];
-    crate::entropy::open()?.read_exact(&mut bytes)?;
-    Ok(CString::new(format!(
-        ".zupt-{:032x}.tmp",
-        u128::from_be_bytes(bytes)
-    ))?)
-}
-
-fn same_entry(entry: &libc::stat, file: &Metadata) -> bool {
-    entry.st_dev == file.dev() as libc::dev_t && entry.st_ino == file.ino() as libc::ino_t
-}
-
-fn remove_if_same(parent: &File, name: &CStr, expected: &libc::stat, directory: bool) {
-    if let Ok(entry) = posix::stat(parent, name) {
-        if (entry.st_dev, entry.st_ino) == (expected.st_dev, expected.st_ino) {
-            let _ = posix::remove(parent, name, directory);
-        }
-    }
-}
 
 /// A pinned output directory and key names checked for collisions before generation.
 pub struct KeyDestination {
@@ -117,19 +99,13 @@ impl KeyDestination {
     }
 }
 
-struct Shell {
-    name: CString,
-    opened: File,
-    identity: libc::stat,
-}
-
 struct Workspace<'a> {
     destination: &'a KeyDestination,
     storage: Storage,
 }
 
 enum Storage {
-    Private(Shell),
+    Private(PrivateDirectory),
     // A restrictive umask can make a newly created directory impossible to open on Darwin.
     // On clone-capable filesystems, publication from an already-open file is still atomic.
     #[cfg(target_os = "macos")]
@@ -138,63 +114,29 @@ enum Storage {
 
 impl<'a> Workspace<'a> {
     fn new(destination: &'a KeyDestination) -> io::Result<Self> {
-        let parent = &destination.parent;
-        loop {
-            let name = random_name()?;
-            if name == destination.leaf || Some(&name) == destination.companion.as_ref() {
-                continue;
-            }
-            match posix::mkdir(parent, &name, 0o700) {
-                Ok(()) => (),
-                Err(err) if err.kind() == io::ErrorKind::AlreadyExists => continue,
-                Err(err) => return Err(err),
-            }
-            let entry = posix::stat(parent, &name)?;
-            if entry.st_mode & libc::S_IFMT != libc::S_IFDIR
-                || entry.st_uid != posix::effective_uid()
-                || entry.st_mode & 0o077 != 0
-            {
-                return Err(io::Error::other("private key staging directory changed"));
-            }
-            #[cfg(target_os = "macos")]
-            if entry.st_mode & 0o700 != 0o700 {
-                remove_if_same(parent, &name, &entry, true);
-                posix::check_private_acl(parent)?;
-                return Ok(Self {
-                    destination,
-                    storage: Storage::Clone,
-                });
-            }
-            let opened = posix::pin_private_dir(parent, &name)
-                .inspect_err(|_| remove_if_same(parent, &name, &entry, true))?;
-            if !same_entry(&entry, &opened.metadata()?) {
-                return Err(io::Error::other("private key staging directory changed"));
-            }
-            let stage = Self {
-                destination,
-                storage: Storage::Private(Shell {
-                    name,
-                    opened,
-                    identity: entry,
-                }),
-            };
-            #[cfg(target_os = "linux")]
-            if entry.st_mode & 0o700 != 0o700 {
-                use std::os::fd::AsRawFd;
-                fs::set_permissions(
-                    format!("/proc/self/fd/{}", stage.directory().as_raw_fd()),
-                    fs::Permissions::from_mode(0o700),
-                )?;
-            }
-            #[cfg(target_os = "macos")]
-            posix::check_private_acl(stage.directory())?;
-            return Ok(stage);
+        let mut reserved = vec![destination.leaf.as_c_str()];
+        if let Some(name) = &destination.companion {
+            reserved.push(name.as_c_str());
         }
+        let storage = match PrivateDirectory::try_new(&destination.parent, &reserved)? {
+            Some(directory) => Storage::Private(directory),
+            #[cfg(target_os = "macos")]
+            None => {
+                crate::private_file::check_staging_parent(&destination.parent)?;
+                Storage::Clone
+            }
+            #[cfg(target_os = "linux")]
+            None => return Err(io::Error::other("cannot open private staging directory")),
+        };
+        Ok(Self {
+            destination,
+            storage,
+        })
     }
 
     fn directory(&self) -> &File {
         match &self.storage {
-            Storage::Private(shell) => &shell.opened,
+            Storage::Private(shell) => &shell.directory,
             #[cfg(target_os = "macos")]
             Storage::Clone => &self.destination.parent,
         }
@@ -246,21 +188,11 @@ impl<'a> Workspace<'a> {
             }
             #[cfg(target_os = "macos")]
             Storage::Clone => {
-                posix::check_private_acl(parent)?;
+                // The clone inherits the parent's ACL at creation. Check the
+                // pinned owner's authority and ACL before copying any key bytes.
+                crate::private_file::check_staging_parent(parent)?;
                 posix::clone_new(&payload.file, parent, name)
             }
-        }
-    }
-}
-
-impl Drop for Workspace<'_> {
-    fn drop(&mut self) {
-        match &self.storage {
-            Storage::Private(shell) => {
-                remove_if_same(&self.destination.parent, &shell.name, &shell.identity, true)
-            }
-            #[cfg(target_os = "macos")]
-            Storage::Clone => (),
         }
     }
 }

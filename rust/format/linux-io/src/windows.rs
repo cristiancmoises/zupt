@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! Windows system RNG boundary.
+//! Windows system RNG and private scratch-file boundaries.
+
+mod private_file;
+
+pub use private_file::scratch_file;
 
 use std::{ffi::c_void, io};
 
