@@ -7,11 +7,12 @@ authenticated encryption. It archives files and directories in `.zupt`
 containers, supports multithreaded operation and provides a Rust/Qt desktop
 interface.
 
-This development checkout builds the Rust CLI and C ABI SDK by default on
-Linux and macOS. Windows has a native MSVC build script. The migration remains
-in progress: native disk I/O, Windows products and release packages still need
-qualification. Published release packages and pinned downstream recipes retain
-their original implementation and verification scope.
+This development checkout provides the CLI, C ABI SDK and Qt desktop application
+in Rust on Linux, macOS and Windows. Make builds the Rust CLI and SDK by default;
+Windows uses the native MSVC build script. C compatibility references and Python
+SDK bindings remain available. See the [Rust validation record](AUDIT.md#rust-cli-and-c-abi-checks)
+for native checks and outstanding qualification. Published release packages and
+pinned release recipes retain their original implementation and verification scope.
 
 [Downloads](https://github.com/cristiancmoises/zupt/releases/latest) ·
 [Installation](INSTALL.md) · [User guide](docs/USER_GUIDE.md) ·

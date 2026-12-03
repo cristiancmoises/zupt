@@ -197,14 +197,13 @@ and `test-dist-source-state`. The in-tree SDK callback tests are part of
 `sdk-test`. Run the actual tool or native workflow in addition to any wrapper
 or compiler-double regression.
 
-## Experimental Rust varint
+## Rust varint
 
 The `rust/varint` crate is a `no_std` canonical unsigned base-128 integer
 library used by the Rust CLI and SDK. It has no external crates, allocation,
 FFI, build scripts or unsafe code. Its scalar checks do not verify complete
-archives. The current development checkout builds Rust by default on Linux;
-Windows/macOS support and the remaining release gates are not yet complete.
-Published release evidence below retains its original scope.
+archives. The development CLI and C ABI SDK use Rust on Linux, macOS and Windows.
+The native checks below have a separate scope from published release evidence.
 
 With Rust/Cargo 1.93 or newer, rustfmt, Clippy, Bash and a C compiler/linker with
 function/data-section garbage collection available, run:
@@ -336,7 +335,8 @@ artifact types and release conditions.
 - Fuzzing and sanitizers sample behavior; they cannot prove absence of memory or
   parser defects.
 - Static analysis is tool-, configuration-, and path-dependent.
-- Optional SDK/PQBOX code is outside the default assessment.
+- The optional external C SDK/PQBOX providers require separate interoperability
+  checks. The default Rust C ABI SDK is covered by the Rust checks below.
 - Side-channel behavior is compiler-, CPU-, OS-, and workload-dependent.
 - A clean source archive does not by itself establish that a binary was built
   reproducibly or on a trusted runner.
@@ -355,8 +355,27 @@ builds an independent C executable without replacing the selected Rust CLI.
 versioned symbol map. `make audit-rust-format audit-rust-sdk` checks formatting
 and Clippy. These commands require the declared toolchains and test dependencies.
 
-The format library forbids unsafe Rust. The Linux syscall wrapper and the C ABI
-boundary contain unsafe code and require separate review. Fixtures do not replace
-live optional-provider interoperability or physical-device qualification; skipped
-checks remain outside the verified scope. Code, ABI and archive tests do not
-constitute a proof of the complete application.
+The format library and GUI core forbid unsafe Rust. Platform adapters, CLI
+credential and terminal handling, the C ABI boundary and Qt bridge include unsafe
+code or foreign interfaces and require separate review. This is not a claim that
+the entire application or its dependencies are free of unsafe code. Fixtures do
+not replace live optional-provider interoperability or physical-device
+qualification; skipped checks remain outside the verified scope. Code, ABI and
+archive tests do not constitute a proof of the complete application.
+
+Native migration evidence is revision-specific. The following completed checks
+are from the development branch, not a new signed release:
+
+| Source revision | Native result | Scope |
+| --- | --- | --- |
+| `575b6e0` | [macOS CLI/SDK](https://github.com/cristiancmoises/zupt/actions/runs/47094794153/job/144212786070), [GUI](https://github.com/cristiancmoises/zupt/actions/runs/47094794153/job/144212786038) and [DMG](https://github.com/cristiancmoises/zupt/actions/runs/47094794153/job/144212786205) passed | Includes owned virtual-disk backup and restore, archive interoperability and installed products. |
+| `575b6e0` | [Debian and Fedora packages](https://github.com/cristiancmoises/zupt/actions/runs/47094794044) passed | Native CLI/GUI build, package installation and functional checks. |
+| `3f8a2b4` | [Windows GUI and installer](https://github.com/cristiancmoises/zupt/actions/runs/47091269663) passed | QML, GUI workflows, installed CLI round trip, runtime prerequisites and uninstall checks. |
+| `fbeb2bf` | [Linux GUI and owned loop devices](https://github.com/cristiancmoises/zupt/actions/runs/47104320619) passed | Backup/restore, insufficient capacity, corrupted archives and unchanged trailing device bytes. |
+
+Windows raw-backup fixture and ZIP qualification, and full Nix and Guix package
+checks remain pending. Passing earlier jobs does not qualify later changes or
+unexecuted jobs. Windows raw-device restore is outside the supported contract;
+restoring to a regular image remains supported. Virtual-device tests do not
+qualify every physical disk or filesystem. AppImage release exclusions in
+[DISTRIBUTION.md](DISTRIBUTION.md) remain in force.

@@ -2,8 +2,8 @@
 use std::io::{self, Write};
 
 pub(super) fn version(mut out: impl Write) -> io::Result<()> {
-    writeln!(out, "zupt {} (Rust migration)", env!("CARGO_PKG_VERSION"))?;
-    writeln!(out, "Implementation: Rust; migration incomplete")?;
+    writeln!(out, "zupt {} (Rust)", env!("CARGO_PKG_VERSION"))?;
+    writeln!(out, "Implementation: Rust")?;
     writeln!(out, "Format: ZUPT v1.6; codec: VaptVupt (0x0010)")?;
     writeln!(
         out,
@@ -29,7 +29,7 @@ pub(super) fn version(mut out: impl Write) -> io::Result<()> {
 }
 
 pub(super) fn help(mut out: impl Write) -> io::Result<()> {
-    writeln!(out, "zupt {} (Rust migration)", env!("CARGO_PKG_VERSION"))?;
+    writeln!(out, "zupt {} (Rust)", env!("CARGO_PKG_VERSION"))?;
     writeln!(out, "Format: v1.6")?;
     writeln!(out, "Compression: VaptVupt LZ + ANS (default)")?;
     writeln!(
@@ -79,7 +79,7 @@ pub(super) fn help(mut out: impl Write) -> io::Result<()> {
     writeln!(out, "  Backup uses STORE, VaptVupt or LZHP, supports deduplication and uses one thread.\n  The default disk block size is 4 MiB. Password prompts confirm on backup.\n  Restore accepts --allow-legacy-no-ait. Both commands support the credentials above.")?;
     writeln!(
         out,
-        "\nThis Rust migration is incomplete; only the commands above are available."
+        "\nAvailable commands and device support depend on the target platform, as listed above."
     )
 }
 

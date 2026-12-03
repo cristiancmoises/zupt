@@ -438,7 +438,7 @@ pub(super) fn run(args: impl Iterator<Item = OsString>) -> io::Result<()> {
             .ok_or_else(|| invalid("benchmark input size overflows"))
     })?;
     let mut out = io::stderr().lock();
-    writeln!(out, "zupt {} (Rust migration)", env!("CARGO_PKG_VERSION"))?;
+    writeln!(out, "zupt {} (Rust)", env!("CARGO_PKG_VERSION"))?;
     let mut failed = false;
     if compare {
         writeln!(

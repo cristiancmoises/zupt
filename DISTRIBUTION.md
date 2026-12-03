@@ -32,12 +32,14 @@ with the committed lockfiles. The dependency license installer must accompany
 Rust CLI and SDK packages. `IMPLEMENTATION=c` retains the C reference for
 archive interoperability and regression checks.
 
-This migration has not qualified new release artifacts. Native disk I/O,
-Windows products and CI/package validation remain incomplete. Migration-branch
-CI builds and tests Windows ZIP and macOS DMG packages without uploading them. Historical signed tags
-and pinned release recipes retain their original implementation and evidence;
-do not describe those C artifacts as Rust builds. The release requirements
-below still apply to any newly proposed artifacts.
+Migration-branch CI exercises native Rust CLI, SDK, GUI and package producers.
+The [validation record](AUDIT.md#rust-cli-and-c-abi-checks) distinguishes completed
+checks from outstanding qualification. Windows ZIP and macOS DMG jobs build and
+test packages without uploading them. No new release artifacts are qualified by
+this source-branch work alone. Historical signed tags and pinned release recipes
+retain their original implementation and evidence; do not describe those C
+artifacts as Rust builds. The release requirements below still apply to newly
+proposed artifacts.
 
 ## Historical validation (not 5.2.10 evidence)
 

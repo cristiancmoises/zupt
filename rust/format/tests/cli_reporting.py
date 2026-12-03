@@ -29,7 +29,8 @@ def main():
                 outputs.append(output)
         assert all(output == outputs[0] for output in outputs)
     version = subprocess.check_output([cli, "version"], text=True, timeout=5)
-    assert version.startswith("zupt 5.2.10 (Rust migration)\n")
+    assert version.startswith("zupt 5.2.10 (Rust)\n")
+    assert "Implementation: Rust" in version.splitlines()
     assert "KDF: Argon2id (default)" in version
     assert "Build integrations: libvuptsdk=disabled, libpqvaptvupt=disabled" in version
     caps = dict(

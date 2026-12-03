@@ -8,11 +8,12 @@ criptografia autenticada opcional. Reúne arquivos e diretórios em contêineres
 `.zupt`, oferece processamento com múltiplas threads e conta com uma interface
 de desktop em Rust/Qt.
 
-Esta árvore de desenvolvimento compila a CLI e a SDK com ABI C em Rust por
-padrão no Linux e no macOS. O Windows tem um script de compilação nativa com
-MSVC. A migração continua em andamento: a E/S nativa de discos, os produtos
-Windows e os pacotes de lançamento ainda precisam de validação. Pacotes publicados
-e receitas fixadas mantêm sua implementação e validação originais.
+Esta árvore de desenvolvimento oferece a CLI, a SDK com ABI C e a interface Qt
+em Rust no Linux, macOS e Windows. O Make compila a CLI e a SDK em Rust por padrão;
+o Windows usa o script nativo com MSVC. As referências de compatibilidade em C e
+os bindings Python da SDK continuam disponíveis. Consulte o [registro de validação Rust](AUDIT.md#rust-cli-and-c-abi-checks)
+para os testes nativos e a qualificação pendente. Pacotes publicados e receitas
+fixadas em versões de lançamento mantêm sua implementação e validação originais.
 
 [Downloads](https://github.com/cristiancmoises/zupt/releases/latest) ·
 [Instalação](INSTALL.md) · [Guia de usuário](docs/GUIA_USUARIO.pt-BR.md) ·
