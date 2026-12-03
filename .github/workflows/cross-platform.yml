@@ -875,6 +875,17 @@ jobs:
             -RuntimeNotices $env:ZUPT_WINDOWS_RUNTIME_NOTICES_DIR
           if (-not $?) { throw 'Windows GUI installer checks failed' }
           exit 0
+      - name: Linux raw disk I/O on owned loop images
+        if: runner.os == 'Linux'
+        timeout-minutes: 6
+        run: |
+          set -euo pipefail
+          python3 -B tests/test_linux_virtual_disk_harness.py
+          sudo --non-interactive env \
+            GITHUB_ACTIONS="$GITHUB_ACTIONS" \
+            RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" \
+            python3 -B tests/test_linux_virtual_disk.py \
+            "$ZUPT_NATIVE_GUI_WORK/target/debug/zupt"
       - name: Build and verify the full portable Rust GUI source on Linux
         if: runner.os == 'Linux'
         timeout-minutes: 15
