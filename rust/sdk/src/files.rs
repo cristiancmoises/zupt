@@ -29,7 +29,7 @@ pub unsafe extern "C" fn zuptsdk_extract_to_dir(
         ops.progress(0, 0)?;
         let key = ops.authenticate(&mut input)?;
 
-        let result = zupt_format::extract::extract_to_dir_with_callbacks(
+        let result = zupt_format::extract::extract_to_selected_dir_with_callbacks(
             &mut input,
             destination,
             zupt_format::extract::ExtractOptions {

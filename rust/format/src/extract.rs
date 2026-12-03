@@ -327,12 +327,25 @@ pub fn extract_to_selected_dir<R: Read + Seek>(
     options: ExtractOptions<'_>,
     on_member: impl FnMut(&crate::index::Entry) -> io::Result<()>,
 ) -> io::Result<crate::store::RestoreSummary> {
+    extract_to_selected_dir_with_callbacks(input, destination_path, options, on_member, |_, _| {
+        Ok(())
+    })
+}
+
+/// As [`extract_to_selected_dir`], with progress before each member and publication.
+pub fn extract_to_selected_dir_with_callbacks<R: Read + Seek>(
+    input: &mut R,
+    destination_path: &Path,
+    options: ExtractOptions<'_>,
+    on_member: impl FnMut(&crate::index::Entry) -> io::Result<()>,
+    on_progress: impl FnMut(u64, u64) -> io::Result<()>,
+) -> io::Result<crate::store::RestoreSummary> {
     restore(
         input,
         Destination::resolve(destination_path, true)?,
         options,
         on_member,
-        |_, _| Ok(()),
+        on_progress,
     )
 }
 

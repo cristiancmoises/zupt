@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Descriptor-relative extraction for POSIX systems without Linux procfs.
 pub use crate::extract_members::ExtractOptions;
-use crate::private_file::{open_directory, pin_created_directory, PrivateDirectory, PrivateFile};
+use crate::private_file::{
+    open_directory, open_selected_directory, pin_created_directory, PrivateDirectory, PrivateFile,
+};
 use std::{
     collections::{BTreeMap, BTreeSet},
     ffi::{CStr, CString},
@@ -47,26 +49,6 @@ fn descend(root: &File, path: &Path) -> io::Result<File> {
 enum Root {
     Existing(PathBuf),
     New(CString),
-}
-
-// The caller may have permission to create and traverse entries without
-// permission to enumerate them. The final dot requires a directory.
-fn open_selected_prefix(path: &Path) -> io::Result<File> {
-    use std::os::unix::fs::OpenOptionsExt;
-    let path = path.join(".");
-    match File::open(&path) {
-        Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
-            #[cfg(target_os = "macos")]
-            let flags = libc::O_SEARCH;
-            #[cfg(target_os = "linux")]
-            let flags = libc::O_PATH | libc::O_DIRECTORY;
-            std::fs::OpenOptions::new()
-                .read(true)
-                .custom_flags(flags)
-                .open(path)
-        }
-        result => result,
-    }
 }
 
 struct Destination {
@@ -123,7 +105,7 @@ impl Destination {
         let mut prefix = path;
         let mut missing = Vec::new();
         let directory = loop {
-            match open_selected_prefix(prefix) {
+            match open_selected_directory(prefix) {
                 Ok(dir) => break dir,
                 Err(error) if error.kind() == io::ErrorKind::NotFound => {
                     match prefix.components().next_back() {
@@ -436,12 +418,23 @@ pub fn extract_to_selected_dir(
     options: ExtractOptions<'_>,
     on_member: impl FnMut(&crate::index::Entry) -> io::Result<()>,
 ) -> io::Result<crate::store::RestoreSummary> {
+    extract_to_selected_dir_with_callbacks(input, path, options, on_member, |_, _| Ok(()))
+}
+
+/// As [`extract_to_selected_dir`], with progress before each member and publication.
+pub fn extract_to_selected_dir_with_callbacks(
+    input: &mut (impl Read + Seek),
+    path: &Path,
+    options: ExtractOptions<'_>,
+    on_member: impl FnMut(&crate::index::Entry) -> io::Result<()>,
+    on_progress: impl FnMut(u64, u64) -> io::Result<()>,
+) -> io::Result<crate::store::RestoreSummary> {
     restore(
         input,
         Destination::selected(path)?,
         options,
         on_member,
-        |_, _| Ok(()),
+        on_progress,
     )
 }
 

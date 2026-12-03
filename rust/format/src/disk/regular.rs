@@ -52,7 +52,7 @@ fn split_path(path: &Path) -> io::Result<(PathBuf, CString)> {
 
 fn open_input(path: &Path, credential: Option<&Metadata>) -> io::Result<Input> {
     let (parent_path, leaf) = split_path(path)?;
-    let parent = crate::private_file::open_directory(&parent_path)?;
+    let parent = crate::private_file::open_selected_directory(&parent_path)?;
     let file = posix::open_regular(&parent, &leaf)?;
     let metadata = file.metadata()?;
     if credential.is_some_and(|other| same_identity(other, &metadata)) {
@@ -119,7 +119,7 @@ impl Output {
         credential: Option<&Metadata>,
     ) -> io::Result<Self> {
         let (parent_path, leaf) = split_path(path)?;
-        let parent = crate::private_file::open_directory(&parent_path)?;
+        let parent = crate::private_file::open_selected_directory(&parent_path)?;
         let prior = match posix::stat(&parent, &leaf) {
             Ok(entry)
                 if policy == OutputPolicy::ReplaceRegular
@@ -413,6 +413,50 @@ mod tests {
             |_| Ok(()),
         )?;
         assert_eq!(fs::read(target)?, expected);
+        Ok(())
+    }
+
+    #[test]
+    fn selected_parent_alias_is_pinned_before_backup_and_restore() -> io::Result<()> {
+        let fixture = Fixture::new()?;
+        let selected = fixture.path("selected");
+        let other = fixture.path("other");
+        let alias = fixture.path("alias");
+        fs::create_dir(&selected)?;
+        fs::create_dir(&other)?;
+        fs::write(selected.join("source.img"), b"selected image")?;
+        fs::write(other.join("source.img"), b"unrelated image")?;
+        fs::write(other.join("restored.img"), b"preserve this file")?;
+        symlink(&selected, &alias)?;
+
+        let redirect = |path: &Path| -> io::Result<()> {
+            let next = fixture.path("next");
+            symlink(path, &next)?;
+            fs::rename(next, &alias)
+        };
+        backup(
+            &alias.join("source.img"),
+            &alias.join("archive"),
+            options(),
+            DiskEncryption::Plain,
+            None,
+            OutputPolicy::CreateNew,
+            |_| redirect(&other),
+        )?;
+        assert!(selected.join("archive").is_file());
+        assert!(!other.join("archive").exists());
+        redirect(&selected)?;
+        restore(
+            &alias.join("archive"),
+            &alias.join("restored.img"),
+            false,
+            None,
+            OutputPolicy::CreateNew,
+            |_| Ok(None),
+            |_| redirect(&other),
+        )?;
+        assert_eq!(fs::read(selected.join("restored.img"))?, b"selected image");
+        assert_eq!(fs::read(other.join("restored.img"))?, b"preserve this file");
         Ok(())
     }
 

@@ -67,6 +67,26 @@ fn staging_parent(selected: &File) -> io::Result<File> {
     Ok(temporary)
 }
 
+/// Follow caller-selected directory aliases once and return the pinned directory.
+/// The returned descriptor also supports search-only output directories.
+pub fn open_selected_directory(path: &Path) -> io::Result<File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let path = path.join(".");
+    match File::open(&path) {
+        Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+            #[cfg(target_os = "macos")]
+            let flags = libc::O_SEARCH;
+            #[cfg(target_os = "linux")]
+            let flags = libc::O_PATH | libc::O_DIRECTORY;
+            std::fs::OpenOptions::new()
+                .read(true)
+                .custom_flags(flags)
+                .open(path)
+        }
+        result => result,
+    }
+}
+
 /// Walk all components without following directory symlinks.
 pub fn open_directory(path: &Path) -> io::Result<File> {
     if path.as_os_str().is_empty() {
