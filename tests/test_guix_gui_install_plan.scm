@@ -657,13 +657,9 @@
          (lambda () (environ previous-environment)))))))
 
 (define rust-origin (package-source rust-cli-package))
-(match (origin-patches rust-origin)
-  ((patch)
-   (unless (and (local-file? patch)
-                (string=? (canonicalize-path (local-file-absolute-file-name patch))
-                          (canonicalize-path "packaging/nix/source-audit-classifier.patch")))
-     (error "Rust source does not use the reviewed source classifier patch")))
-  (_ (error "unexpected patches on Rust development source")))
+;; The reviewed source pin includes the classifier and fixture fixes.
+(unless (null? (origin-patches rust-origin))
+  (error "unexpected patches on Rust development source"))
 
 (define (test-rust-fixture-interpreters)
   (call-with-temporary-directory
@@ -714,12 +710,12 @@
              (string=? (origin-uri rust-origin)
                        (string-append
                         "https://codeload.github.com/cristiancmoises/zupt/tar.gz/"
-                        "c3bc7d66ce017c7959db69600e895eb0b15b569b"))
+                        "5629fe0f8575e9cf8a8fecce183c77104a0b865f"))
              (string=? (origin-file-name rust-origin)
-                       "zupt-c3bc7d66ce017c7959db69600e895eb0b15b569b.tar.gz")
+                       "zupt-5629fe0f8575e9cf8a8fecce183c77104a0b865f.tar.gz")
              (string=? (bytevector->nix-base32-string
                         (content-hash-value (origin-hash rust-origin)))
-                       "0b866qij5iphmsf10vjb9bib4h4dscgwvjjvkk5xcrihbkxf5vnz"))
+                       "07qdz005fipd5hgmkkxci28myc3bf714mb4vw4hp24309dfxnqk8"))
   (error "Rust Guix packages do not share the reviewed, fixed source archive"))
 
 (unless (and (member "rust" (map input-package-name

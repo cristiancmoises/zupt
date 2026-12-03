@@ -25,10 +25,7 @@ case $scope in
   channel)
     # Before authenticated resolution, permit a 2 GiB bootstrap workspace
     # and preserve capacity for the measured cold application closure.
-    store_free=$(read_free /gnu/store)
-    tmp_free=$(read_free /tmp)
-    (( store_free >= 12*1024*1024*1024 && tmp_free >= 4*1024*1024*1024 ))
-    drv=$(timeout --foreground 30m "$guix" repl -q -- "$base/channel.scm")
+    drv=$(python3 "$base/resolve-channel.py" "$guix" "$base/channel.scm")
     workspace=$((2*1024*1024*1024))
     minimum_nar=0 minimum_transfer=0
     later=$((6*1024*1024*1024))

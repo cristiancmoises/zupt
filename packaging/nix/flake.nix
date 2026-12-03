@@ -12,11 +12,11 @@
       system = "x86_64-linux";
       pkgs = import nixpkgs { inherit system; };
       version = "5.2.10";
-      revision = "c3bc7d66ce017c7959db69600e895eb0b15b569b";
+      revision = "5629fe0f8575e9cf8a8fecce183c77104a0b865f";
       src = pkgs.fetchurl {
         name = "zupt-${revision}.tar.gz";
         url = "https://codeload.github.com/cristiancmoises/zupt/tar.gz/${revision}";
-        hash = "sha256-3+7i+lwwZtbLnFvKzR/TjUCy4kpLbhCcrvDGIiM2Bi0=";
+        hash = "sha256-aGLbXUtgEHEh4ZusSsJxazBfkYisz1kfLO1GVwD4DR8=";
       };
       tools = with pkgs; [ rustc cargo gnumake python3 ];
       meta = {
@@ -27,13 +27,6 @@
       zupt = pkgs.stdenv.mkDerivation {
         pname = "zupt";
         inherit version src;
-        # Backport fixes for the full check suite to this source pin.
-        patches = [
-          ./benchmark-temp-parent.patch
-          ./source-audit-classifier.patch
-          ./sdk-symbol-recipe-shell.patch
-          ./cross-mount-test-temp.patch
-        ];
         nativeBuildInputs = tools ++ (with pkgs; [ git file gnutar rustfmt clippy ]);
         dontConfigure = true;
         doCheck = true;

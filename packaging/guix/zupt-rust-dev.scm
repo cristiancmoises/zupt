@@ -16,7 +16,7 @@
              (gnu packages qt))
 
 (define %zupt-rust-version "5.2.10")
-(define %zupt-rust-revision "c3bc7d66ce017c7959db69600e895eb0b15b569b")
+(define %zupt-rust-revision "5629fe0f8575e9cf8a8fecce183c77104a0b865f")
 (define %zupt-rust-origin
   (origin
     (method url-fetch)
@@ -24,9 +24,8 @@
           "https://codeload.github.com/cristiancmoises/zupt/tar.gz/"
           %zupt-rust-revision))
     (file-name (string-append "zupt-" %zupt-rust-revision ".tar.gz"))
-    (patches (list (local-file "../nix/source-audit-classifier.patch")))
     (sha256
-     (base32 "0b866qij5iphmsf10vjb9bib4h4dscgwvjjvkk5xcrihbkxf5vnz"))))
+     (base32 "07qdz005fipd5hgmkkxci28myc3bf714mb4vw4hp24309dfxnqk8"))))
 
 (define %rust-toolchain-inputs
   (list (list "rust" rust)
