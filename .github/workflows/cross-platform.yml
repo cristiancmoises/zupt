@@ -56,6 +56,17 @@ jobs:
           cargo --version
       - name: Audit source before building
         run: bash scripts/check-source-only.sh
+      - name: Windows product script syntax
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($script in @('scripts/build-rust-windows.ps1', 'tests/test_windows_rust_products.ps1')) {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD $script), [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors.Count -ne 0) { throw ($errors | Out-String) }
+          }
       - name: Rust library and command tests
         run: cargo test --locked --offline --manifest-path rust/format/Cargo.toml --all-targets
       - name: Native filesystem and entropy API tests
@@ -116,7 +127,7 @@ jobs:
             -L"$stage/usr/local/lib" -lzuptsdk -Wl,-rpath,"$stage/usr/local/lib" -o "$stage/installed-sdk-abi"
           "$stage/installed-sdk-abi"
 
-      - name: Windows C callers against the Rust SDK
+      - name: Windows native products and C callers
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
@@ -145,6 +156,9 @@ jobs:
             & $binary
             if ($LASTEXITCODE -ne 0) { throw "C caller $name failed: $LASTEXITCODE" }
           }
+          $products = Join-Path $work 'products'
+          & ./scripts/build-rust-windows.ps1 -OutputDirectory $products
+          & ./tests/test_windows_rust_products.ps1 -Products $products
 
   macos-checks:
     name: macOS source-check diagnostics
