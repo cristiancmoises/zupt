@@ -10,9 +10,9 @@ pub use enumeration::{open_regular_beneath, visit_directory_entries};
 pub use private_file::scratch_file;
 pub use publication::{
     close_file, create_private_directory, create_private_file, delete_by_handle, file_identity,
-    open_child_directory, open_child_file, open_existing_directory, open_movable_child,
-    open_regular, publish_regular_file, rename_child_new, replacement_state, EntryReplacement,
-    FileDestination, FileIdentity, PublishMode, Replacement,
+    open_child_directory, open_child_file, open_credential, open_existing_directory,
+    open_movable_child, open_regular, publish_regular_file, rename_child_new, replacement_state,
+    EntryReplacement, FileDestination, FileIdentity, PublishMode, Replacement,
 };
 pub use raw_device::{is_raw_device_namespace, open_raw_device, RawDevice, RawDeviceIdentity};
 

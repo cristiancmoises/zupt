@@ -981,9 +981,25 @@ fn entry_replacement_state(parent: &File, file: &File) -> io::Result<EntryReplac
 /// Open a regular file without following a reparse point; hard-linked inputs are allowed.
 pub fn open_regular(path: &Path) -> io::Result<File> {
     let (parent, leaf) = walk_parent(path, PathUse::RegularInput)?;
-    let file = private_file::open_child_file(&parent, &leaf)?;
+    open_regular_at(&parent, &leaf)
+}
+
+fn open_regular_at(parent: &File, leaf: &OsStr) -> io::Result<File> {
+    let file = private_file::open_child_file(parent, leaf)?;
     validate_regular(&file)?;
     Ok(file)
+}
+
+/// Read a regular credential through a caller-selected local key directory.
+/// Ordinary inputs, including explicit network paths, retain their strict walk.
+pub fn open_credential(path: &Path) -> io::Result<File> {
+    match open_regular(path) {
+        Err(error) if error.kind() == io::ErrorKind::InvalidInput => {
+            let selected = FileDestination::for_key_generation(path)?;
+            open_regular_at(selected.parent_directory(), selected.leaf_name())
+        }
+        result => result,
+    }
 }
 
 /// Close a consumed file handle and report CloseHandle errors.

@@ -175,7 +175,7 @@ use zupt_linux_io::console::{credential_identity as identity, duplicate_fd as du
 pub(super) fn open_credential_file(path: &std::path::Path) -> io::Result<File> {
     #[cfg(windows)]
     {
-        zupt_linux_io::open_regular(path)
+        zupt_linux_io::open_credential(path)
     }
     #[cfg(not(windows))]
     {

@@ -161,6 +161,73 @@ fn restrictive_umask_still_publishes_private_files_as_0600() {
 }
 
 #[test]
+fn caller_can_encrypt_and_restore_with_keys_under_the_selected_parent() {
+    let fixture = Fixture::new();
+    fs::create_dir(fixture.path("keystore")).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink("keystore", fixture.path("selected")).unwrap();
+    #[cfg(windows)]
+    {
+        let junction = Command::new("cmd.exe")
+            .args(["/d", "/c", "mklink", "/j", "selected", "keystore"])
+            .current_dir(&fixture.0)
+            .output()
+            .unwrap();
+        assert!(junction.status.success(), "{junction:?}");
+    }
+    let checked = |args: &[&str]| {
+        let result = run(args, &fixture.0);
+        assert!(result.status.success(), "{result:?}");
+    };
+    fs::write(fixture.path("payload"), b"selected recipient input").unwrap();
+    checked(&["keygen", "-o", "selected/recipient"]);
+    checked(&[
+        "keygen",
+        "--pub",
+        "-k",
+        "selected/recipient",
+        "-o",
+        "selected/recipient.pub",
+    ]);
+    checked(&[
+        "compress",
+        "--pq",
+        "selected/recipient.pub",
+        "archive.zupt",
+        "payload",
+    ]);
+    checked(&[
+        "extract",
+        "--pq",
+        "selected/recipient",
+        "-o",
+        "restored",
+        "archive.zupt",
+    ]);
+    assert_eq!(
+        fs::read(fixture.path("restored/payload")).unwrap(),
+        b"selected recipient input"
+    );
+
+    let public = fixture.path("keystore/recipient.pub");
+    let saved = fs::read(&public).unwrap();
+    fs::hard_link(&public, fixture.path("alias.zupt")).unwrap();
+    let collision = run(
+        &[
+            "compress",
+            "--force",
+            "--pq",
+            "selected/recipient.pub",
+            "alias.zupt",
+            "payload",
+        ],
+        &fixture.0,
+    );
+    assert!(!collision.status.success(), "{collision:?}");
+    assert_eq!(fs::read(fixture.path("alias.zupt")).unwrap(), saved);
+}
+
+#[test]
 fn box_companion_is_private_and_collisions_preserve_peers() {
     let fixture = Fixture::new();
     let private = fixture.path("box.key");
