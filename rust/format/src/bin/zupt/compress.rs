@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! Linux compression CLI. Pin the output directory while creating and publishing the archive.
+//! Compression CLI with platform-specific input collection and publication.
+#[cfg(target_os = "linux")]
 #[path = "collect.rs"]
+pub(super) mod collect;
+#[cfg(target_os = "macos")]
+#[path = "collect_macos.rs"]
 pub(super) mod collect;
 
 use super::{
@@ -9,17 +13,22 @@ use super::{
 };
 use std::{
     ffi::{OsStr, OsString},
-    fs::{self, File, Metadata, OpenOptions},
+    fs::{File, Metadata},
     io::{self, BufWriter, Write},
-    os::{
-        fd::AsRawFd,
-        unix::fs::{MetadataExt, OpenOptionsExt},
-    },
+    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
 };
+#[cfg(target_os = "linux")]
+use std::{
+    fs::{self, OpenOptions},
+    os::fd::AsRawFd,
+    os::unix::fs::OpenOptionsExt,
+};
+#[cfg(target_os = "linux")]
+use zupt_format::writer::StoreInput;
 use zupt_format::{
     password::PasswordKdf,
-    writer::{write_with_password, write_with_recipient, write_with_threads},
+    writer::{DiskEncryption, WriteOptions},
 };
 
 fn invalid(reason: &'static str) -> io::Error {
@@ -30,11 +39,97 @@ pub(super) fn same_inode(a: &Metadata, b: &Metadata) -> bool {
     a.dev() == b.dev() && a.ino() == b.ino()
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct FileIdentity {
+    pub(super) dev: u64,
+    pub(super) ino: u64,
+}
+
+impl FileIdentity {
+    #[cfg(target_os = "linux")]
+    fn from_metadata(metadata: &Metadata) -> Self {
+        Self {
+            dev: metadata.dev(),
+            ino: metadata.ino(),
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn from_stat(entry: &libc::stat) -> Self {
+        Self {
+            dev: entry.st_dev as u64,
+            ino: entry.st_ino as u64,
+        }
+    }
+
+    pub(super) fn matches(&self, metadata: &Metadata) -> bool {
+        self.dev == metadata.dev() && self.ino == metadata.ino()
+    }
+
+    #[cfg(target_os = "macos")]
+    fn matches_stat(&self, entry: &libc::stat) -> bool {
+        self.dev == entry.st_dev as u64 && self.ino == entry.st_ino as u64
+    }
+}
+
+pub(super) enum Inputs {
+    #[cfg(target_os = "linux")]
+    Linux(Vec<StoreInput>),
+    #[cfg(target_os = "macos")]
+    Macos(Vec<zupt_format::writer::PinnedStoreInput>),
+}
+
+impl Inputs {
+    pub(super) fn len(&self) -> usize {
+        match self {
+            #[cfg(target_os = "linux")]
+            Self::Linux(inputs) => inputs.len(),
+            #[cfg(target_os = "macos")]
+            Self::Macos(inputs) => inputs.len(),
+        }
+    }
+
+    pub(super) fn for_each(&self, mut visit: impl FnMut(&str)) {
+        match self {
+            #[cfg(target_os = "linux")]
+            Self::Linux(inputs) => inputs.iter().for_each(|input| visit(&input.name)),
+            #[cfg(target_os = "macos")]
+            Self::Macos(inputs) => inputs.iter().for_each(|input| visit(&input.name)),
+        }
+    }
+
+    pub(super) fn write(
+        &self,
+        output: &mut (impl Write + io::Seek),
+        metadata: &[Metadata],
+        options: WriteOptions,
+        threads: usize,
+        encryption: DiskEncryption<'_>,
+    ) -> io::Result<()> {
+        let inputs = match self {
+            #[cfg(target_os = "linux")]
+            Self::Linux(inputs) => zupt_format::writer::InputSet::Paths(inputs),
+            #[cfg(target_os = "macos")]
+            Self::Macos(inputs) => zupt_format::writer::InputSet::Pinned(inputs),
+        };
+        zupt_format::writer::write_with_inputs(
+            output,
+            inputs,
+            Some(metadata),
+            options,
+            threads,
+            encryption,
+        )
+    }
+}
+
+#[cfg(target_os = "linux")]
 struct ExistingOutput {
     entry: Metadata,
     target: Option<Metadata>,
 }
 
+#[cfg(target_os = "linux")]
 fn existing(path: &Path) -> io::Result<Option<ExistingOutput>> {
     match fs::symlink_metadata(path) {
         Ok(entry) if entry.file_type().is_symlink() => {
@@ -57,8 +152,10 @@ fn existing(path: &Path) -> io::Result<Option<ExistingOutput>> {
 
 /// A staging pathname anchored to an open owner-only directory. Renaming
 /// the directory's entry in the output parent cannot redirect publication.
+#[cfg(target_os = "linux")]
 pub(super) struct TempFile(zupt_format::extract::Stage);
 
+#[cfg(target_os = "linux")]
 impl TempFile {
     fn path(&self) -> PathBuf {
         self.0.tree().join("payload")
@@ -73,6 +170,7 @@ impl TempFile {
     }
 }
 
+#[cfg(target_os = "linux")]
 pub(super) fn temporary(parent: &File, reserved: &OsStr) -> io::Result<(TempFile, File)> {
     let staged = TempFile(zupt_format::extract::Stage::new(
         parent,
@@ -84,6 +182,248 @@ pub(super) fn temporary(parent: &File, reserved: &OsStr) -> io::Result<(TempFile
         .mode(0o600)
         .open(staged.path())?;
     Ok((staged, file))
+}
+
+#[cfg(target_os = "linux")]
+struct Output {
+    directory: File,
+    destination: PathBuf,
+    leaf: OsString,
+    before: Option<ExistingOutput>,
+    previous: Option<FileIdentity>,
+    force: bool,
+    staged: Option<TempFile>,
+    file: Option<File>,
+}
+
+#[cfg(target_os = "linux")]
+impl Output {
+    fn new(path: &Path, force: bool, credential: Option<&Metadata>) -> io::Result<Self> {
+        let parent = path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        let leaf = path
+            .file_name()
+            .ok_or_else(|| invalid("invalid output archive name"))?;
+        if !path
+            .as_os_str()
+            .as_encoded_bytes()
+            .ends_with(leaf.as_encoded_bytes())
+        {
+            return Err(invalid("invalid output archive name"));
+        }
+        let directory = File::open(parent.join("."))?;
+        if !directory.metadata()?.is_dir() {
+            return Err(invalid("invalid output directory"));
+        }
+        let pinned = PathBuf::from(format!("/proc/self/fd/{}", directory.as_raw_fd()));
+        let destination = pinned.join(leaf);
+        let before = existing(&destination)?;
+        let previous = before
+            .as_ref()
+            .and_then(|output| output.target.as_ref())
+            .map(FileIdentity::from_metadata);
+        if credential
+            .zip(previous.as_ref())
+            .is_some_and(|(password, output)| output.matches(password))
+        {
+            return Err(invalid("output would overwrite the credential file"));
+        }
+        if before.is_some() && !force && !leaf.as_encoded_bytes().ends_with(b".zupt") {
+            return Err(invalid(
+                "existing output has no .zupt suffix; use --force to replace it",
+            ));
+        }
+        Ok(Self {
+            directory,
+            destination,
+            leaf: leaf.to_os_string(),
+            before,
+            previous,
+            force,
+            staged: None,
+            file: None,
+        })
+    }
+
+    fn directory(&self) -> &File {
+        &self.directory
+    }
+
+    fn leaf(&self) -> &OsStr {
+        &self.leaf
+    }
+
+    fn previous(&self) -> Option<FileIdentity> {
+        self.previous
+    }
+
+    fn stage_file(&mut self) -> io::Result<&mut File> {
+        let (staged, file) = temporary(&self.directory, &self.leaf)?;
+        self.staged = Some(staged);
+        self.file = Some(file);
+        Ok(self.file.as_mut().expect("staged output file"))
+    }
+
+    fn publish(mut self) -> io::Result<()> {
+        self.file
+            .take()
+            .expect("archive output was staged")
+            .sync_all()?;
+        if let Some(original) = &self.before {
+            if !existing(&self.destination)?
+                .is_some_and(|now| same_inode(&now.entry, &original.entry))
+            {
+                return Err(invalid("destination changed while writing archive"));
+            }
+        }
+        let staged = self.staged.take().expect("archive output was staged");
+        if self.before.is_none() && !self.force && !self.leaf.as_encoded_bytes().ends_with(b".zupt")
+        {
+            staged.publish_new(&self.destination)?;
+        } else {
+            staged.replace(&self.destination)?;
+        }
+        drop(staged);
+        let _ = self.directory.sync_all();
+        Ok(())
+    }
+}
+
+#[cfg(target_os = "macos")]
+struct PriorOutput {
+    entry: libc::stat,
+    _pin: File,
+}
+
+#[cfg(target_os = "macos")]
+struct Output {
+    directory: File,
+    leaf: std::ffi::CString,
+    leaf_os: OsString,
+    before: Option<PriorOutput>,
+    previous: Option<FileIdentity>,
+    force: bool,
+    staged: Option<zupt_format::private_file::PrivateFile>,
+}
+
+#[cfg(target_os = "macos")]
+impl Output {
+    fn new(path: &Path, force: bool, credential: Option<&Metadata>) -> io::Result<Self> {
+        let parent = path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        let leaf_os = path
+            .file_name()
+            .ok_or_else(|| invalid("invalid output archive name"))?
+            .to_os_string();
+        if !path
+            .as_os_str()
+            .as_encoded_bytes()
+            .ends_with(leaf_os.as_encoded_bytes())
+        {
+            return Err(invalid("invalid output archive name"));
+        }
+        let leaf = std::ffi::CString::new(leaf_os.as_encoded_bytes())?;
+        let directory = zupt_format::private_file::open_selected_directory(parent)?;
+        let observed = match zupt_linux_io::posix::stat(&directory, &leaf) {
+            Ok(entry) if matches!(entry.st_mode & libc::S_IFMT, libc::S_IFREG | libc::S_IFLNK) => {
+                Some(entry)
+            }
+            Ok(_) => return Err(invalid("output must be a regular file or symlink")),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+            Err(error) => return Err(error),
+        };
+        let previous = match observed.as_ref() {
+            Some(entry) if entry.st_mode & libc::S_IFMT == libc::S_IFLNK => {
+                match zupt_linux_io::posix::stat_follow(&directory, &leaf) {
+                    Ok(target) => Some(FileIdentity::from_stat(&target)),
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+                    Err(error) => return Err(error),
+                }
+            }
+            Some(entry) => Some(FileIdentity::from_stat(entry)),
+            None => None,
+        };
+        if credential
+            .zip(previous.as_ref())
+            .is_some_and(|(password, output)| output.matches(password))
+        {
+            return Err(invalid("output would overwrite the credential file"));
+        }
+        if observed.is_some() && !force && !leaf_os.as_encoded_bytes().ends_with(b".zupt") {
+            return Err(invalid(
+                "existing output has no .zupt suffix; use --force to replace it",
+            ));
+        }
+        let before = observed
+            .map(|entry| {
+                let pin = zupt_linux_io::posix::pin_entry(&directory, &leaf)?;
+                let metadata = pin.metadata()?;
+                if entry.st_dev != metadata.dev() as libc::dev_t
+                    || entry.st_ino != metadata.ino() as libc::ino_t
+                {
+                    return Err(invalid("destination changed while opening archive"));
+                }
+                Ok(PriorOutput { entry, _pin: pin })
+            })
+            .transpose()?;
+        Ok(Self {
+            directory,
+            leaf,
+            leaf_os,
+            before,
+            previous,
+            force,
+            staged: None,
+        })
+    }
+
+    fn directory(&self) -> &File {
+        &self.directory
+    }
+
+    fn leaf(&self) -> &OsStr {
+        &self.leaf_os
+    }
+
+    fn previous(&self) -> Option<FileIdentity> {
+        self.previous
+    }
+
+    fn stage_file(&mut self) -> io::Result<&mut File> {
+        self.staged = Some(zupt_format::private_file::PrivateFile::new(
+            &self.directory,
+            self.leaf.as_bytes(),
+        )?);
+        Ok(self.staged.as_mut().expect("staged output file").file_mut())
+    }
+
+    fn publish(self) -> io::Result<()> {
+        let staged = self.staged.expect("archive output was staged");
+        if self.before.is_none()
+            && !self.force
+            && !self.leaf_os.as_encoded_bytes().ends_with(b".zupt")
+        {
+            staged.publish_new(&self.directory, &self.leaf)?;
+        } else {
+            staged.publish_replace(&self.directory, &self.leaf, || {
+                if let Some(original) = &self.before {
+                    let current = zupt_linux_io::posix::stat(&self.directory, &self.leaf)?;
+                    if !FileIdentity::from_stat(&original.entry).matches_stat(&current)
+                        || current.st_mode & libc::S_IFMT != original.entry.st_mode & libc::S_IFMT
+                    {
+                        return Err(invalid("destination changed while writing archive"));
+                    }
+                }
+                Ok(())
+            })?;
+        }
+        let _ = self.directory.sync_all();
+        Ok(())
+    }
 }
 
 pub(super) fn run(args: impl Iterator<Item = OsString>) -> io::Result<()> {
@@ -123,55 +463,25 @@ pub(super) fn run(args: impl Iterator<Item = OsString>) -> io::Result<()> {
         None => (None, None),
     };
 
-    let parent = output
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
-    let leaf = output
-        .file_name()
-        .ok_or_else(|| invalid("invalid output archive name"))?;
-    if !output
-        .as_os_str()
-        .as_encoded_bytes()
-        .ends_with(leaf.as_encoded_bytes())
-    {
-        return Err(invalid("invalid output archive name"));
-    }
-    let dir = File::open(parent.join("."))?;
-    if !dir.metadata()?.is_dir() {
-        return Err(invalid("invalid output directory"));
-    }
-    let pinned = PathBuf::from(format!("/proc/self/fd/{}", dir.as_raw_fd()));
-    let destination = pinned.join(leaf);
-    let before = existing(&destination)?;
-    let previous_target = before.as_ref().and_then(|output| output.target.as_ref());
-    if credential_identity
-        .as_ref()
-        .zip(previous_target)
-        .is_some_and(|(password, output)| same_inode(password, output))
-    {
-        return Err(invalid("output would overwrite the credential file"));
-    }
-    if before.is_some() && !force && !leaf.as_encoded_bytes().ends_with(b".zupt") {
-        return Err(invalid(
-            "existing output has no .zupt suffix; use --force to replace it",
-        ));
-    }
-    let (inputs, metadata) = collect::files(roots, &dir.metadata()?, leaf, previous_target)?;
-    let (temp, file) = temporary(&dir, leaf)?;
-    let mut output = BufWriter::new(file);
+    let mut output = Output::new(&output, force, credential_identity.as_ref())?;
+    let directory_metadata = output.directory().metadata()?;
+    let (inputs, metadata) = collect::files(
+        roots,
+        &directory_metadata,
+        output.leaf(),
+        output.previous().as_ref(),
+    )?;
     let codec = options.compression.name();
     let level = options.index_level;
     if verbose {
-        for (input, info) in inputs.iter().zip(&metadata) {
-            eprintln!("  {} ({})", input.name, super::format_size(info.len()));
-        }
+        let mut index = 0;
+        inputs.for_each(|name| {
+            eprintln!("  {} ({})", name, super::format_size(metadata[index].len()));
+            index += 1;
+        });
     }
-
-    match material {
-        Some(Material::Recipient(key)) => {
-            write_with_recipient(&mut output, &inputs, Some(&metadata), options, &key)?;
-        }
+    let encryption = match material.as_ref() {
+        Some(Material::Recipient(key)) => DiskEncryption::Recipient(key),
         Some(Material::Password(password)) => {
             let algorithm = match kdf {
                 PasswordKdf::Argon2id => "Argon2id",
@@ -181,37 +491,16 @@ pub(super) fn run(args: impl Iterator<Item = OsString>) -> io::Result<()> {
                 io::stderr().lock(),
                 "  Deriving encryption key ({algorithm})..."
             );
-            write_with_password(
-                &mut output,
-                &inputs,
-                Some(&metadata),
-                options,
-                &password,
-                kdf,
-            )?;
+            DiskEncryption::Password(password, kdf)
         }
-        None => {
-            write_with_threads(&mut output, &inputs, Some(&metadata), options, threads)?;
-        }
+        None => DiskEncryption::Plain,
+    };
+    {
+        let mut writer = BufWriter::new(output.stage_file()?);
+        inputs.write(&mut writer, &metadata, options, threads, encryption)?;
+        writer.flush()?;
     }
-    output.flush()?;
-    output.get_ref().sync_all()?;
-    drop(output);
-    if let Some(original) = &before {
-        if !existing(&destination)?.is_some_and(|now| same_inode(&now.entry, &original.entry)) {
-            return Err(invalid("destination changed while writing archive"));
-        }
-    }
-    // An unsuffixed output that appears during compression still needs --force.
-    // For .zupt outputs the last complete archive wins, as for the C CLI.
-    if before.is_none() && !force && !leaf.as_encoded_bytes().ends_with(b".zupt") {
-        temp.publish_new(&destination)?;
-    } else {
-        temp.replace(&destination)?;
-    }
-    drop(temp);
-    // Publication succeeded; some filesystems do not support directory fsync.
-    let _ = dir.sync_all();
+    output.publish()?;
     let _ = writeln!(
         io::stderr().lock(),
         "  Codec:        {codec} (level {level})"
@@ -219,7 +508,7 @@ pub(super) fn run(args: impl Iterator<Item = OsString>) -> io::Result<()> {
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
 

@@ -50,7 +50,7 @@ pub(crate) fn check_staging_parent(parent: &File) -> io::Result<()> {
     Ok(())
 }
 
-fn staging_parent(selected: &File) -> io::Result<File> {
+pub(crate) fn staging_parent(selected: &File) -> io::Result<File> {
     if check_staging_parent(selected).is_ok() {
         return selected.try_clone();
     }
@@ -313,6 +313,134 @@ impl Drop for PrivateFile {
             if same_entry(&entry, &original) {
                 let _ = posix::remove(directory, c"data", false);
             }
+        }
+    }
+}
+
+/// Private checked workspace for CLI benchmark files and external codecs.
+#[doc(hidden)]
+#[cfg(target_os = "macos")]
+pub struct BenchmarkWorkspace {
+    parent: File,
+    name: CString,
+    identity: libc::stat,
+    directory: File,
+    path: std::path::PathBuf,
+    owned: bool,
+}
+
+#[cfg(target_os = "macos")]
+impl BenchmarkWorkspace {
+    pub fn new() -> io::Result<Self> {
+        use std::os::unix::ffi::OsStrExt;
+
+        let parent_path = fs::canonicalize(std::env::temp_dir())?;
+        let parent = open_directory(&parent_path)?;
+        check_staging_parent(&parent)?;
+        let owner = posix::effective_uid();
+        let mut random = crate::entropy::open()?;
+        loop {
+            let mut nonce = [0; 16];
+            random.read_exact(&mut nonce)?;
+            let nonce = u128::from_ne_bytes(nonce);
+            let name = CString::new(format!("zupt-bench-{nonce:032x}"))?;
+            match posix::mkdir(&parent, &name, 0o700) {
+                Ok(()) => (),
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(error) => return Err(error),
+            }
+            let entry = posix::stat(&parent, &name)?;
+            if entry.st_mode & libc::S_IFMT != libc::S_IFDIR
+                || entry.st_uid != owner
+                || entry.st_mode & 0o077 != 0
+            {
+                remove_if_same(&parent, &name, &entry, true);
+                return Err(io::Error::other("benchmark workspace changed"));
+            }
+            let directory = pin_created_directory(&parent, &name, &entry)
+                .inspect_err(|_| remove_if_same(&parent, &name, &entry, true))?;
+            let path = parent_path.join(std::ffi::OsStr::from_bytes(name.to_bytes()));
+            let workspace = Self {
+                parent,
+                name,
+                identity: entry,
+                directory,
+                path,
+                owned: true,
+            };
+            workspace.check()?;
+            return Ok(workspace);
+        }
+    }
+
+    /// Filesystem path for child processes; call `check` before and after use.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Pinned directory handle for descriptor-relative workspace I/O.
+    pub fn directory(&self) -> &File {
+        &self.directory
+    }
+
+    /// Verify that the child-process path still names the pinned workspace.
+    pub fn check(&self) -> io::Result<()> {
+        let entry = posix::stat(&self.parent, &self.name)?;
+        if !same_entry(&entry, &self.directory.metadata()?)
+            || entry.st_dev != self.identity.st_dev
+            || entry.st_ino != self.identity.st_ino
+            || entry.st_mode & libc::S_IFMT != libc::S_IFDIR
+        {
+            return Err(io::Error::other("benchmark workspace changed"));
+        }
+        let path = fs::symlink_metadata(&self.path)?;
+        if !same_entry(&entry, &path) || !path.is_dir() {
+            return Err(io::Error::other("benchmark workspace path changed"));
+        }
+        Ok(())
+    }
+
+    /// Remove benchmark artifacts and propagate cleanup failures.
+    pub fn finish(mut self) -> io::Result<()> {
+        self.check()?;
+        remove_workspace_contents(&self.directory)?;
+        self.check()?;
+        posix::remove(&self.parent, &self.name, true)?;
+        self.owned = false;
+        match fs::symlink_metadata(&self.path) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => (),
+            Ok(_) => return Err(io::Error::other("benchmark workspace was not removed")),
+            Err(error) => return Err(error),
+        }
+        Ok(())
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn remove_workspace_contents(directory: &File) -> io::Result<()> {
+    for name in posix::directory_entries(directory)? {
+        let name = CString::new(name.as_encoded_bytes())?;
+        let entry = posix::stat(directory, &name)?;
+        if entry.st_mode & libc::S_IFMT == libc::S_IFDIR {
+            let child = posix::pin_private_dir(directory, &name)?;
+            if !same_entry(&entry, &child.metadata()?) {
+                return Err(io::Error::other("benchmark child changed during cleanup"));
+            }
+            remove_workspace_contents(&child)?;
+            posix::remove(directory, &name, true)?;
+        } else {
+            posix::remove(directory, &name, false)?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+impl Drop for BenchmarkWorkspace {
+    fn drop(&mut self) {
+        if self.owned && self.check().is_ok() {
+            let _ = remove_workspace_contents(&self.directory);
+            remove_if_same(&self.parent, &self.name, &self.identity, true);
         }
     }
 }

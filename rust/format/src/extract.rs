@@ -123,7 +123,8 @@ fn rename_new(from: &File, old: &CStr, to: &File, new: &CStr) -> io::Result<()> 
 
 /// Private staging directory used by extraction and disk-image publication.
 pub struct Stage {
-    path: PathBuf,
+    parent: File,
+    name: String,
     directory: File,
     tree_owned: bool,
     tree_is_root: bool,
@@ -142,7 +143,7 @@ fn remove_empty_shell_checked(path: &Path, original: &Metadata) -> io::Result<()
 }
 
 impl Stage {
-    /// Create an owner-only staging directory below the open parent directory.
+    /// Create an owner-only staging directory on the selected filesystem.
     pub fn new(parent: &File, reserved_name: &[u8]) -> io::Result<Self> {
         Self::create(parent, reserved_name, false)
     }
@@ -153,8 +154,8 @@ impl Stage {
     }
 
     fn create(parent: &File, reserved_name: &[u8], tree_is_root: bool) -> io::Result<Self> {
-        let parent = pinned(parent);
-        let owner = fs::metadata("/proc/self")?.uid();
+        let parent = crate::private_file::staging_parent(parent)?;
+        let owner = zupt_linux_io::posix::effective_uid();
         let mut random = crate::entropy::open()?;
         loop {
             let mut nonce = [0; 16];
@@ -168,7 +169,7 @@ impl Stage {
             if name.as_bytes() == reserved_name {
                 continue;
             }
-            let path = parent.join(name);
+            let path = pinned(&parent).join(&name);
             match DirBuilder::new().mode(0o700).create(&path) {
                 Ok(()) => {
                     let entry = fs::symlink_metadata(&path)?;
@@ -190,7 +191,8 @@ impl Stage {
                             .inspect_err(|_| remove_empty_shell(&path, &entry))?;
                     }
                     let mut stage = Self {
-                        path,
+                        parent,
+                        name,
                         directory: dir,
                         tree_owned: false,
                         tree_is_root,
@@ -264,7 +266,7 @@ impl Stage {
             }
         }
         let opened = self.directory.metadata()?;
-        remove_empty_shell_checked(&self.path, &opened)?;
+        remove_empty_shell_checked(&pinned(&self.parent).join(&self.name), &opened)?;
         self.tree_owned = false;
         self.tree_is_root = false;
         Ok(())
@@ -396,7 +398,7 @@ mod tests {
         fs::write(target.join("sentinel"), b"keep")?;
 
         let workspace = Stage::for_benchmark(&parent)?;
-        let path = workspace.path.clone();
+        let path = sandbox.tree().join(&workspace.name);
         let metadata = fs::symlink_metadata(&path)?;
         assert!(path
             .file_name()
@@ -417,12 +419,40 @@ mod tests {
         let sandbox = Stage::new(&File::open(std::env::temp_dir())?, b"unused")?;
         let parent = File::open(sandbox.tree())?;
         let workspace = Stage::for_benchmark(&parent)?;
-        let path = workspace.path.clone();
+        let path = sandbox.tree().join(&workspace.name);
         fs::write(workspace.tree().join("payload"), b"temporary")?;
 
         workspace.finish()?;
 
         assert!(!path.exists());
+        Ok(())
+    }
+
+    #[test]
+    fn stage_owns_parent_handle_through_checked_cleanup() -> io::Result<()> {
+        let sandbox = Stage::new(&File::open(std::env::temp_dir())?, b"unused")?;
+        let selected = sandbox.tree().join("selected");
+        fs::create_dir(&selected)?;
+        let workspace = Stage::for_benchmark(&File::open(&selected)?)?;
+        let real_path = fs::read_dir(&selected)?.next().unwrap()?.path();
+        fs::write(workspace.tree().join("payload"), b"temporary")?;
+        workspace.finish()?;
+        assert!(!real_path.exists());
+        Ok(())
+    }
+
+    #[test]
+    fn stage_avoids_cross_user_replaceable_parent_names() -> io::Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+        let sandbox = Stage::new(&File::open(std::env::temp_dir())?, b"unused")?;
+        let selected = sandbox.tree().join("shared");
+        fs::create_dir(&selected)?;
+        fs::set_permissions(&selected, fs::Permissions::from_mode(0o777))?;
+        let parent = File::open(&selected)?;
+        let stage = Stage::new(&parent, b"archive")?;
+        assert_eq!(fs::read_dir(&selected)?.count(), 0);
+        assert_eq!(stage.directory.metadata()?.dev(), parent.metadata()?.dev());
+        stage.finish()?;
         Ok(())
     }
 

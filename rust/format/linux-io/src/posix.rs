@@ -102,6 +102,110 @@ pub fn parent_directory(parent: &File) -> io::Result<File> {
     open_directory_at(parent, c"..")
 }
 
+/// Enumerate a pinned directory without converting its descriptor to a path.
+#[cfg(target_os = "macos")]
+pub fn directory_entries(directory: &File) -> io::Result<Vec<std::ffi::OsString>> {
+    use std::{ffi::CStr, os::unix::ffi::OsStringExt};
+
+    #[expect(
+        unsafe_code,
+        reason = "openat pins a fresh directory stream relative to the descriptor"
+    )]
+    // SAFETY: the live descriptor and static single-component path remain
+    // valid during openat; this creates a new open file description with its
+    // own directory offset, unlike dup/F_DUPFD.
+    let duplicate = unsafe {
+        libc::openat(
+            directory.as_raw_fd(),
+            c".".as_ptr(),
+            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC,
+        )
+    };
+    if duplicate < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    #[expect(unsafe_code, reason = "fdopendir transfers the duplicated descriptor")]
+    // SAFETY: duplicate is a newly owned descriptor; on success closedir owns it.
+    let stream = unsafe { libc::fdopendir(duplicate) };
+    if stream.is_null() {
+        let error = io::Error::last_os_error();
+        #[expect(
+            unsafe_code,
+            reason = "fdopendir failed without taking descriptor ownership"
+        )]
+        // SAFETY: duplicate is still ours because fdopendir returned null.
+        unsafe {
+            libc::close(duplicate);
+        }
+        return Err(error);
+    }
+
+    let mut names = Vec::new();
+    let result = loop {
+        #[expect(unsafe_code, reason = "Darwin errno is thread-local")]
+        // SAFETY: __error returns this thread's writable errno slot.
+        unsafe {
+            *libc::__error() = 0;
+        }
+        #[expect(unsafe_code, reason = "readdir reads a live DIR stream")]
+        // SAFETY: stream stays live until closedir below.
+        let entry = unsafe { libc::readdir(stream) };
+        if entry.is_null() {
+            #[expect(unsafe_code, reason = "Darwin errno is thread-local")]
+            // SAFETY: __error returns this thread's readable errno slot.
+            let error = unsafe { *libc::__error() };
+            break if error == 0 {
+                Ok(())
+            } else {
+                Err(io::Error::from_raw_os_error(error))
+            };
+        }
+        #[expect(unsafe_code, reason = "readdir returned an initialized dirent")]
+        // SAFETY: entry remains valid until the next readdir call and d_name is
+        // NUL-terminated by the Darwin directory API.
+        let name = unsafe { CStr::from_ptr((*entry).d_name.as_ptr()) };
+        let bytes = name.to_bytes();
+        if bytes != b"." && bytes != b".." {
+            names.push(std::ffi::OsString::from_vec(bytes.to_vec()));
+        }
+    };
+    #[expect(unsafe_code, reason = "closedir releases the DIR stream and owned fd")]
+    // SAFETY: stream came from a successful fdopendir and is closed exactly once.
+    let close_result = unsafe { libc::closedir(stream) };
+    result?;
+    if close_result != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(names)
+}
+
+/// Open a regular leaf below a pinned root, refusing every symlink component.
+#[cfg(target_os = "macos")]
+pub fn open_regular_beneath(root: &File, relative: &std::path::Path) -> io::Result<File> {
+    use std::path::Component;
+
+    let mut components = relative.components().peekable();
+    let mut parent = root.try_clone()?;
+    while let Some(component) = components.next() {
+        let Component::Normal(name) = component else {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "pinned input path must contain only normal components",
+            ));
+        };
+        let name = std::ffi::CString::new(name.as_encoded_bytes())?;
+        if components.peek().is_some() {
+            parent = pin_private_dir(&parent, &name)?;
+        } else {
+            return open_regular(&parent, &name);
+        }
+    }
+    Err(io::Error::new(
+        io::ErrorKind::InvalidInput,
+        "pinned input path is empty",
+    ))
+}
+
 fn open_directory_at(parent: &File, name: &CStr) -> io::Result<File> {
     #[cfg(target_os = "linux")]
     let flags = libc::O_PATH | libc::O_DIRECTORY | libc::O_NOFOLLOW;
@@ -510,6 +614,34 @@ mod tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn pinned_directory_enumeration_and_child_open_survive_path_replacement() -> std::io::Result<()>
+    {
+        use std::{fs, io::Read, os::unix::fs::DirBuilderExt, path::Path};
+
+        let scratch = Scratch::new()?;
+        let original = scratch.0.join("original");
+        fs::DirBuilder::new().mode(0o700).create(&original)?;
+        fs::create_dir(original.join("nested"))?;
+        fs::write(original.join("nested/payload"), b"pinned data")?;
+        let root = File::open(&original)?;
+        let entries = super::directory_entries(&root)?;
+        assert_eq!(entries, vec![std::ffi::OsString::from("nested")]);
+        assert_eq!(super::directory_entries(&root)?, entries);
+
+        fs::rename(&original, scratch.0.join("moved"))?;
+        fs::DirBuilder::new().mode(0o700).create(&original)?;
+        fs::create_dir(original.join("nested"))?;
+        fs::write(original.join("nested/payload"), b"replacement")?;
+
+        let mut pinned = super::open_regular_beneath(&root, Path::new("nested/payload"))?;
+        let mut bytes = Vec::new();
+        pinned.read_to_end(&mut bytes)?;
+        assert_eq!(bytes, b"pinned data");
+        Ok(())
     }
 
     #[cfg(target_os = "macos")]

@@ -2,8 +2,15 @@
 //! Windows system RNG and private scratch-file boundaries.
 
 mod private_file;
+mod publication;
 
 pub use private_file::scratch_file;
+pub use publication::{
+    close_file, create_private_directory, create_private_file, delete_by_handle, file_identity,
+    open_child_directory, open_child_file, open_existing_directory, open_movable_child,
+    open_regular, publish_regular_file, rename_child_new, replacement_state, FileDestination,
+    FileIdentity, PublishMode, Replacement,
+};
 
 use std::{ffi::c_void, io};
 

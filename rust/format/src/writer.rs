@@ -12,6 +12,8 @@ use frame::Frames;
 use std::fs::{self, File, Metadata, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+#[cfg(target_os = "macos")]
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 use zeroize::{Zeroize, Zeroizing};
 use zupt_varint::encode_varint;
@@ -23,6 +25,24 @@ pub const MAX_STORE_ENTRIES: usize = MAX_FRAME / 4144;
 pub struct StoreInput {
     pub path: PathBuf,
     pub name: String,
+}
+
+/// A command-line input rooted at an open directory. Its relative path is
+/// reopened component-by-component with nofollow checks for every member.
+#[cfg(target_os = "macos")]
+#[doc(hidden)]
+pub struct PinnedStoreInput {
+    pub name: String,
+    pub root: Arc<File>,
+    pub relative: PathBuf,
+}
+
+/// Input bindings used by the command-line writer adapters.
+#[doc(hidden)]
+pub enum InputSet<'a> {
+    Paths(&'a [StoreInput]),
+    #[cfg(target_os = "macos")]
+    Pinned(&'a [PinnedStoreInput]),
 }
 
 fn bad_input(message: &'static str) -> io::Error {
@@ -729,6 +749,13 @@ enum OpenInput<'a> {
         file: File,
         initial: Metadata,
     },
+    #[cfg(target_os = "macos")]
+    Pinned {
+        root: &'a File,
+        relative: &'a Path,
+        file: File,
+        initial: Metadata,
+    },
     Reader {
         input: &'a mut dyn Read,
         size: u64,
@@ -736,10 +763,61 @@ enum OpenInput<'a> {
     },
 }
 
+trait InputSource {
+    fn name(&self) -> &str;
+    fn open(&self) -> io::Result<OpenInput<'_>>;
+}
+
+impl InputSource for StoreInput {
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    fn open(&self) -> io::Result<OpenInput<'_>> {
+        let (file, initial) = open_regular(&self.path)?;
+        Ok(OpenInput::Path {
+            path: &self.path,
+            file,
+            initial,
+        })
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl InputSource for PinnedStoreInput {
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    fn open(&self) -> io::Result<OpenInput<'_>> {
+        let file = zupt_linux_io::posix::open_regular_beneath(&self.root, &self.relative)?;
+        let initial = file.metadata()?;
+        Ok(OpenInput::Pinned {
+            root: &self.root,
+            relative: &self.relative,
+            file,
+            initial,
+        })
+    }
+}
+
 impl OpenInput<'_> {
+    fn metadata(&self) -> &Metadata {
+        match self {
+            Self::Path { initial, .. } => initial,
+            #[cfg(target_os = "macos")]
+            Self::Pinned { initial, .. } => initial,
+            Self::Reader { .. } => unreachable!("reader inputs have no collected metadata"),
+        }
+    }
+
     fn data(&mut self) -> io::Result<(&mut dyn Read, u64, u64)> {
         match self {
             Self::Path { file, initial, .. } => Ok((file, initial.len(), archive_mtime(initial)?)),
+            #[cfg(target_os = "macos")]
+            Self::Pinned { file, initial, .. } => {
+                Ok((file, initial.len(), archive_mtime(initial)?))
+            }
             Self::Reader {
                 input,
                 size,
@@ -757,6 +835,20 @@ impl OpenInput<'_> {
         {
             if !same_file(initial, &file.metadata()?)?
                 || !same_file(initial, &fs::symlink_metadata(path)?)?
+            {
+                return Err(invalid("STORE input changed while streaming"));
+            }
+        }
+        #[cfg(target_os = "macos")]
+        if let Self::Pinned {
+            root,
+            relative,
+            file,
+            initial,
+        } = self
+        {
+            let current = zupt_linux_io::posix::open_regular_beneath(root, relative)?;
+            if !same_file(initial, &file.metadata()?)? || !same_file(initial, &current.metadata()?)?
             {
                 return Err(invalid("STORE input changed while streaming"));
             }
@@ -799,9 +891,9 @@ pub fn write_single_reader(
     )
 }
 
-fn write(
+fn write<T: InputSource>(
     out: &mut (impl Write + Seek),
-    inputs: &[StoreInput],
+    inputs: &[T],
     collected: Option<&[Metadata]>,
     options: WriteOptions,
     threads: usize,
@@ -812,7 +904,7 @@ fn write(
     }
     write_members(
         out,
-        inputs.iter().map(|input| input.name.as_str()),
+        inputs.iter().map(InputSource::name),
         options,
         threads,
         encryption,
@@ -825,20 +917,32 @@ fn write(
             })
         },
         |i| {
-            let path = &inputs[i].path;
-            let (file, initial) = open_regular(path)?;
+            let opened = inputs[i].open()?;
             if let Some(snapshot) = collected {
-                if !same_file(&snapshot[i], &initial)? {
+                if !same_file(&snapshot[i], opened.metadata())? {
                     return Err(invalid("STORE input changed since directory collection"));
                 }
             }
-            Ok(OpenInput::Path {
-                path,
-                file,
-                initial,
-            })
+            Ok(opened)
         },
     )
+}
+
+#[doc(hidden)]
+pub fn write_with_inputs(
+    out: &mut (impl Write + Seek),
+    inputs: InputSet<'_>,
+    collected: Option<&[Metadata]>,
+    options: WriteOptions,
+    threads: usize,
+    encryption: DiskEncryption<'_>,
+) -> io::Result<()> {
+    let encryption = encryption.prepare()?;
+    match inputs {
+        InputSet::Paths(inputs) => write(out, inputs, collected, options, threads, encryption),
+        #[cfg(target_os = "macos")]
+        InputSet::Pinned(inputs) => write(out, inputs, collected, options, threads, encryption),
+    }
 }
 
 fn write_members<'name, 'input>(

@@ -1,20 +1,22 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Archive benchmarks in a pinned private workspace, with streaming codec I/O.
-use super::{compress, format_size, writer_args::writer_args};
+use super::{bench_workspace::Workspace, compress, format_size, writer_args::writer_args};
+#[cfg(target_os = "macos")]
+use std::path::Path;
 use std::{
     ffi::{OsStr, OsString},
     fs::{self, File, Metadata},
-    io::{self, BufReader, BufWriter, Read, Write},
-    path::{Path, PathBuf},
+    io::{self, BufReader, BufWriter, Read, Seek, Write},
+    os::unix::fs::PermissionsExt,
+    path::PathBuf,
     process::{Child, Command, Stdio},
     thread,
     time::{Duration, Instant},
 };
-use zupt_format::extract::Stage;
-use zupt_format::{
-    store::restore_with_policy,
-    writer::{write_with_options, StoreInput, WriteOptions},
-};
+use zupt_format::store::restore_with_policy;
+use zupt_format::writer::{DiskEncryption, WriteOptions};
+#[cfg(target_os = "macos")]
+use zupt_linux_io::posix;
 
 fn invalid(reason: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, reason)
@@ -28,9 +30,10 @@ fn options(level: u8, codec: Option<&str>) -> io::Result<WriteOptions> {
     Ok(writer_args(&mut args.into_iter().peekable(), false)?.options)
 }
 
-fn corpus(directory: &Path) -> io::Result<()> {
-    fs::create_dir(directory)?;
-    let mut text = BufWriter::new(File::create(directory.join("text.txt"))?);
+fn corpus(workspace: &Workspace) -> io::Result<Vec<PathBuf>> {
+    workspace.check()?;
+    let root = workspace.path().to_path_buf();
+    let mut text = BufWriter::new(sample_file(workspace, c"text.txt")?);
     for i in 0..15000 {
         writeln!(
             text,
@@ -39,7 +42,7 @@ fn corpus(directory: &Path) -> io::Result<()> {
         )?;
     }
     text.flush()?;
-    let mut json = BufWriter::new(File::create(directory.join("data.json"))?);
+    let mut json = BufWriter::new(sample_file(workspace, c"data.json")?);
     for i in 0..12000 {
         writeln!(
             json,
@@ -48,45 +51,63 @@ fn corpus(directory: &Path) -> io::Result<()> {
         )?;
     }
     json.flush()?;
-    let mut csv = BufWriter::new(File::create(directory.join("records.csv"))?);
+    let mut csv = BufWriter::new(sample_file(workspace, c"records.csv")?);
     writeln!(csv, "id,name,score")?;
     for i in 0..14000 {
         writeln!(csv, "{i},user_{i},{}", i * 17 % 100)?;
     }
     csv.flush()?;
     let mut random = File::open("/dev/urandom")?.take(262144);
-    if io::copy(
-        &mut random,
-        &mut File::create(directory.join("random.bin"))?,
-    )? != 262144
-    {
+    let mut random_output = sample_file(workspace, c"random.bin")?;
+    if io::copy(&mut random, &mut random_output)? != 262144 {
         return Err(io::Error::new(
             io::ErrorKind::UnexpectedEof,
             "short random corpus read",
         ));
     }
-    Ok(())
+    workspace.check()?;
+    Ok(["text.txt", "data.json", "records.csv", "random.bin"]
+        .into_iter()
+        .map(|name| root.join(name))
+        .collect())
+}
+
+fn sample_file(workspace: &Workspace, name: &std::ffi::CStr) -> io::Result<File> {
+    let file = zupt_linux_io::posix::create_file(workspace.directory(), name, 0o600)?;
+    file.set_permissions(fs::Permissions::from_mode(0o600))?;
+    #[cfg(target_os = "macos")]
+    zupt_linux_io::posix::check_private_acl(&file)?;
+    Ok(file)
 }
 
 fn compress_archive(
-    path: &Path,
-    inputs: &[StoreInput],
+    workspace: &Workspace,
+    inputs: &compress::Inputs,
     metadata: &[Metadata],
     options: WriteOptions,
-) -> io::Result<(u64, f64)> {
+) -> io::Result<(File, u64, f64)> {
+    workspace.check()?;
     let started = Instant::now();
-    let mut archive = BufWriter::new(File::create(path)?);
-    write_with_options(&mut archive, inputs, Some(metadata), options)?;
+    let mut archive = zupt_format::private_file::PrivateFile::scratch(workspace.directory())?;
+    inputs.write(&mut archive, metadata, options, 1, DiskEncryption::Plain)?;
     archive.flush()?;
-    let length = archive.get_ref().metadata()?.len();
-    Ok((length, started.elapsed().as_secs_f64().max(0.001)))
+    let length = archive.metadata()?.len();
+    archive.rewind()?;
+    workspace.check()?;
+    Ok((archive, length, started.elapsed().as_secs_f64().max(0.001)))
 }
 
-fn extract_archive(path: &Path, parent: &File) -> io::Result<f64> {
+fn extract_archive(archive: &mut File, workspace: &Workspace, attempt: usize) -> io::Result<f64> {
+    #[cfg(target_os = "linux")]
+    let _ = attempt;
+    workspace.check()?;
+    archive.rewind()?;
     let started = Instant::now();
-    let stage = Stage::new(parent, b"unused")?;
+    #[cfg(target_os = "linux")]
+    let stage = zupt_format::extract::Stage::new(workspace.directory(), b"unused")?;
+    #[cfg(target_os = "linux")]
     restore_with_policy(
-        &mut File::open(path)?,
+        archive,
         |entry| {
             let output = stage.tree().join(&entry.path);
             fs::create_dir_all(
@@ -99,9 +120,103 @@ fn extract_archive(path: &Path, parent: &File) -> io::Result<f64> {
         1,
         false,
     )?;
-    let elapsed = started.elapsed().as_secs_f64().max(0.001);
-    stage.finish()?;
+    #[cfg(target_os = "linux")]
+    let elapsed = {
+        let elapsed = started.elapsed().as_secs_f64().max(0.001);
+        stage.finish()?;
+        elapsed
+    };
+    #[cfg(target_os = "macos")]
+    let elapsed = {
+        let destination = workspace.path().join(format!("extract-{attempt:02}"));
+        zupt_format::extract::extract_to_selected_dir(
+            archive,
+            &destination,
+            zupt_format::extract::ExtractOptions {
+                threads: 1,
+                allow_legacy: false,
+                key: None,
+                max_decompressed: 0,
+            },
+            |_| Ok(()),
+        )?;
+        let elapsed = started.elapsed().as_secs_f64().max(0.001);
+        workspace.check()?;
+        let pinned = zupt_format::private_file::open_directory(&destination)?;
+        if !same_workspace_entry(&destination, &pinned)? {
+            return Err(io::Error::other("benchmark extraction destination changed"));
+        }
+        remove_workspace_child(workspace, &destination)?;
+        elapsed
+    };
+    workspace.check()?;
     Ok(elapsed)
+}
+
+#[cfg(target_os = "macos")]
+fn same_workspace_entry(path: &Path, file: &File) -> io::Result<bool> {
+    use std::os::unix::fs::MetadataExt;
+    let current = fs::symlink_metadata(path)?;
+    let opened = file.metadata()?;
+    Ok(current.dev() == opened.dev() && current.ino() == opened.ino())
+}
+
+#[cfg(target_os = "macos")]
+fn same_posix_entry(entry: &libc::stat, metadata: &Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    entry.st_dev == metadata.dev() as libc::dev_t
+        && entry.st_ino == metadata.ino() as libc::ino_t
+        && entry.st_mode & libc::S_IFMT == metadata.mode() as libc::mode_t & libc::S_IFMT
+}
+
+#[cfg(target_os = "macos")]
+fn remove_workspace_contents(directory: &File) -> io::Result<()> {
+    use std::{ffi::CString, os::unix::ffi::OsStrExt};
+    for name in zupt_linux_io::posix::directory_entries(directory)? {
+        let name = CString::new(name.as_bytes())?;
+        let entry = posix::stat(directory, &name)?;
+        if entry.st_mode & libc::S_IFMT == libc::S_IFDIR {
+            let child = posix::pin_private_dir(directory, &name)?;
+            if !same_posix_entry(&entry, &child.metadata()?) {
+                return Err(io::Error::other("benchmark child changed during cleanup"));
+            }
+            remove_workspace_contents(&child)?;
+            let current = posix::stat(directory, &name)?;
+            if !same_posix_entry(&entry, &child.metadata()?)
+                || !same_posix_entry(&current, &child.metadata()?)
+            {
+                return Err(io::Error::other("benchmark child changed before cleanup"));
+            }
+            posix::remove(directory, &name, true)?;
+        } else {
+            posix::remove(directory, &name, false)?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn remove_workspace_child(workspace: &Workspace, path: &Path) -> io::Result<()> {
+    use std::{ffi::CString, os::unix::ffi::OsStrExt};
+    let name = path
+        .file_name()
+        .ok_or_else(|| invalid("invalid benchmark extraction directory"))?;
+    let name = CString::new(name.as_bytes())?;
+    let parent = workspace.directory();
+    let entry = zupt_linux_io::posix::stat(parent, &name)?;
+    if entry.st_mode & libc::S_IFMT != libc::S_IFDIR {
+        return Err(invalid("benchmark extraction output is not a directory"));
+    }
+    let pinned = zupt_linux_io::posix::pin_private_dir(parent, &name)?;
+    if !same_posix_entry(&entry, &pinned.metadata()?) || !same_workspace_entry(path, &pinned)? {
+        return Err(io::Error::other("benchmark extraction destination changed"));
+    }
+    remove_workspace_contents(&pinned)?;
+    let current = zupt_linux_io::posix::stat(parent, &name)?;
+    if !same_posix_entry(&current, &pinned.metadata()?) {
+        return Err(io::Error::other("benchmark extraction destination changed"));
+    }
+    zupt_linux_io::posix::remove(parent, &name, true)
 }
 
 fn wait(child: &mut Child, deadline: Instant) -> io::Result<()> {
@@ -182,17 +297,16 @@ fn comparison_row(
 
 fn external_comparisons(
     out: &mut impl Write,
-    directory: &Path,
-    archive: &Path,
+    workspace: &Workspace,
+    archive: &mut File,
     total: u64,
 ) -> io::Result<bool> {
-    let concatenated = directory.join("concatenated-input");
-    let mut joined = File::create(&concatenated)?;
+    workspace.check()?;
+    archive.rewind()?;
+    let mut joined = zupt_format::private_file::PrivateFile::scratch(workspace.directory())?;
     // Decode the last verified archive rather than reopening mutable source paths.
-    restore_with_policy(&mut File::open(archive)?, |_| joined.try_clone(), 1, false)?;
-    joined.flush()?;
-    let compressed = directory.join("external-compressed");
-    let decoded = directory.join("external-decoded");
+    restore_with_policy(archive, |_| joined.try_clone(), 1, false)?;
+    joined.rewind()?;
     let mut failed = false;
     for (label, program, flags) in [
         ("gzip -6", "gzip", &["-6", "-c"][..]),
@@ -201,24 +315,28 @@ fn external_comparisons(
         ("zstd -7", "zstd", &["-7", "-c"][..]),
     ] {
         let result = (|| {
-            let Some(csec) = external(
-                program,
-                flags,
-                File::open(&concatenated)?,
-                File::create(&compressed)?,
-            )?
+            joined.rewind()?;
+            let mut compressed =
+                zupt_format::private_file::PrivateFile::scratch(workspace.directory())?;
+            let Some(csec) =
+                external(program, flags, joined.try_clone()?, compressed.try_clone()?)?
             else {
                 return Ok(None);
             };
-            let size = fs::metadata(&compressed)?.len();
+            let size = compressed.metadata()?.len();
+            compressed.rewind()?;
+            let mut decoded =
+                zupt_format::private_file::PrivateFile::scratch(workspace.directory())?;
             let dsec = external(
                 program,
                 &["-d", "-c"],
-                File::open(&compressed)?,
-                File::create(&decoded)?,
+                compressed.try_clone()?,
+                decoded.try_clone()?,
             )?
             .ok_or_else(|| io::Error::other("external decoder disappeared"))?;
-            if !identical(File::open(&concatenated)?, File::open(&decoded)?)? {
+            joined.rewind()?;
+            decoded.rewind()?;
+            if !identical(joined.try_clone()?, decoded.try_clone()?)? {
                 return Err(io::Error::other("external codec round trip differs"));
             }
             Ok(Some((size, csec, dsec)))
@@ -232,6 +350,7 @@ fn external_comparisons(
             }
         }
     }
+    workspace.check()?;
     Ok(failed)
 }
 
@@ -245,29 +364,26 @@ pub(super) fn run(args: impl Iterator<Item = OsString>) -> io::Result<()> {
     if roots.is_empty() && !compare {
         return Err(invalid("bench requires <files/dirs...> or --compare"));
     }
-    let temporary_root = fs::canonicalize("/tmp")?;
-    let parent = File::open(temporary_root.join("."))?;
-    let workspace = Stage::for_benchmark(&parent)?;
-    let directory = workspace.tree();
+    let workspace = Workspace::new()?;
+    workspace.check()?;
     if roots.is_empty() {
-        let generated = directory.join("corpus");
-        corpus(&generated)?;
-        roots.push(generated);
+        roots = corpus(&workspace)?;
     }
-    let workspace_handle = File::open(directory.join("."))?;
+    let workspace_handle = workspace.directory().try_clone()?;
+    workspace.check()?;
     let (inputs, metadata) = compress::collect::files(
         roots,
         &workspace_handle.metadata()?,
         OsStr::new("comparison.zupt"),
         None,
     )?;
+    workspace.check()?;
     let total = metadata.iter().try_fold(0u64, |sum, meta| {
         sum.checked_add(meta.len())
             .ok_or_else(|| invalid("benchmark input size overflows"))
     })?;
     let mut out = io::stderr().lock();
     writeln!(out, "zupt {} (Rust migration)", env!("CARGO_PKG_VERSION"))?;
-    let archive = directory.join("comparison.zupt");
     let mut failed = false;
     if compare {
         writeln!(
@@ -286,25 +402,34 @@ pub(super) fn run(args: impl Iterator<Item = OsString>) -> io::Result<()> {
             "  ────────────────────────────────────────────────────────────"
         )?;
         let mut last_ok = false;
-        for (name, codec, level) in [
+        let mut last_archive = None;
+        for (attempt, (name, codec, level)) in [
             ("VaptVupt UF", "--vv", 1),
             ("VaptVupt BAL", "--vv", 5),
             ("VaptVupt EXT", "--vv", 9),
             ("ZUPT-LZHP", "--lzhp", 7),
             ("ZUPT-LZ", "--fast", 5),
-        ] {
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            #[cfg(target_os = "linux")]
+            let _ = attempt;
             last_ok = false;
-            match compress_archive(&archive, &inputs, &metadata, options(level, Some(codec))?) {
-                Ok((size, csec)) => match extract_archive(&archive, &workspace_handle) {
-                    Ok(dsec) => {
-                        last_ok = true;
-                        comparison_row(&mut out, name, total, size, csec, dsec)?;
+            match compress_archive(&workspace, &inputs, &metadata, options(level, Some(codec))?) {
+                Ok((mut archive, size, csec)) => {
+                    match extract_archive(&mut archive, &workspace, attempt) {
+                        Ok(dsec) => {
+                            last_ok = true;
+                            comparison_row(&mut out, name, total, size, csec, dsec)?;
+                            last_archive = Some(archive);
+                        }
+                        Err(error) => {
+                            failed = true;
+                            writeln!(out, "  {name:<20}  EXTRACT FAILED ({error})")?;
+                        }
                     }
-                    Err(error) => {
-                        failed = true;
-                        writeln!(out, "  {name:<20}  EXTRACT FAILED ({error})")?;
-                    }
-                },
+                }
                 Err(error) => {
                     failed = true;
                     writeln!(out, "  {name:<20}  FAILED ({error})")?;
@@ -316,7 +441,14 @@ pub(super) fn run(args: impl Iterator<Item = OsString>) -> io::Result<()> {
             "  ────────────────────────────────────────────────────────────"
         )?;
         if last_ok {
-            failed |= external_comparisons(&mut out, &directory, &archive, total)?;
+            failed |= external_comparisons(
+                &mut out,
+                &workspace,
+                last_archive
+                    .as_mut()
+                    .expect("last successful comparison archive"),
+                total,
+            )?;
         }
     } else {
         writeln!(
@@ -335,8 +467,8 @@ pub(super) fn run(args: impl Iterator<Item = OsString>) -> io::Result<()> {
             "  ─────────────────────────────────────────────────────────"
         )?;
         for level in 1..=9 {
-            match compress_archive(&archive, &inputs, &metadata, options(level, None)?) {
-                Ok((size, elapsed)) => {
+            match compress_archive(&workspace, &inputs, &metadata, options(level, None)?) {
+                Ok((_archive, size, elapsed)) => {
                     let ratio = if total == 0 || size == 0 {
                         1.0
                     } else {

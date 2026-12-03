@@ -9,7 +9,7 @@ trap 'rm -rf -- "$work"' EXIT
 cd "$work"
 mkdir -p sdk/build/c-reference sdk/include build/c-reference rust/format/target/release
 cp "$root/Makefile" .
-cp "$root/sdk/Makefile.sdk" sdk/
+cp "$root/sdk/Makefile.sdk" "$root/sdk/zuptsdk.map" sdk/
 cp "$root/sdk/include/zuptsdk.h" sdk/include/
 common=(--no-print-directory -s TARGET_MACHINE=x86_64-linux-gnu WITH_JASMIN=0
     WITH_SDK=0 WITH_PQBOX=0 CARGO=false CC=false RUST_TARGET=
@@ -47,8 +47,47 @@ env -u IMPLEMENTATION MAKEFLAGS= "$make_bin" "${common[@]}" c-reference
 if "$make_bin" -s IMPLEMENTATION=unknown all > invalid.log 2>&1; then exit 1; fi
 grep -q 'IMPLEMENTATION must be rust or c' invalid.log
 if "$make_bin" -s RUST_TARGET=x86_64-pc-windows-gnu rust-platform > target.log 2>&1; then exit 1; fi
-grep -q 'Rust requires a supported Linux target' target.log
+grep -q 'Rust requires a supported Linux' target.log
 if "$make_bin" -s RUST_TARGET=aarch64-unknown-linux-gnu \
     TARGET_MACHINE=x86_64-linux-gnu rust-platform > target.log 2>&1; then exit 1; fi
 grep -q 'CC target .* and Rust target .* differ' target.log
-printf 'PASS: default Rust, explicit C, stale CLI/SDK switching and isolated C reference\n'
+# Native Apple clang and Rust spell ARM64 differently; OS and CPU must match.
+for pair in 'arm64-apple-darwin25.1 aarch64-apple-darwin' \
+    'aarch64-apple-darwin aarch64-apple-darwin' \
+    'x86_64-apple-darwin24.6 x86_64-apple-darwin'; do
+    read -r cc_target rust_target <<< "$pair"
+    "$make_bin" -s CC=false TARGET_MACHINE="$cc_target" RUST_TARGET="$rust_target" \
+        WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0 rust-platform
+done
+for pair in 'x86_64-apple-darwin25.1 aarch64-apple-darwin' \
+    'aarch64-linux-gnu aarch64-apple-darwin'; do
+    read -r cc_target rust_target <<< "$pair"
+    if "$make_bin" -s CC=false TARGET_MACHINE="$cc_target" RUST_TARGET="$rust_target" \
+        rust-platform > target.log 2>&1; then exit 1; fi
+    grep -q 'CC target .* and Rust target .* differ' target.log
+done
+printf 'rust libzuptsdk.1.0.0.dylib\n' > rust/format/target/release/libzuptsdk.1.0.0.dylib
+printf 'c libzuptsdk.1.0.0.dylib\n' > sdk/build/c-reference/libzuptsdk.1.0.0.dylib
+for impl in rust c rust; do
+    env -u IMPLEMENTATION MAKEFLAGS= "$make_bin" "${common[@]}" \
+        TARGET_MACHINE=arm64-apple-darwin25.1 IMPLEMENTATION="$impl" \
+        -o sdk/build/c-reference/libzuptsdk.1.0.0.dylib all sdk
+    [[ $(cat sdk/build/libzuptsdk.1.0.0.dylib) == "$impl libzuptsdk.1.0.0.dylib" ]]
+    [[ $(readlink sdk/build/libzuptsdk.dylib) == libzuptsdk.1.dylib ]]
+    [[ $(readlink sdk/build/libzuptsdk.1.dylib) == libzuptsdk.1.0.0.dylib ]]
+    cmp sdk/build/libzuptsdk.dylib sdk/build/libzuptsdk.1.0.0.dylib
+done
+# Darwin exports and link flags derive from the same public symbol map.
+"$make_bin" -s CC=false TARGET_MACHINE=arm64-apple-darwin25.1 sdk/build/zuptsdk.exports
+awk '/^        zuptsdk_/ { sub(/;/, "", $1); print "_" $1 }' sdk/zuptsdk.map > expected.exports
+cmp expected.exports sdk/build/zuptsdk.exports
+[[ $(wc -l < sdk/build/zuptsdk.exports) -eq 55 ]]
+"$make_bin" -n CC=false TARGET_MACHINE=arm64-apple-darwin25.1 \
+    RUST_TARGET= RUST_TARGET_DIR=rust/format/target -o rust-sdk rust-sdk-shared > darwin-link.log
+grep -q -- '-dynamiclib' darwin-link.log
+grep -q -- '-install_name,@rpath/libzuptsdk.1.dylib' darwin-link.log
+grep -q -- '-force_load' darwin-link.log
+grep -q -- '-exported_symbols_list' darwin-link.log
+grep -q -- '-lSystem -lc -lm -liconv' darwin-link.log
+if grep -Eq -- '--version-script|--whole-archive|-soname' darwin-link.log; then exit 1; fi
+printf 'PASS: Linux/macOS targets, Rust/C CLI and SDK selection, Darwin exports and linker flags\n'

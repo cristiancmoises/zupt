@@ -28,11 +28,11 @@ pub(super) struct WriterArgs {
     pub(super) options: WriteOptions,
     pub(super) credential: Option<Selection>,
     pub(super) kdf: PasswordKdf,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(super) threads: usize,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(super) force: bool,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(super) verbose: bool,
 }
 
@@ -41,9 +41,9 @@ pub(super) fn writer_args(
     disk: bool,
 ) -> io::Result<WriterArgs> {
     let mut compression = default_compression();
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     let mut force = false;
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     let mut verbose = false;
     let mut comment = ArchiveComment::default();
     let mut layout = Layout::Flat;
@@ -87,7 +87,7 @@ pub(super) fn writer_args(
                 comment = ArchiveComment::from_reader(File::open(path)?)?;
             }
             Some("--verbose" | "-v") => {
-                #[cfg(target_os = "linux")]
+                #[cfg(any(target_os = "linux", target_os = "macos"))]
                 {
                     verbose = true;
                 }
@@ -106,7 +106,7 @@ pub(super) fn writer_args(
             }
             Some("--store" | "-s") => compression = Compression::Store,
             Some("--force" | "-y") => {
-                #[cfg(target_os = "linux")]
+                #[cfg(any(target_os = "linux", target_os = "macos"))]
                 {
                     force = true;
                 }
@@ -172,11 +172,11 @@ pub(super) fn writer_args(
         },
         credential,
         kdf: kdf.unwrap_or(PasswordKdf::Argon2id),
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         threads,
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         force,
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         verbose,
     })
 }

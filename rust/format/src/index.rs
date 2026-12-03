@@ -5,6 +5,9 @@ use crate::{checksum::xxh64, inspect_metadata, invalid, lz, lzh, vv};
 use std::io::{self, Read, Seek, SeekFrom};
 use zupt_varint::decode_varint;
 
+#[cfg(any(windows, test))]
+mod windows_names;
+
 const LIMIT: usize = 256 * 1024 * 1024;
 
 #[derive(Debug)]
@@ -367,6 +370,8 @@ fn check_conflicts(mut keys: Vec<Vec<u8>>) -> io::Result<()> {
             return Err(invalid("conflicting archive paths"));
         }
     }
+    #[cfg(windows)]
+    windows_names::check(keys, zupt_linux_io::ordinal::compare)?;
     Ok(())
 }
 

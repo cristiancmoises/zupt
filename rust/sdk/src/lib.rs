@@ -6,11 +6,10 @@
 #![allow(clippy::missing_safety_doc)]
 use std::{
     cell::UnsafeCell,
-    ffi::{c_char, c_void, CStr, OsStr},
+    ffi::{c_char, c_void, CStr},
     fmt,
     fmt::Write as _,
     io::{self, Read, Seek},
-    os::unix::ffi::OsStrExt,
     path::Path,
     ptr, slice,
 };
@@ -190,11 +189,22 @@ unsafe fn path<'a>(p: *const c_char) -> Result<&'a Path> {
     if p.is_null() {
         return Err(invalid("null path"));
     }
-    let s = CStr::from_ptr(p).to_bytes();
-    if s.is_empty() {
+    let text = CStr::from_ptr(p);
+    if text.is_empty() {
         return Err(invalid("empty path"));
     }
-    Ok(Path::new(OsStr::from_bytes(s)))
+    #[cfg(unix)]
+    {
+        use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+        Ok(Path::new(OsStr::from_bytes(text.to_bytes())))
+    }
+    #[cfg(windows)]
+    {
+        let utf8 = text
+            .to_str()
+            .map_err(|_| invalid("path is not valid UTF-8"))?;
+        Ok(Path::new(utf8))
+    }
 }
 struct Ops<'a> {
     ctx: Option<&'a Ctx>,
@@ -305,5 +315,33 @@ impl<'a> Ops<'a> {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod path_tests {
+    use super::*;
+
+    #[test]
+    fn c_paths_require_nonempty_input_and_preserve_unicode() {
+        unsafe {
+            assert_eq!(path(ptr::null()).unwrap_err().code, -1);
+            assert_eq!(path(c"".as_ptr()).unwrap_err().code, -1);
+            assert_eq!(path(c"ação/復元".as_ptr()).unwrap(), Path::new("ação/復元"));
+        }
+    }
+
+    #[test]
+    fn c_paths_apply_the_platform_encoding_without_lossy_replacement() {
+        let value = c"file-\xff";
+        #[cfg(unix)]
+        assert_eq!(
+            unsafe { path(value.as_ptr()).unwrap() }
+                .as_os_str()
+                .as_encoded_bytes(),
+            value.to_bytes()
+        );
+        #[cfg(windows)]
+        assert_eq!(unsafe { path(value.as_ptr()) }.unwrap_err().code, -1);
     }
 }

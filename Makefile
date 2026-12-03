@@ -3,7 +3,7 @@
 # Build system. Pure GNU make, no autotools, no cmake required.
 #
 # Targets:
-#   make                Build the Rust zupt binary on Linux
+#   make                Build the Rust zupt binary on Linux and macOS
 #   make IMPLEMENTATION=c  Build the C compatibility implementation
 #   make V=1            Verbose: show every command line
 #   make install        Install to /usr/local (override with PREFIX=/usr)
@@ -261,7 +261,7 @@ ALL_OBJS      = $(ZUPT_OBJS) $(VV_SIMD_OBJS) $(VV_PLAIN_OBJS)
 
 all: $(TARGET)
 
-# Check both toolchains before building or publishing a Linux Rust product.
+# Check both toolchains before building or publishing a native Rust product.
 # GCC and rustc may spell the vendor component differently (or omit it).
 .PHONY: rust rust-platform c-reference force-selection audit-rust-format
 rust-platform:
@@ -270,12 +270,12 @@ ifneq ($(filter 1,$(WITH_SDK) $(WITH_PQBOX) $(WITH_JASMIN)),)
 endif
 	$(Q)set -eu; target="$(RUST_TARGET)"; \
 		if [ -z "$$target" ]; then target=$$($(RUSTC) -vV | sed -n 's/^host: //p'); fi; \
-		case "$$target" in *-linux-gnu*|*-linux-musl*) ;; \
-		  *) echo "Rust requires a supported Linux target (got '$$target')" >&2; exit 2 ;; esac; \
-		cc_tuple=$$(printf '%s\n' "$(TARGET_MACHINE)" | sed 's/-[^-]*-linux-/-linux-/'); \
-		rust_tuple=$$(printf '%s\n' "$$target" | sed 's/-[^-]*-linux-/-linux-/'); \
+		case "$$target" in *-linux-gnu*|*-linux-musl*|*-apple-darwin) ;; \
+		  *) echo "Rust requires a supported Linux or macOS target (got '$$target')" >&2; exit 2 ;; esac; \
+		cc_tuple=$$(printf '%s\n' "$(TARGET_MACHINE)" | sed -e 's/-[^-]*-linux-/-linux-/' -e 's/^arm64-/aarch64-/' -e 's/-apple-darwin[0-9.]*$$/-apple-darwin/'); \
+		rust_tuple=$$(printf '%s\n' "$$target" | sed -e 's/-[^-]*-linux-/-linux-/' -e 's/^arm64-/aarch64-/' -e 's/-apple-darwin[0-9.]*$$/-apple-darwin/'); \
 		test "$$cc_tuple" = "$$rust_tuple" || { \
-			echo "CC target $(TARGET_MACHINE) and Rust target $$target differ; set CC and RUST_TARGET for a matching Linux ABI" >&2; exit 2; }
+			echo "CC target $(TARGET_MACHINE) and Rust target $$target differ; set CC and RUST_TARGET for a matching native ABI" >&2; exit 2; }
 
 rust: rust-platform
 	$(CARGO) build --locked --offline --release $(RUST_TARGET_FLAG) --jobs $(RUST_BUILD_JOBS) \
@@ -286,15 +286,19 @@ rust-sdk: rust-platform
 	$(CARGO) build --locked --offline --release $(RUST_TARGET_FLAG) --jobs $(RUST_BUILD_JOBS) \
 		--manifest-path rust/sdk/Cargo.toml --target-dir "$(RUST_TARGET_DIR)"
 
-# Versioned Linux C ABI, backed entirely by the Rust static library.
+# Versioned C ABI, backed entirely by the Rust static library.
 rust-sdk-shared: rust-sdk
-	$(CC) $(LDFLAGS) -shared -Wl,-z,defs -Wl,-soname,libzuptsdk.so.1 \
-		-Wl,--version-script,sdk/zuptsdk.map -Wl,--whole-archive \
+ifneq ($(findstring -apple-darwin,$(TARGET_MACHINE)),)
+	$(CC) $(LDFLAGS) $(SDK_SHARED_LDFLAGS) \
+		-Xlinker -force_load -Xlinker "$(RUST_RELEASE_DIR)/libzuptsdk.a" \
+		$(SDK_RUST_SYSTEM_LIBS) $(LDLIBS) -o "$(RUST_RELEASE_DIR)/$(SDK_SHARED_NAME)"
+else
+	$(CC) $(LDFLAGS) $(SDK_SHARED_LDFLAGS) -Wl,-z,defs -Wl,--whole-archive \
 		"$(RUST_RELEASE_DIR)/libzuptsdk.a" -Wl,--no-whole-archive \
-		-ldl -lpthread -lm $(LDLIBS) -o "$(RUST_RELEASE_DIR)/libzuptsdk.so.1.0.0"
-
-	cd "$(RUST_RELEASE_DIR)" && ln -sfn libzuptsdk.so.1.0.0 libzuptsdk.so.1
-	cd "$(RUST_RELEASE_DIR)" && ln -sfn libzuptsdk.so.1 libzuptsdk.so
+		$(SDK_RUST_SYSTEM_LIBS) $(LDLIBS) -o "$(RUST_RELEASE_DIR)/$(SDK_SHARED_NAME)"
+endif
+	cd "$(RUST_RELEASE_DIR)" && ln -sfn "$(SDK_SHARED_NAME)" "$(SDK_SONAME)"
+	cd "$(RUST_RELEASE_DIR)" && ln -sfn "$(SDK_SONAME)" "$(SDK_LINK_NAME)"
 
 # Rust API tests and C callers cover the same public ABI.
 test-rust-sdk: rust-sdk-shared
@@ -308,7 +312,7 @@ test-rust-sdk: rust-sdk-shared
 		-L"$(RUST_RELEASE_DIR)" -lzuptsdk $(LDLIBS) -o "$(RUST_RELEASE_DIR)/test_sdk_roundtrip"
 	@set -eu; test_dir=$$(mktemp -d "$${TMPDIR:-/tmp}/zupt-rust-sdk.XXXXXXXX"); \
 		trap 'rm -rf -- "$$test_dir"' EXIT HUP INT TERM; \
-		export TMPDIR="$$test_dir" LD_LIBRARY_PATH="$(abspath $(RUST_RELEASE_DIR))"; \
+		export TMPDIR="$$test_dir" $(SDK_LIBRARY_PATH_VAR)="$(abspath $(RUST_RELEASE_DIR))"; \
 		"$(RUST_RELEASE_DIR)/test_sdk_abi"; \
 		"$(RUST_RELEASE_DIR)/test_sdk_files"; \
 		"$(RUST_RELEASE_DIR)/test_sdk_roundtrip"
@@ -1248,7 +1252,7 @@ fuzz-build: fuzz_decompress fuzz_vv_decompress
 
 help:
 	@echo "ZUPT v$(DIST_VERSION) build targets:"
-	@echo "  make              Build Rust zupt on Linux"
+	@echo "  make              Build Rust zupt on Linux and macOS"
 	@echo "  make IMPLEMENTATION=c Build and select C for CLI and SDK"
 	@echo "  make c-reference  Build the isolated C compatibility CLI"
 	@echo "  make check-cli    Run original public CLI checks against the selected binary"
@@ -1256,7 +1260,7 @@ help:
 	@echo "  make test-rust-format  Rust unit and C/Rust archive compatibility tests"
 	@echo "  make audit-rust-format Rust formatting and Clippy checks"
 	@echo "  make rust-sdk     Build the Rust static C-ABI SDK (offline)"
-	@echo "  make rust-sdk-shared Build the versioned Linux Rust SDK shared library"
+	@echo "  make rust-sdk-shared Build the versioned Rust SDK shared library"
 	@echo "  make test-rust-sdk Check Rust SDK against the public C ABI"
 	@echo "  make audit-rust-sdk Rust SDK formatting and Clippy checks"
 	@echo "  make V=1          Build with verbose output"

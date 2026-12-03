@@ -3,6 +3,9 @@ use super::*;
 use std::{mem, ptr::NonNull, sync::Mutex};
 use zeroize::Zeroize;
 
+#[cfg(windows)]
+mod windows;
+
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Allocator {
@@ -88,6 +91,70 @@ pub(super) unsafe fn return_data(data: &[u8], out: *mut *mut u8, len: *mut usize
     len.write(data.len());
     Ok(())
 }
+
+fn vm_page_size() -> Result<usize> {
+    #[cfg(unix)]
+    {
+        // SAFETY: sysconf reads the process-wide page-size setting and has no
+        // pointer arguments or other memory-safety preconditions.
+        let page_size = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
+        usize::try_from(page_size)
+            .ok()
+            .filter(|page| page.is_power_of_two())
+            .ok_or_else(|| Error::new(-14, "could not determine VM page size"))
+    }
+    #[cfg(windows)]
+    {
+        windows::page_size()
+            .map_err(|error| Error::new(-14, format!("could not determine VM page size: {error}")))
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        Err(Error::new(
+            -14,
+            "secure memory is unsupported on this platform",
+        ))
+    }
+}
+
+fn lock_pages(data: NonNull<u8>, len: usize) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        if unsafe { libc::mlock(data.as_ptr().cast(), len) } == 0 {
+            Ok(())
+        } else {
+            Err(io::Error::last_os_error())
+        }
+    }
+    #[cfg(windows)]
+    {
+        windows::lock(data, len)
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = (data, len);
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "secure memory locking is unsupported on this platform",
+        ))
+    }
+}
+
+fn unlock_pages(data: NonNull<u8>, len: usize) {
+    #[cfg(unix)]
+    unsafe {
+        libc::munlock(data.as_ptr().cast(), len);
+    }
+    #[cfg(windows)]
+    {
+        let _ = windows::unlock(data, len);
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = (data, len);
+    }
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn zuptsdk_secure_zero(buf: *mut c_void, len: usize) {
     if !buf.is_null() && len <= isize::MAX as usize {
@@ -104,20 +171,26 @@ impl Secure {
         if !(1..=65536).contains(&len) {
             return Err(invalid("secure buffer must be 1..65536 bytes"));
         }
-        let page = usize::try_from(libc::sysconf(libc::_SC_PAGESIZE))
-            .ok()
-            .filter(|x| x.is_power_of_two())
-            .ok_or_else(|| Error::new(-14, "could not determine VM page size"))?;
+        let page = vm_page_size()?;
         // Reserve complete, unshared pages: munlock on one SDK buffer must
         // never unlock another allocation that malloc placed on the same page.
-        let span = len.next_multiple_of(page);
-        let raw = alloc(span + page - 1)?;
+        let span = len
+            .checked_add(page - 1)
+            .map(|rounded| rounded / page * page)
+            .ok_or_else(|| Error::new(-14, "secure buffer page span overflow"))?;
+        let allocation_len = span
+            .checked_add(page - 1)
+            .ok_or_else(|| Error::new(-14, "secure buffer allocation size overflow"))?;
+        let raw = alloc(allocation_len)?;
         let offset = raw.as_ptr().align_offset(page);
+        if offset == usize::MAX {
+            zuptsdk_free(raw.as_ptr().cast());
+            return Err(Error::new(-14, "could not align secure memory to a page"));
+        }
         let data = NonNull::new_unchecked(raw.as_ptr().add(offset));
         data.as_ptr().write_bytes(0, len);
-        let locked = libc::mlock(data.as_ptr().cast(), len) == 0;
-        if !locked {
-            let error = io::Error::last_os_error();
+        if let Err(error) = lock_pages(data, len) {
+            zuptsdk_secure_zero(data.as_ptr().cast(), len);
             zuptsdk_free(raw.as_ptr().cast());
             return Err(Error::new(
                 -2,
@@ -138,7 +211,7 @@ impl Drop for Secure {
     fn drop(&mut self) {
         unsafe {
             zuptsdk_secure_zero(self.data.as_ptr().cast(), self.len);
-            libc::munlock(self.data.as_ptr().cast(), self.len);
+            unlock_pages(self.data, self.len);
             zuptsdk_free(self.allocation.as_ptr().cast());
         }
     }
@@ -181,4 +254,36 @@ pub unsafe extern "C" fn zuptsdk_secure_buf_get(
 #[no_mangle]
 pub unsafe extern "C" fn zuptsdk_secure_buf_destroy(buf: *mut Secure) {
     destroy(buf)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn secure_zero_is_null_safe_and_respects_canaries() {
+        let mut bytes = [0xa5u8; 16];
+        unsafe {
+            zuptsdk_secure_zero(ptr::null_mut(), 0);
+            zuptsdk_secure_zero(bytes.as_mut_ptr().add(4).cast(), 8);
+        }
+        assert_eq!(&bytes[..4], &[0xa5; 4]);
+        assert_eq!(&bytes[4..12], &[0; 8]);
+        assert_eq!(&bytes[12..], &[0xa5; 4]);
+    }
+
+    #[test]
+    fn invalid_secure_buffer_requests_clear_outputs() {
+        let mut output = ptr::dangling_mut::<Secure>();
+        assert_eq!(unsafe { zuptsdk_secure_buf_create(0, &mut output) }, -1);
+        assert!(output.is_null());
+
+        output = ptr::dangling_mut::<Secure>();
+        assert_eq!(
+            unsafe { zuptsdk_secure_buf_from_data(ptr::null(), 1, &mut output) },
+            -1
+        );
+        assert!(output.is_null());
+        assert_eq!(unsafe { zuptsdk_secure_buf_create(1, ptr::null_mut()) }, -1);
+    }
 }

@@ -1,19 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Private scratch descriptors and atomic regular-file replacement.
 use super::*;
-use std::{
-    ffi::CString,
-    fs::{self, File},
-    io::Write,
-    os::unix::fs::PermissionsExt,
-};
+use std::fs::File;
+#[cfg(unix)]
+use std::{ffi::CString, fs, io::Write, os::unix::fs::PermissionsExt};
+#[cfg(unix)]
 use zupt_format::private_file::PrivateFile;
 
+#[cfg(unix)]
 pub(super) fn scratch() -> Result<File> {
     let directory = File::open(std::env::temp_dir().join("."))?;
     Ok(PrivateFile::scratch(&directory)?)
 }
 
+#[cfg(unix)]
 pub(super) fn publish_file(
     destination: &Path,
     mode: u32,
@@ -46,6 +46,7 @@ pub(super) fn publish_file(
     Ok(stage.publish_replace(&parent, &leaf, || Ok(()))?)
 }
 
+#[cfg(unix)]
 pub(super) fn close(file: File) -> Result<()> {
     use std::os::fd::IntoRawFd;
     if unsafe { libc::close(file.into_raw_fd()) } != 0 {
@@ -53,4 +54,32 @@ pub(super) fn close(file: File) -> Result<()> {
     } else {
         Ok(())
     }
+}
+
+#[cfg(windows)]
+pub(super) fn scratch() -> Result<File> {
+    Ok(zupt_linux_io::scratch_file(&std::env::temp_dir())?)
+}
+
+#[cfg(windows)]
+pub(super) fn publish_file(
+    destination: &Path,
+    _mode: u32,
+    write: impl FnOnce(&mut File) -> Result<()>,
+) -> Result<()> {
+    use zupt_linux_io::{replacement_state, FileDestination, PublishMode};
+    // Windows protects new key files with a caller-only DACL, including when
+    // an existing regular file is replaced. File modes apply on POSIX.
+    let destination = FileDestination::new(destination)?;
+    let mode = match destination.existing()? {
+        Some(original) => PublishMode::Replace(replacement_state(&original)?),
+        None => PublishMode::CreateNew,
+    };
+    destination.publish(mode, |file| write(file).map_err(io::Error::other))?;
+    Ok(())
+}
+
+#[cfg(windows)]
+pub(super) fn close(file: File) -> Result<()> {
+    Ok(zupt_linux_io::close_file(file)?)
 }

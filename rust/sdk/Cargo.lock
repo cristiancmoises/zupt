@@ -402,6 +402,7 @@ dependencies = [
  "libc",
  "zeroize",
  "zupt-format",
+ "zupt-linux-io",
 ]
 
 [[package]]

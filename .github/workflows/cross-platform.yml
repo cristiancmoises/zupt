@@ -97,6 +97,25 @@ jobs:
             "$binary"
           done
 
+      - name: macOS native build and installed products
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          make -j2 WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0 all sdk
+          make WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0 test-rust-sdk sdk-verify-symbols
+          bash tests/test_build_selection.sh
+          stage=$(mktemp -d "${RUNNER_TEMP}/zupt-installed.XXXXXX")
+          make WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0 DESTDIR="$stage" PREFIX=/usr/local install sdk-install
+          bash scripts/test-installed-zupt.sh "$stage/usr/local/bin/zupt"
+          library="$stage/usr/local/lib/libzuptsdk.1.0.0.dylib"
+          test "$(readlink "$stage/usr/local/lib/libzuptsdk.dylib")" = libzuptsdk.1.dylib
+          test "$(readlink "$stage/usr/local/lib/libzuptsdk.1.dylib")" = libzuptsdk.1.0.0.dylib
+          otool -D "$library" > "$stage/install-name"
+          grep -Fx '@rpath/libzuptsdk.1.dylib' "$stage/install-name"
+          cc -std=c11 -Wall -Wextra -I"$stage/usr/local/include" rust/sdk/tests/abi.c \
+            -L"$stage/usr/local/lib" -lzuptsdk -Wl,-rpath,"$stage/usr/local/lib" -o "$stage/installed-sdk-abi"
+          "$stage/installed-sdk-abi"
+
       - name: Windows C caller against the Rust SDK
         if: runner.os == 'Windows'
         shell: pwsh

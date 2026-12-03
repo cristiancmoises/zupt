@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Walk Linux directories through open handles and retain archive labels separately.
-use super::{invalid, same_inode};
+use super::{invalid, same_inode, FileIdentity, Inputs};
 use std::{
     ffi::OsStr,
     fs::{self, File, Metadata, ReadDir},
@@ -81,8 +81,8 @@ pub(crate) fn files(
     roots: Vec<PathBuf>,
     destination_parent: &Metadata,
     destination_leaf: &OsStr,
-    previous_destination: Option<&Metadata>,
-) -> io::Result<(Vec<StoreInput>, Vec<Metadata>)> {
+    previous_destination: Option<&FileIdentity>,
+) -> io::Result<(Inputs, Vec<Metadata>)> {
     let mut inputs = Vec::new();
     let mut snapshot = Vec::new();
     let mut roots = roots.into_iter();
@@ -118,7 +118,7 @@ pub(crate) fn files(
         if !meta.is_file() {
             return Err(invalid("STORE inputs must be directories or regular files"));
         }
-        if previous_destination.is_some_and(|dst| same_inode(dst, &meta)) {
+        if previous_destination.is_some_and(|dst| dst.matches(&meta)) {
             return Err(invalid("output aliases an input file"));
         }
         if inputs.len() == MAX_STORE_ENTRIES {
@@ -130,5 +130,5 @@ pub(crate) fn files(
     if inputs.is_empty() {
         return Err(invalid("no regular files to archive"));
     }
-    Ok((inputs, snapshot))
+    Ok((Inputs::Linux(inputs), snapshot))
 }

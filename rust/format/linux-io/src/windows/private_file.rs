@@ -43,6 +43,8 @@ const FILE_NON_DIRECTORY_FILE: u32 = 0x0000_0040;
 const FILE_DELETE_ON_CLOSE: u32 = 0x0000_1000;
 const FILE_CREATE: u32 = 2;
 const FILE_CREATED: usize = 2;
+const FILE_OPEN: u32 = 1;
+const FILE_DIRECTORY_FILE: u32 = 0x0000_0001;
 const OBJ_CASE_INSENSITIVE: u32 = 0x0000_0040;
 const STATUS_OBJECT_NAME_COLLISION: i32 = 0xc000_0035u32 as i32;
 const ACL_REVISION: u32 = 2;
@@ -52,6 +54,8 @@ const OWNER_SECURITY_INFORMATION: u32 = 0x0000_0001;
 const DACL_SECURITY_INFORMATION: u32 = 0x0000_0004;
 const FILE_ALL_ACCESS_ACE_TYPE: u8 = 0;
 const ACL_SIZE_INFORMATION_CLASS: i32 = 2;
+const FILE_RENAME_INFORMATION_CLASS: i32 = 10;
+const FILE_DISPOSITION_INFO_CLASS: i32 = 4;
 
 #[repr(C)]
 struct SidAndAttributes {
@@ -97,6 +101,14 @@ struct IoStatusBlock {
 struct FileAttributeTagInfo {
     attributes: u32,
     reparse_tag: u32,
+}
+
+#[repr(C)]
+struct FileRenameInformation {
+    replace_if_exists: u8,
+    root_directory: Handle,
+    file_name_length: u32,
+    file_name: [u16; 1],
 }
 
 #[repr(C)]
@@ -260,6 +272,17 @@ unsafe extern "system" {
         information: *mut c_void,
         size: u32,
     ) -> i32;
+    #[link_name = "GetFileType"]
+    fn get_file_type(handle: Handle) -> u32;
+    #[link_name = "CloseHandle"]
+    fn close_handle(handle: Handle) -> i32;
+    #[link_name = "SetFileInformationByHandle"]
+    fn set_file_information_by_handle(
+        handle: Handle,
+        information_class: i32,
+        information: *mut c_void,
+        size: u32,
+    ) -> i32;
     #[link_name = "GetVolumeInformationByHandleW"]
     fn get_volume_information_by_handle_w(
         handle: Handle,
@@ -389,6 +412,14 @@ unsafe extern "system" {
     ) -> i32;
     #[link_name = "RtlNtStatusToDosError"]
     fn rtl_nt_status_to_dos_error(status: i32) -> u32;
+    #[link_name = "NtSetInformationFile"]
+    fn nt_set_information_file(
+        file_handle: Handle,
+        io_status_block: *mut IoStatusBlock,
+        file_information: *mut c_void,
+        length: u32,
+        information_class: i32,
+    ) -> i32;
 }
 
 fn current_caller_token() -> io::Result<OwnedHandle> {
@@ -560,12 +591,17 @@ fn open_directory(path: &Path) -> io::Result<File> {
             "scratch parent must be a real directory, not a reparse point",
         ));
     }
+    require_persistent_acls(&directory)?;
+    Ok(directory)
+}
+
+pub(super) fn require_persistent_acls(directory: &File) -> io::Result<()> {
     let mut volume_flags = 0u32;
     // SAFETY: only `volume_flags` is an output; null optional buffers are permitted.
     #[expect(unsafe_code, reason = "require a filesystem that enforces file ACLs")]
     let volume_queried = unsafe {
         get_volume_information_by_handle_w(
-            handle,
+            directory.as_raw_handle() as Handle,
             ptr::null_mut(),
             0,
             ptr::null_mut(),
@@ -581,10 +617,437 @@ fn open_directory(path: &Path) -> io::Result<File> {
     if volume_flags & FILE_PERSISTENT_ACLS == 0 {
         return Err(io::Error::new(
             io::ErrorKind::Unsupported,
-            "scratch filesystem does not enforce persistent ACLs",
+            "filesystem does not enforce persistent ACLs",
         ));
     }
-    Ok(directory)
+    Ok(())
+}
+
+fn checked_component(name: &std::ffi::OsStr) -> io::Result<Vec<u16>> {
+    let wide: Vec<u16> = name.encode_wide().collect();
+    let base_end = wide
+        .iter()
+        .position(|value| *value == b'.' as u16)
+        .unwrap_or(wide.len());
+    let mut base: String = String::from_utf16_lossy(&wide[..base_end]).to_ascii_uppercase();
+    while base.ends_with(' ') || base.ends_with('.') {
+        base.pop();
+    }
+    let reserved = matches!(
+        base.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$" | "CLOCK$"
+    ) || (base.len() == 4
+        && (base.starts_with("COM") || base.starts_with("LPT"))
+        && matches!(base.as_bytes()[3], b'1'..=b'9'))
+        || (base.chars().count() == 4
+            && (base.starts_with("COM") || base.starts_with("LPT"))
+            && matches!(base.chars().last(), Some('¹' | '²' | '³')));
+    if wide.is_empty()
+        || wide.iter().any(|value| {
+            *value < 32 || matches!(*value, 0 | 47 | 92 | 58 | 60 | 62 | 34 | 124 | 63 | 42)
+        })
+        || wide == [b'.' as u16]
+        || wide == [b'.' as u16, b'.' as u16]
+        || wide
+            .last()
+            .is_some_and(|value| *value == 46 || *value == 32)
+        || reserved
+        || wide.len() > (u16::MAX as usize / std::mem::size_of::<u16>()) - 1
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Windows child name must be one valid path component",
+        ));
+    }
+    Ok(wide)
+}
+
+pub(super) fn validate_path_component(name: &std::ffi::OsStr) -> io::Result<()> {
+    checked_component(name).map(|_| ())
+}
+
+fn make_unicode(wide: &mut [u16]) -> io::Result<UnicodeString> {
+    let byte_length = wide
+        .len()
+        .checked_mul(std::mem::size_of::<u16>())
+        .filter(|length| *length <= u16::MAX as usize)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "name is too long"))?;
+    Ok(UnicodeString {
+        length: byte_length as u16,
+        maximum_length: byte_length as u16,
+        buffer: wide.as_mut_ptr(),
+    })
+}
+
+fn open_relative(
+    parent: &File,
+    name: &std::ffi::OsStr,
+    directory: bool,
+    movable: bool,
+) -> io::Result<File> {
+    let mut wide = checked_component(name)?;
+    let mut unicode = make_unicode(&mut wide)?;
+    let mut attributes = ObjectAttributes {
+        length: std::mem::size_of::<ObjectAttributes>() as u32,
+        root_directory: parent.as_raw_handle() as Handle,
+        object_name: &mut unicode,
+        attributes: OBJ_CASE_INSENSITIVE,
+        security_descriptor: ptr::null_mut(),
+        security_quality_of_service: ptr::null_mut(),
+    };
+    let mut io_status = IoStatusBlock {
+        status: IoStatusValue { status: 0 },
+        information: 0,
+    };
+    let mut handle = ptr::null_mut();
+    let mut desired_access = FILE_READ_ATTRIBUTES | SYNCHRONIZE;
+    if directory {
+        desired_access |= FILE_LIST_DIRECTORY | FILE_TRAVERSE;
+    } else {
+        desired_access |= 0x0000_0001; // FILE_READ_DATA
+    }
+    if movable {
+        desired_access |= 0x0001_0000; // DELETE
+    }
+    let share_access = if movable || directory {
+        FILE_SHARE_READ | FILE_SHARE_WRITE
+    } else {
+        FILE_SHARE_READ
+    };
+    // SAFETY: name, OBJECT_ATTRIBUTES, status block and parent handle remain live
+    // for this synchronous root-relative NtCreateFile call.
+    #[expect(unsafe_code, reason = "open a child relative to a pinned directory")]
+    let status = unsafe {
+        nt_create_file(
+            &mut handle,
+            desired_access,
+            &mut attributes,
+            &mut io_status,
+            ptr::null_mut(),
+            0,
+            share_access,
+            FILE_OPEN,
+            (if directory {
+                FILE_DIRECTORY_FILE
+            } else {
+                FILE_NON_DIRECTORY_FILE
+            }) | FILE_SYNCHRONOUS_IO_NONALERT
+                | FILE_OPEN_REPARSE_POINT,
+            ptr::null_mut(),
+            0,
+        )
+    };
+    if status < 0 {
+        return Err(nt_error(status));
+    }
+    if handle.is_null() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "NtCreateFile returned a null handle",
+        ));
+    }
+    // SAFETY: NtCreateFile returned a new owned handle.
+    #[expect(unsafe_code, reason = "take ownership of the opened child handle")]
+    let file = unsafe { File::from_raw_handle(handle as RawHandle) };
+    if io_status.information != 1 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "NtCreateFile did not open an existing child",
+        ));
+    }
+    let mut tag = FileAttributeTagInfo {
+        attributes: 0,
+        reparse_tag: 0,
+    };
+    // SAFETY: `tag` is the documented output layout for FileAttributeTagInfo.
+    #[expect(unsafe_code, reason = "reject reparse-point children by handle")]
+    let queried = unsafe {
+        get_file_information_by_handle_ex(
+            handle,
+            FILE_ATTRIBUTE_TAG_INFO_CLASS,
+            (&mut tag as *mut FileAttributeTagInfo).cast(),
+            std::mem::size_of::<FileAttributeTagInfo>() as u32,
+        )
+    };
+    if queried == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    if tag.attributes & FILE_ATTRIBUTE_REPARSE_POINT != 0
+        || (tag.attributes & FILE_ATTRIBUTE_DIRECTORY != 0) != directory
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Windows child has an unexpected type or is a reparse point",
+        ));
+    }
+    #[expect(
+        unsafe_code,
+        reason = "reject non-disk handles by their Windows file type"
+    )]
+    let file_type = unsafe { get_file_type(handle) };
+    if !directory && file_type != 1 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "child is not a disk file",
+        ));
+    }
+    Ok(file)
+}
+
+pub(super) fn open_directory_root(path: &Path) -> io::Result<File> {
+    let mut wide: Vec<u16> = path.as_os_str().encode_wide().collect();
+    if wide.is_empty() || wide.contains(&0) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "invalid Windows root path",
+        ));
+    }
+    wide.push(0);
+    // SAFETY: `wide` remains alive through CreateFileW.
+    #[expect(unsafe_code, reason = "pin a drive or UNC filesystem root")]
+    let handle = unsafe {
+        create_file_w(
+            wide.as_ptr(),
+            FILE_LIST_DIRECTORY | FILE_TRAVERSE | FILE_READ_ATTRIBUTES | SYNCHRONIZE,
+            FILE_SHARE_READ | FILE_SHARE_WRITE,
+            ptr::null_mut(),
+            OPEN_EXISTING,
+            FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
+            ptr::null_mut(),
+        )
+    };
+    if handle as isize == -1 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: CreateFileW returned a new owned handle.
+    #[expect(unsafe_code, reason = "take ownership of the filesystem root handle")]
+    let root = unsafe { File::from_raw_handle(handle as RawHandle) };
+    let mut tag = FileAttributeTagInfo {
+        attributes: 0,
+        reparse_tag: 0,
+    };
+    #[expect(unsafe_code, reason = "validate the opened filesystem root")]
+    let queried = unsafe {
+        get_file_information_by_handle_ex(
+            handle,
+            FILE_ATTRIBUTE_TAG_INFO_CLASS,
+            (&mut tag as *mut FileAttributeTagInfo).cast(),
+            std::mem::size_of::<FileAttributeTagInfo>() as u32,
+        )
+    };
+    if queried == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    if tag.attributes & FILE_ATTRIBUTE_REPARSE_POINT != 0
+        || tag.attributes & FILE_ATTRIBUTE_DIRECTORY == 0
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "filesystem root is not a plain directory",
+        ));
+    }
+    Ok(root)
+}
+
+pub(super) fn open_child_directory(parent: &File, name: &std::ffi::OsStr) -> io::Result<File> {
+    open_relative(parent, name, true, false)
+}
+
+pub(super) fn open_child_file(parent: &File, name: &std::ffi::OsStr) -> io::Result<File> {
+    open_relative(parent, name, false, false)
+}
+
+pub(super) fn open_movable_child(
+    parent: &File,
+    name: &std::ffi::OsStr,
+    directory: bool,
+) -> io::Result<File> {
+    open_relative(parent, name, directory, true)
+}
+
+fn create_private_child(
+    parent: &File,
+    name: &std::ffi::OsStr,
+    directory: bool,
+) -> io::Result<File> {
+    require_persistent_acls(parent)?;
+    let mut descriptor = SecurityDescriptorStorage::new()?;
+    let mut wide = checked_component(name)?;
+    let mut unicode = make_unicode(&mut wide)?;
+    let mut attributes = ObjectAttributes {
+        length: std::mem::size_of::<ObjectAttributes>() as u32,
+        root_directory: parent.as_raw_handle() as Handle,
+        object_name: &mut unicode,
+        attributes: OBJ_CASE_INSENSITIVE,
+        security_descriptor: descriptor.as_ptr(),
+        security_quality_of_service: ptr::null_mut(),
+    };
+    let mut io_status = IoStatusBlock {
+        status: IoStatusValue { status: 0 },
+        information: 0,
+    };
+    let mut handle = ptr::null_mut();
+    let options = if directory {
+        FILE_DIRECTORY_FILE
+    } else {
+        FILE_NON_DIRECTORY_FILE
+    };
+    // SAFETY: all buffers and parent handle remain live through the synchronous
+    // exclusive create. The protected owner DACL is applied atomically.
+    #[expect(
+        unsafe_code,
+        reason = "create a private child relative to a pinned directory"
+    )]
+    let status = unsafe {
+        nt_create_file(
+            &mut handle,
+            FILE_ALL_ACCESS,
+            &mut attributes,
+            &mut io_status,
+            ptr::null_mut(),
+            if directory {
+                FILE_ATTRIBUTE_DIRECTORY
+            } else {
+                0
+            },
+            FILE_SHARE_READ | FILE_SHARE_WRITE,
+            FILE_CREATE,
+            options | FILE_SYNCHRONOUS_IO_NONALERT | FILE_OPEN_REPARSE_POINT,
+            ptr::null_mut(),
+            0,
+        )
+    };
+    if status < 0 {
+        return Err(nt_error(status));
+    }
+    if handle.is_null() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "NtCreateFile returned a null private handle",
+        ));
+    }
+    // SAFETY: NtCreateFile returned an owned handle.
+    #[expect(unsafe_code, reason = "take ownership of the private child handle")]
+    let file = unsafe { File::from_raw_handle(handle as RawHandle) };
+    if io_status.information != FILE_CREATED {
+        let _ = delete_by_handle(&file);
+        return Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            "private child was not newly created",
+        ));
+    }
+    if let Err(error) = verify_private_acl(handle, descriptor.owner()) {
+        if let Err(cleanup_error) = delete_by_handle(&file) {
+            return Err(io::Error::new(
+                error.kind(),
+                format!("{error}; failed to remove private child after ACL verification failure: {cleanup_error}"),
+            ));
+        }
+        return Err(error);
+    }
+    Ok(file)
+}
+
+pub(super) fn create_private_file(parent: &File, name: &std::ffi::OsStr) -> io::Result<File> {
+    create_private_child(parent, name, false)
+}
+
+pub(super) fn create_private_directory(parent: &File, name: &std::ffi::OsStr) -> io::Result<File> {
+    create_private_child(parent, name, true)
+}
+
+pub(super) fn delete_by_handle(file: &File) -> io::Result<()> {
+    let mut delete = 1u8;
+    // SAFETY: the one-byte FileDispositionInfo boolean remains live for the call.
+    #[expect(
+        unsafe_code,
+        reason = "mark an opened Windows file for deletion by handle"
+    )]
+    let deleted = unsafe {
+        set_file_information_by_handle(
+            file.as_raw_handle() as Handle,
+            FILE_DISPOSITION_INFO_CLASS,
+            (&mut delete as *mut u8).cast(),
+            std::mem::size_of::<u8>() as u32,
+        )
+    };
+    if deleted == 0 {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(())
+    }
+}
+
+pub(super) fn rename_child(
+    source: &File,
+    parent: &File,
+    name: &std::ffi::OsStr,
+    replace: bool,
+) -> io::Result<()> {
+    let wide = checked_component(name)?;
+    let bytes = wide
+        .len()
+        .checked_mul(2)
+        .filter(|n| *n <= u32::MAX as usize)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "rename target is too long"))?;
+    let offset = std::mem::offset_of!(FileRenameInformation, file_name);
+    let total = std::mem::size_of::<FileRenameInformation>()
+        .checked_add(bytes)
+        .filter(|n| *n <= u32::MAX as usize)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "rename record is too large"))?;
+    let mut storage = vec![0usize; total.div_ceil(std::mem::size_of::<usize>())];
+    let base = storage.as_mut_ptr().cast::<u8>();
+    // SAFETY: storage is pointer-aligned, large enough, and fields are written
+    // at repr(C) offsets before passing the record to NtSetInformationFile.
+    #[expect(unsafe_code, reason = "construct the variable-length rename record")]
+    unsafe {
+        let record = base.cast::<FileRenameInformation>();
+        (*record).replace_if_exists = u8::from(replace);
+        (*record).root_directory = parent.as_raw_handle() as Handle;
+        (*record).file_name_length = bytes as u32;
+        ptr::copy_nonoverlapping(wide.as_ptr(), base.add(offset).cast::<u16>(), wide.len());
+    }
+    let mut status_block = IoStatusBlock {
+        status: IoStatusValue { status: 0 },
+        information: 0,
+    };
+    // SAFETY: source, parent, status block and variable-length record remain live.
+    #[expect(unsafe_code, reason = "rename a handle into a pinned directory")]
+    let status = unsafe {
+        nt_set_information_file(
+            source.as_raw_handle() as Handle,
+            &mut status_block,
+            base.cast(),
+            total as u32,
+            FILE_RENAME_INFORMATION_CLASS,
+        )
+    };
+    if status < 0 {
+        Err(nt_error(status))
+    } else {
+        Ok(())
+    }
+}
+
+pub(super) fn rename_child_new(
+    source: &File,
+    parent: &File,
+    name: &std::ffi::OsStr,
+) -> io::Result<()> {
+    rename_child(source, parent, name, false)
+}
+
+pub(super) fn close_file(file: File) -> io::Result<()> {
+    use std::os::windows::io::IntoRawHandle;
+    let handle = file.into_raw_handle() as Handle;
+    // SAFETY: this function takes ownership and closes the handle exactly once.
+    #[expect(unsafe_code, reason = "report CloseHandle failure for a consumed file")]
+    let closed = unsafe { close_handle(handle) };
+    if closed == 0 {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(())
+    }
 }
 
 fn verify_private_acl(handle: Handle, owner_sid: *mut c_void) -> io::Result<()> {

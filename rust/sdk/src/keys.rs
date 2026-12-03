@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 use super::*;
-use std::{
-    fs::{File, Metadata, OpenOptions},
-    io::Write,
-    os::unix::fs::OpenOptionsExt,
-};
+use std::{fs::File, io::Write};
+#[cfg(unix)]
+use std::{fs::Metadata as KeyIdentity, fs::OpenOptions, os::unix::fs::OpenOptionsExt};
 use zupt_format::pq::Mode;
+#[cfg(windows)]
+use zupt_linux_io::FileIdentity as KeyIdentity;
 
-pub(super) struct Key(pub(super) RecipientKey, pub(super) Option<Metadata>);
+pub(super) struct Key(pub(super) RecipientKey, pub(super) Option<KeyIdentity>);
 fn public(key: &Key) -> Result<Key> {
     let encoded = key.0.public_bytes()?;
     Ok(Key(
@@ -15,15 +15,28 @@ fn public(key: &Key) -> Result<Key> {
         key.1.clone(),
     ))
 }
-unsafe fn read(path_ptr: *const c_char, private: bool) -> Result<Key> {
-    let input: File = OpenOptions::new()
+#[cfg(unix)]
+fn open_key(path: &Path) -> Result<(File, KeyIdentity)> {
+    let input = OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NONBLOCK)
-        .open(path(path_ptr)?)?;
+        .open(path)?;
     let identity = input.metadata()?;
     if !identity.is_file() {
         return Err(Error::new(-6, "key must be a regular file"));
     }
+    Ok((input, identity))
+}
+
+#[cfg(windows)]
+fn open_key(path: &Path) -> Result<(File, KeyIdentity)> {
+    let input = zupt_linux_io::open_regular(path)?;
+    let identity = zupt_linux_io::file_identity(&input)?;
+    Ok((input, identity))
+}
+
+unsafe fn read(path_ptr: *const c_char, private: bool) -> Result<Key> {
+    let (input, identity) = open_key(path(path_ptr)?)?;
     let key = Key(
         RecipientKey::read(input, Mode::Hybrid, private)
             .map_err(|e| Error::new(-6, e.to_string()))?,

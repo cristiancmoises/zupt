@@ -15,7 +15,10 @@ pub mod extract;
 #[cfg(target_os = "macos")]
 #[path = "extract/posix.rs"]
 pub mod extract;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(windows)]
+#[path = "extract/windows.rs"]
+pub mod extract;
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
 #[path = "extract/members.rs"]
 mod extract_members;
 #[cfg(all(target_os = "linux", test))]
@@ -26,6 +29,9 @@ pub use comment::ArchiveComment;
 pub mod disk;
 #[cfg(target_os = "macos")]
 #[path = "disk/regular.rs"]
+pub mod disk;
+#[cfg(windows)]
+#[path = "disk/windows.rs"]
 pub mod disk;
 pub mod index;
 pub mod info;

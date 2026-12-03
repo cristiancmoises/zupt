@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[path = "zupt/bench.rs"]
 mod bench;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[path = "zupt/bench_workspace.rs"]
+mod bench_workspace;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[path = "zupt/compress.rs"]
 mod compress;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -51,9 +54,9 @@ fn run() -> io::Result<bool> {
         Some("version" | "--version" | "-V") => {
             return reporting::version(io::stdout().lock()).map(|()| true);
         }
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         Some("bench" | "b") => return bench::run(args).map(|()| true),
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         Some("compress" | "c") => return compress::run(args).map(|()| true),
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         Some("disk") => return disk::run(args).map(|()| true),

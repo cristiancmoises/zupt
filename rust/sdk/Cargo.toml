@@ -15,6 +15,9 @@ zupt-format = { path = "../format" }
 libc = { version = "=0.2.191", default-features = false }
 zeroize = { path = "../vendor/zeroize-1.9.0", default-features = false, features = ["alloc"] }
 
+[target.'cfg(windows)'.dependencies]
+zupt-linux-io = { path = "../format/linux-io" }
+
 [patch.crates-io]
 block-buffer = { path = "../vendor/block-buffer-0.12.1" }
 cfg-if = { path = "../vendor/cfg-if-1.0.5" }
