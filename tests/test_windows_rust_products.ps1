@@ -14,6 +14,25 @@ $savedTmpdir = $env:TMPDIR
 $env:TMPDIR = $work
 Push-Location $work
 try {
+    # Inspect both PE images, not only execution on a provisioned build host.
+    $systemDlls = @('advapi32.dll', 'bcrypt.dll', 'bcryptprimitives.dll',
+        'crypt32.dll', 'kernel32.dll', 'msvcrt.dll', 'ntdll.dll', 'ole32.dll',
+        'rpcrt4.dll', 'secur32.dll', 'shell32.dll', 'shlwapi.dll', 'user32.dll',
+        'userenv.dll', 'version.dll', 'ws2_32.dll')
+    foreach ($image in @('zupt.exe', 'zuptsdk.dll')) {
+        $imports = & dumpbin.exe /NOLOGO /DEPENDENTS (Join-Path $productsRoot "bin/$image")
+        if ($LASTEXITCODE -ne 0) { throw "$image dependency inspection failed: $LASTEXITCODE" }
+        $imports | Set-Content -Encoding ascii (Join-Path $work "$image.imports.txt")
+        $dependencies = @($imports | ForEach-Object {
+            if ($_ -match '^\s+([A-Za-z0-9_.-]+\.dll)\s*$') { $Matches[1].ToLowerInvariant() }
+        } | Sort-Object -Unique)
+        if ($dependencies.Count -eq 0) { throw "$image has no inspectable dependencies" }
+        foreach ($dependency in $dependencies) {
+            if ($dependency -notin $systemDlls -and $dependency -notmatch '^api-ms-win-core-[a-z0-9-]+\.dll$') {
+                throw "$image imports an unexpected or non-system runtime: $dependency"
+            }
+        }
+    }
     $nativeLibraries = @(Get-Content -LiteralPath (Join-Path $productsRoot 'lib/native-static-libs.txt'))
     foreach ($linkage in @('static', 'shared')) {
         $library = Join-Path $productsRoot 'lib/zuptsdk.lib'
@@ -26,7 +45,7 @@ try {
             $source = Join-Path $root "rust/sdk/tests/$name.c"
             $binary = Join-Path $work "$linkage-$name.exe"
             $object = Join-Path $work "$linkage-$name.obj"
-            & cl.exe /NOLOGO /std:c11 /MD /W4 /D_CRT_SECURE_NO_WARNINGS "/I$productsRoot/include" $source $library @dependencies "/Fe$binary" "/Fo$object"
+            & cl.exe /NOLOGO /std:c11 /MT /W4 /D_CRT_SECURE_NO_WARNINGS "/I$productsRoot/include" $source $library @dependencies "/Fe$binary" "/Fo$object"
             if ($LASTEXITCODE -ne 0) { throw "$linkage $name C caller build failed: $LASTEXITCODE" }
             if ($linkage -eq 'shared' -and -not (Test-Path -LiteralPath (Join-Path $work 'zuptsdk.dll'))) {
                 Copy-Item -LiteralPath (Join-Path $productsRoot 'bin/zuptsdk.dll') -Destination $work

@@ -12,6 +12,11 @@ if (-not $IsWindows) { throw 'This build requires native Windows' }
 if ($env:VSCMD_ARG_TGT_ARCH -notin @('x64', 'amd64')) {
     throw 'Use an x64 MSVC developer shell'
 }
+foreach ($variable in @('RUSTFLAGS', 'CARGO_ENCODED_RUSTFLAGS', 'CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS')) {
+    if ([Environment]::GetEnvironmentVariable($variable)) {
+        throw "Unset $variable for this controlled static-CRT product build"
+    }
+}
 foreach ($tool in @('cargo', 'rustc', 'link.exe', 'dumpbin.exe')) {
     Get-Command $tool -CommandType Application -ErrorAction Stop | Out-Null
 }
@@ -33,6 +38,9 @@ foreach ($directory in @($bin, $lib, $include)) {
 }
 Push-Location $root
 try {
+    # Match /MT C consumers and avoid requiring a redistributable CRT DLL.
+    # Cargo's encoded form takes precedence over target-specific configuration.
+    $env:CARGO_ENCODED_RUSTFLAGS = '-Ctarget-feature=+crt-static'
     $common = @('--locked', '--offline', '--release', '--target', $target,
         '--target-dir', $cargoTarget, '--jobs', "$Jobs")
     & cargo $toolchain build @common --manifest-path rust/format/Cargo.toml --bin zupt
@@ -82,5 +90,6 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "CLI version check failed: $LASTEXITCODE" }
     Write-Host "Built Rust Windows CLI, static SDK and DLL with $($actual.Count) public exports in $output"
 } finally {
+    $env:CARGO_ENCODED_RUSTFLAGS = $null
     Pop-Location
 }
