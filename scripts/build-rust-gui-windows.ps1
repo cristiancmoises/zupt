@@ -5,7 +5,8 @@
 [CmdletBinding()]
 param(
     [string]$Version,
-    [Parameter(Mandatory)][string]$OutputDirectory
+    [Parameter(Mandatory)][string]$OutputDirectory,
+    [string]$PrerequisiteTestOutputDirectory
 )
 
 Set-StrictMode -Version Latest
@@ -106,6 +107,13 @@ if ($PSVersionTable.PSVersion -lt [version]'7.2') { throw 'PowerShell 7.2 or new
 if ($env:VSCMD_ARG_TGT_ARCH -notin @('x64', 'amd64')) {
     throw 'Run this script from an x64 MSVC developer shell'
 }
+if ($env:VCToolsVersion -notmatch '^14\.\d+\.\d+(?:\.\d+)?$') {
+    throw 'The selected x64 MSVC developer shell must report a numeric v14 VCToolsVersion'
+}
+$toolsetVersion = [version]$env:VCToolsVersion
+$minimumRuntime = [version]::new($toolsetVersion.Major, $toolsetVersion.Minor,
+    $toolsetVersion.Build, [Math]::Max(0, $toolsetVersion.Revision)).ToString(4)
+
 foreach ($variable in @('RUSTFLAGS', 'CARGO_ENCODED_RUSTFLAGS', 'CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS')) {
     if ([Environment]::GetEnvironmentVariable($variable)) {
         throw "Unset $variable before building the GUI installer"
@@ -191,6 +199,17 @@ if (-not (Test-Path -LiteralPath $output -PathType Container)) {
 $finalInstaller = Join-Path $output "ZUPT-Setup-$Version.exe"
 if (Test-Path -LiteralPath $finalInstaller) { throw "Refusing to overwrite existing installer: $finalInstaller" }
 
+$negativeOutput = $null
+if ($PrerequisiteTestOutputDirectory) {
+    $negativeOutput = [IO.Path]::GetFullPath($PrerequisiteTestOutputDirectory)
+    if ($negativeOutput.TrimEnd('\') -ieq $root.TrimEnd('\') -or
+        $negativeOutput.StartsWith($rootPrefix, [StringComparison]::OrdinalIgnoreCase) -or
+        $negativeOutput.StartsWith($output.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase) -or
+        (Test-Path -LiteralPath $negativeOutput)) {
+        throw 'The prerequisite test installer needs a new directory outside both the checkout and product output'
+    }
+}
+
 $work = Join-Path $env:TEMP ("zupt-gui-rust-" + [guid]::NewGuid().ToString('N'))
 if (Test-Path -LiteralPath $work) { throw 'Private work directory unexpectedly exists' }
 New-Item -ItemType Directory -Path $work -ErrorAction Stop | Out-Null
@@ -246,10 +265,19 @@ try {
         Assert-NonemptyFile $guiExe 'Source-built Rust GUI'
 
         $deployLog = Join-Path $work 'windeployqt.log'
-        & $windeploy --release --qmldir (Join-Path $root 'rust/gui/ui') `
+        & $windeploy --release --no-compiler-runtime --no-system-d3d-compiler `
+            --no-system-dxc-compiler --no-opengl-sw --qmldir (Join-Path $root 'rust/gui/ui') `
             --dir $qtRuntime $guiExe *> $deployLog
         if ($LASTEXITCODE -ne 0) {
             throw "windeployqt failed; see private build log $deployLog"
+        }
+        # Win10+ supplies Direct3D 11. The Visual C++ runtime is an explicitly
+        # checked system prerequisite. The built-in Qt Quick software backend
+        # renders the offscreen self-test without a separate Mesa distribution.
+        foreach ($file in Get-ChildItem -LiteralPath $qtRuntime -File -Recurse) {
+            if ($file.Name -match '^(?:vc_redist.*\.exe|(?:ucrtbase|api-ms-win-crt-.*)\.dll|(?:msvcp|vcruntime|concrt|vcomp|vccorlib|mfc|atl)1[0-9]{2}.*\.dll|(?:d3dcompiler_.*|dxcompiler|dxil|opengl32sw)\.dll)$') {
+                throw "Unexpected external runtime in the staged Qt package: $($file.Name)"
+            }
         }
         foreach ($required in @(
             'Qt6Core.dll', 'Qt6Gui.dll', 'Qt6Qml.dll', 'Qt6Quick.dll', 'Qt6Widgets.dll',
@@ -298,7 +326,9 @@ try {
         $manifest.Add("Product version: $Version")
         $manifest.Add("GUI implementation: Rust/MSVC x86_64")
         $manifest.Add("Qt version: $qtVersion")
-        $manifest.Add('Qt deploy method: windeployqt --release --qmldir rust/gui/ui; qoffscreen platform plugin copied from the same Qt installation for offline self-test')
+        $manifest.Add("External prerequisite: Microsoft Visual C++ v14 x64 runtime $minimumRuntime or newer")
+        $manifest.Add('Microsoft runtime installer: https://aka.ms/vc14/vc_redist.x64.exe')
+        $manifest.Add('Qt deploy method: windeployqt --release --no-compiler-runtime --no-system-d3d-compiler --no-system-dxc-compiler --no-opengl-sw --qmldir rust/gui/ui. The qoffscreen plugin comes from the same Qt installation.')
         $manifest.Add('Deployed Qt runtime files:')
         foreach ($file in Get-ChildItem -LiteralPath $qtRuntime -File -Recurse | Sort-Object FullName) {
             $relative = [IO.Path]::GetRelativePath($qtRuntime, $file.FullName).Replace('\', '/')
@@ -344,13 +374,26 @@ try {
         $env:PATH = $priorPath
 
         $iss = Join-Path $root 'packaging/windows/zupt-gui.iss'
-        & $tools['ISCC.exe'] "/DAppVersion=$Version" "/DGuiExecutable=$(Join-Path $appStage 'zupt-gui.exe')" `
-            "/DCliExecutable=$(Join-Path $appStage 'zupt.exe')" "/DQtRuntimeDir=$qtRuntime" `
-            "/DBuildOutputDir=$installerStage" "/DRuntimeNoticesDir=$runtimeNotices" $iss
+        $setupInputs = @("/DAppVersion=$Version", "/DGuiExecutable=$(Join-Path $appStage 'zupt-gui.exe')",
+            "/DCliExecutable=$(Join-Path $appStage 'zupt.exe')", "/DQtRuntimeDir=$qtRuntime",
+            "/DRuntimeNoticesDir=$runtimeNotices")
+        $installerName = "ZUPT-Setup-$Version.exe"
+        if ($negativeOutput) {
+            $negativeStage = Join-Path $work 'prerequisite-test-output'
+            New-Item -ItemType Directory -Path $negativeStage -ErrorAction Stop | Out-Null
+            & $tools['ISCC.exe'] @setupInputs '/DMinimumVCRuntime=99.0.0.0' "/DBuildOutputDir=$negativeStage" $iss
+            if ($LASTEXITCODE -ne 0) { throw "Test installer compilation failed with exit code $LASTEXITCODE" }
+            Assert-NonemptyFile (Join-Path $negativeStage $installerName) 'Prerequisite test installer'
+        }
+        & $tools['ISCC.exe'] @setupInputs "/DMinimumVCRuntime=$minimumRuntime" "/DBuildOutputDir=$installerStage" $iss
         if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed with exit code $LASTEXITCODE" }
-        $stagedInstaller = Join-Path $installerStage "ZUPT-Setup-$Version.exe"
+        $stagedInstaller = Join-Path $installerStage $installerName
         Assert-NonemptyFile $stagedInstaller 'Compiled installer'
         if (Test-Path -LiteralPath $finalInstaller) { throw "Refusing to overwrite existing installer: $finalInstaller" }
+        if ($negativeOutput) {
+            New-Item -ItemType Directory -Path $negativeOutput -ErrorAction Stop | Out-Null
+            [IO.File]::Move((Join-Path $negativeStage $installerName), (Join-Path $negativeOutput $installerName))
+        }
         [IO.File]::Move($stagedInstaller, $finalInstaller)
         Write-Host "PASS: built Rust/MSVC Qt installer $finalInstaller"
     } finally {

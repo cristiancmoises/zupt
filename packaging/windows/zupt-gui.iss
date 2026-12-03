@@ -22,6 +22,9 @@
 #ifndef RuntimeNoticesDir
   #error RuntimeNoticesDir must contain notices for the bundled Qt/MSVC/Rust runtime
 #endif
+#ifndef MinimumVCRuntime
+  #error MinimumVCRuntime must match the selected MSVC compiler runtime
+#endif
 
 [Setup]
 AppId={{59AD35E4-1860-445D-8E89-4563DB9ED4E2}
@@ -101,6 +104,10 @@ Filename: "{app}\zupt-gui.exe"; Description: "Launch ZUPT GUI"; \
   Flags: nowait postinstall skipifsilent
 
 [Code]
+const
+  VCRuntimeRegistryKey = 'SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64';
+  VCRuntimeDownloadUrl = 'https://aka.ms/vc14/vc_redist.x64.exe';
+
 function NeedsAddPath(Param: string): Boolean;
 var
   OrigPath: string;
@@ -111,4 +118,45 @@ begin
     exit;
   end;
   Result := Pos(';' + ExpandConstant(Param) + ';', ';' + OrigPath + ';') = 0;
+end;
+
+function InitializeSetup(): Boolean;
+var
+  Installed: Cardinal;
+  InstalledVersion: string;
+  RequiredVersion: string;
+  InstalledVersionNumber: Int64;
+  RequiredVersionNumber: Int64;
+  Diagnostic: string;
+begin
+  Result := False;
+  Installed := 0;
+  RequiredVersion := '{#MinimumVCRuntime}';
+  Diagnostic := 'ZUPT-VC-RUNTIME-REQUIRED: Microsoft Visual C++ v14 x64 Redistributable version ' +
+    RequiredVersion + ' or newer is required. Install it from ' + VCRuntimeDownloadUrl;
+
+  if not RegQueryDWordValue(HKEY_LOCAL_MACHINE_64, VCRuntimeRegistryKey, 'Installed', Installed) or
+    (Installed <> 1) or
+    not RegQueryStringValue(HKEY_LOCAL_MACHINE_64, VCRuntimeRegistryKey, 'Version', InstalledVersion) then
+  begin
+    Log(Diagnostic);
+    SuppressibleMsgBox(Diagnostic, mbError, MB_OK, IDOK);
+    Exit;
+  end;
+
+  if (Copy(InstalledVersion, 1, 1) = 'v') or (Copy(InstalledVersion, 1, 1) = 'V') then
+    Delete(InstalledVersion, 1, 1);
+  if (Copy(RequiredVersion, 1, 1) = 'v') or (Copy(RequiredVersion, 1, 1) = 'V') then
+    Delete(RequiredVersion, 1, 1);
+
+  if not StrToVersion(InstalledVersion, InstalledVersionNumber) or
+    not StrToVersion(RequiredVersion, RequiredVersionNumber) or
+    (InstalledVersionNumber < RequiredVersionNumber) then
+  begin
+    Log(Diagnostic);
+    SuppressibleMsgBox(Diagnostic, mbError, MB_OK, IDOK);
+    Exit;
+  end;
+
+  Result := True;
 end;

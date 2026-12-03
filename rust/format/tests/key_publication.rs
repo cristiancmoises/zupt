@@ -313,6 +313,9 @@ fn published_keys_have_a_protected_dacl_granting_only_the_owner() {
     let output = run(&["keygen", "--sdk", "-o", "chave-ação"], &fixture.0);
     assert!(output.status.success(), "{output:?}");
     let result = Command::new("powershell.exe")
+        // A PowerShell 7 -> Cargo -> Windows PowerShell chain otherwise inherits
+        // incompatible PS7 modules, preventing Get-Acl from loading in PS5.
+        .env_remove("PSModulePath")
         .args([
             "-NoProfile",
             "-NonInteractive",

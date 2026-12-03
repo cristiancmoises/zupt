@@ -37,7 +37,16 @@ jobs:
           test "$available" -ge 8589934592 || { echo 'Nix package checks need at least 8 GiB free'; exit 1; }
           sudo apt-get update
           sudo apt-get install -y nix-bin nix-setup-systemd
-          sudo systemctl start nix-daemon.socket
+          if sudo systemctl start nix-daemon.socket; then
+            echo 'Nix daemon socket started'
+          else
+            status=$?
+            sudo systemctl show nix-daemon.socket nix-daemon.service \
+              --property=LoadState,ActiveState,SubState,Result,FragmentPath,UnitFileState,ConditionResult,AssertResult || true
+            sudo systemctl status nix-daemon.socket nix-daemon.service --no-pager --full || true
+            sudo journalctl -b -u nix-daemon.socket -u nix-daemon.service --no-pager --lines 80 || true
+            exit "$status"
+          fi
           nix --version
           getent group nixbld | awk -F: 'NF == 4 && length($4) > 0 { found = 1 } END { exit !found }'
           sudo env NIX_REMOTE=daemon nix --extra-experimental-features nix-command store ping

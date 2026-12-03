@@ -64,7 +64,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          foreach ($script in @('scripts/build-rust-windows.ps1', 'scripts/build-rust-gui-windows.ps1', 'tests/inspect_windows_gui_runtime.ps1', 'tests/test_windows_rust_products.ps1')) {
+          foreach ($script in @('scripts/build-rust-windows.ps1', 'scripts/build-rust-gui-windows.ps1', 'tests/inspect_windows_gui_runtime.ps1', 'tests/test_windows_rust_products.ps1', 'tests/test_windows_gui_installer.ps1')) {
             $tokens = $null
             $errors = $null
             [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD $script), [ref]$tokens, [ref]$errors) | Out-Null
@@ -630,19 +630,22 @@ jobs:
     name: Rust Qt GUI (${{ matrix.os }})
     if: (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/rust-migration/')) || (github.event_name == 'workflow_dispatch' && inputs.rust_checks_only)
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: ${{ matrix.timeout }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: ubuntu-24.04
+            timeout: 60
             qt-arch: linux_gcc_64
             qt-version: 6.8.3
           - os: macos-latest
+            timeout: 60
             qt-arch: clang_64
             # Includes the ARM yield intrinsic fix for current Apple Clang.
             qt-version: 6.11.1
           - os: windows-latest
+            timeout: 90
             qt-arch: win64_msvc2022_64
             qt-version: 6.8.3
     defaults:
@@ -752,8 +755,24 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Rust GUI tests failed' }
           & cargo test --locked --offline --manifest-path rust/gui/Cargo.toml --features desktop --test cli_workflows -- --ignored --test-threads=1
           if ($LASTEXITCODE -ne 0) { throw 'Rust GUI CLI workflows failed' }
-          & qmltestrunner -input rust/gui/tests/qml
-          if ($LASTEXITCODE -ne 0) { throw 'QML interaction tests failed' }
+          $qmlLog = Join-Path $work 'qml-tests.txt'
+          $qmlRunner = (Get-Command qmltestrunner -CommandType Application).Source
+          $qmlInput = (Resolve-Path -LiteralPath 'rust/gui/tests/qml').Path
+          $qmlProcess = Start-Process -FilePath $qmlRunner -ArgumentList @(
+            '-input', "`"$qmlInput`"", '-o', "`"$qmlLog,txt`"") -PassThru
+          try {
+            if (-not $qmlProcess.WaitForExit(120000)) {
+              $qmlProcess.Kill($true)
+              $null = $qmlProcess.WaitForExit(5000)
+              throw 'QML interaction tests timed out'
+            }
+            $qmlProcess.Refresh()
+            $qmlOutput = [IO.File]::ReadAllText($qmlLog)
+            Write-Output $qmlOutput
+            if ($qmlProcess.ExitCode -ne 0 -or $qmlOutput -notmatch 'Totals: 10 passed, 0 failed, 0 skipped') {
+              throw 'QML interaction tests did not pass all eight workflows and their setup/cleanup checks'
+            }
+          } finally { $qmlProcess.Dispose() }
           & cargo fmt --manifest-path rust/gui/Cargo.toml --check
           if ($LASTEXITCODE -ne 0) { throw 'Rust GUI formatting failed' }
           & cargo clippy --locked --offline --manifest-path rust/gui/Cargo.toml --features desktop --all-targets -- -D warnings
@@ -786,6 +805,75 @@ jobs:
               }
             } finally { $process.Dispose() }
           }
+          exit 0
+      - name: Prepare original Qt notices for the Windows installer
+        if: runner.os == 'Windows'
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          python -B tests/test_qt_runtime_notices.py
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          import runpy
+          import shutil
+          import subprocess
+          import sys
+          import tempfile
+          import urllib.request
+
+          helper = Path('scripts/prepare-qt-runtime-notices.py')
+          pins = runpy.run_path(str(helper))['ARCHIVES']
+          work = Path(tempfile.mkdtemp(prefix='zupt-inno-inputs-', dir=os.environ['RUNNER_TEMP']))
+          archives = work / 'archives'
+          archives.mkdir()
+          for pin in pins.values():
+              with urllib.request.urlopen(pin.url, timeout=60) as response, (archives / pin.filename).open('xb') as output:
+                  total = 0
+                  while chunk := response.read(1024 * 1024):
+                      total += len(chunk)
+                      if total > pin.size:
+                          raise SystemExit(f'Qt archive exceeds its pinned size: {pin.filename}')
+                      output.write(chunk)
+                  if total != pin.size:
+                      raise SystemExit(f'Qt archive is incomplete: {pin.filename}')
+          prepared = work / 'prepared'
+          subprocess.run([sys.executable, str(helper), '--archives', str(archives), '--output', str(prepared)], check=True)
+          provided = work / 'provided'
+          provided.mkdir()
+          for name in ('MANIFEST.txt', 'QT-NOTICE.txt'):
+              shutil.copyfile(prepared / name, provided / name)
+          shutil.copyfile('packaging/windows/MSVC-RUNTIME-NOTICE.txt', provided / 'MSVC-RUNTIME-NOTICE.txt')
+          with open(os.environ['GITHUB_ENV'], 'a', encoding='utf-8') as environment:
+              environment.write(f'ZUPT_QT_LICENSES_DIR={prepared / "qt-licenses"}\n')
+              environment.write(f'ZUPT_WINDOWS_RUNTIME_NOTICES_DIR={provided}\n')
+              environment.write(f'ZUPT_WINDOWS_INSTALLER_WORK={work}\n')
+          PY
+      - name: Build, install and verify the Rust Windows GUI installer
+        if: runner.os == 'Windows'
+        timeout-minutes: 20
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $installation = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if ($LASTEXITCODE -ne 0 -or -not $installation) { throw 'MSVC installation not found' }
+          & "$installation\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+          $product = Join-Path $env:ZUPT_WINDOWS_INSTALLER_WORK 'product'
+          $negative = Join-Path $env:ZUPT_WINDOWS_INSTALLER_WORK 'prerequisite-test'
+          & ./scripts/build-rust-gui-windows.ps1 -OutputDirectory $product -PrerequisiteTestOutputDirectory $negative
+          if (-not $?) { throw 'Windows GUI installer build failed' }
+          $header = [IO.File]::ReadAllText((Join-Path $env:GITHUB_WORKSPACE 'include/zupt.h'))
+          if ($header -notmatch '(?m)^#define ZUPT_VERSION_STRING "([0-9.]+)"\s*$') { throw 'Source version is missing' }
+          $filename = "ZUPT-Setup-$($Matches[1]).exe"
+          $installer = Join-Path $product $filename
+          $negativeInstaller = Join-Path $negative $filename
+          $installerHash = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash
+          $negativeHash = (Get-FileHash -LiteralPath $negativeInstaller -Algorithm SHA256).Hash
+          & ./tests/test_windows_gui_installer.ps1 -Installer $installer -InstallerSha256 $installerHash `
+            -PrerequisiteTestInstaller $negativeInstaller -PrerequisiteTestInstallerSha256 $negativeHash `
+            -RuntimeNotices $env:ZUPT_WINDOWS_RUNTIME_NOTICES_DIR
+          if (-not $?) { throw 'Windows GUI installer checks failed' }
           exit 0
       - name: Build and verify the full portable Rust GUI source on Linux
         if: runner.os == 'Linux'

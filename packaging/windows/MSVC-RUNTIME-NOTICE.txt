@@ -1,0 +1,11 @@
+Microsoft Visual C++ runtime prerequisite
+
+ZUPT's Windows desktop application uses the Microsoft Visual C++ v14 x64
+runtime installed on the system. Setup checks its version before installing
+ZUPT. The required minimum appears in the product's runtime manifest.
+
+Microsoft provides the x64 runtime installer and its license terms:
+https://aka.ms/vc14/vc_redist.x64.exe
+
+For supported versions and system requirements, see:
+https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist

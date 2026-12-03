@@ -98,9 +98,36 @@ and extraction, follow its README.txt to build on the destination host.
 On Linux the downstream AppImage helper bundles the GUI and CLI. It requires
 the Qt 6 runtime and QML modules on the host. Its build requires a verified
 type-2 runtime and the corresponding license/source compliance record in
-`APPIMAGE_RUNTIME_COMPLIANCE_FILE`. Windows installer builds use the x64
-MSVC toolchain, matching Qt runtime, Inno Setup and the notices for the
-deployed components. Verify each package on its intended platform before
+`APPIMAGE_RUNTIME_COMPLIANCE_FILE`.
+
+The Windows installer build needs the x64 MSVC developer shell, Rust 1.93,
+Qt 6.8.3 for MSVC, Python 3 and Inno Setup 6. Download the 6.8.3 source ZIPs
+for qtbase, qtdeclarative, qtsvg, qttools and qttranslations from the
+[Qt release archive](https://download.qt.io/archive/qt/6.8/6.8.3/submodules/).
+The following PowerShell commands prepare their original notices, verify
+their release hashes and build the installer from the repository root:
+
+```powershell
+$work = Join-Path $env:TEMP ("zupt-installer-" + [guid]::NewGuid().ToString('N'))
+$qtNotices = Join-Path $work 'qt-notices'
+$provided = Join-Path $work 'provided-notices'
+New-Item -ItemType Directory -Path $provided -Force | Out-Null
+python scripts/prepare-qt-runtime-notices.py --archives C:\Downloads\qt-6.8.3 --output $qtNotices
+if ($LASTEXITCODE -ne 0) { throw 'Qt source verification failed' }
+Copy-Item "$qtNotices/MANIFEST.txt", "$qtNotices/QT-NOTICE.txt", `
+    'packaging/windows/MSVC-RUNTIME-NOTICE.txt' -Destination $provided
+$env:ZUPT_QT_LICENSES_DIR = Join-Path $qtNotices 'qt-licenses'
+$env:ZUPT_WINDOWS_RUNTIME_NOTICES_DIR = $provided
+pwsh -File scripts/build-rust-gui-windows.ps1 -OutputDirectory "$work/product"
+```
+
+Setup checks the installed Microsoft Visual C++ v14 x64 runtime against the
+compiler version used for the build. A machine missing the prerequisite
+can obtain it from [Microsoft](https://aka.ms/vc14/vc_redist.x64.exe).
+The package uses the Windows Direct3D 11 runtime and Qt Quick's built-in
+software renderer.
+
+Verify each package on its intended platform before
 distributing it. Historical release artifacts retain their original formats.
 
 ## Troubleshooting

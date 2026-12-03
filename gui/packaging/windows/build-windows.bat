@@ -5,7 +5,9 @@ rem Requires PowerShell 7.2, Rust 1.93, an x64 MSVC developer shell, Qt 6.8.3
 rem for MSVC, Inno Setup 6, and complete runtime notices. This script downloads
 rem nothing and refuses to replace an existing installer.
 rem ZUPT_WINDOWS_RUNTIME_NOTICES_DIR must include nonempty MANIFEST.txt,
-rem QT-NOTICE.txt and MSVC-RUNTIME-NOTICE.txt; missing licenses fail closed.
+rem QT-NOTICE.txt and MSVC-RUNTIME-NOTICE.txt. Set ZUPT_QT_LICENSES_DIR to
+rem the original Qt license tree from prepare-qt-runtime-notices.py. The x64
+rem Visual C++ v14 runtime is a separately checked installation prerequisite.
 
 setlocal EnableExtensions
 for %%I in ("%~dp0\..\..\..") do set "REPO_ROOT=%%~fI"
