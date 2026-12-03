@@ -489,7 +489,8 @@ int wmain(int argc, wchar_t **argv) {
     create_parameters.Version1.SourcePath = NULL;
     {
         HANDLE candidate = INVALID_HANDLE_VALUE;
-        status = CreateVirtualDisk(&storage_type, vhd_path, VIRTUAL_DISK_ACCESS_NONE, NULL,
+        /* Version 1 creation needs CREATE access; NONE is for version 2. */
+        status = CreateVirtualDisk(&storage_type, vhd_path, VIRTUAL_DISK_ACCESS_CREATE, NULL,
                                    CREATE_VIRTUAL_DISK_FLAG_FULL_PHYSICAL_ALLOCATION, 0,
                                    &create_parameters, NULL, &candidate);
         if (status == ERROR_SUCCESS) {
