@@ -620,9 +620,10 @@ dist:
 	test -f "$(SOURCE_AUDIT)" || { echo "ERROR: source-only scanner not found: $(SOURCE_AUDIT)" >&2; exit 1; }; \
 	git rev-parse --verify 'HEAD^{commit}' >/dev/null; \
 	dist_tree=$$(git rev-parse --verify 'HEAD^{tree}'); \
-	status=$$(git status --porcelain --untracked-files=normal); \
+	status=$$(git -c core.quotePath=true status --porcelain --untracked-files=normal); \
 	test -z "$$status" || { \
 		echo "ERROR: dist requires a clean committed source tree" >&2; \
+		printf '%s\n' "$$status" | awk 'NR <= 20 { print substr($$0, 1, 256) } NR == 21 { print "[additional paths omitted]" }' >&2; \
 		exit 1; \
 	}; \
 	tmp=$$(mktemp -d "$${TMPDIR:-/tmp}/zupt-dist.XXXXXXXX"); \

@@ -212,7 +212,7 @@ jobs:
           }
           $diskFixture = Join-Path $work 'virtual-disk.exe'
           $diskObject = Join-Path $work 'virtual-disk.obj'
-          & cl.exe /nologo /TC /std:c11 /W4 /WX "/Fe$diskFixture" "/Fo$diskObject" tests/test_windows_virtual_disk.c virtdisk.lib ole32.lib
+          & cl.exe /nologo /TC /std:c11 /W4 /WX "/Fe$diskFixture" "/Fo$diskObject" tests/test_windows_virtual_disk.c /link virtdisk.lib ole32.lib
           if ($LASTEXITCODE -ne 0) { throw 'Virtual disk fixture build failed' }
           $cli = Join-Path $products 'bin/zupt.exe'
           $version = & $cli --version

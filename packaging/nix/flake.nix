@@ -27,8 +27,12 @@
       zupt = pkgs.stdenv.mkDerivation {
         pname = "zupt";
         inherit version src;
-        # Backport the benchmark workspace test and source-audit fix to this pin.
-        patches = [ ./benchmark-temp-parent.patch ./source-audit-classifier.patch ];
+        # Backport fixes for the full check suite to this source pin.
+        patches = [
+          ./benchmark-temp-parent.patch
+          ./source-audit-classifier.patch
+          ./sdk-symbol-recipe-shell.patch
+        ];
         nativeBuildInputs = tools ++ (with pkgs; [ git file gnutar rustfmt clippy ]);
         dontConfigure = true;
         doCheck = true;

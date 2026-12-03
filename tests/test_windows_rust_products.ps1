@@ -45,7 +45,7 @@ try {
             $source = Join-Path $root "rust/sdk/tests/$name.c"
             $binary = Join-Path $work "$linkage-$name.exe"
             $object = Join-Path $work "$linkage-$name.obj"
-            & cl.exe /NOLOGO /std:c11 /MT /W4 /D_CRT_SECURE_NO_WARNINGS "/I$productsRoot/include" $source $library "/Fe$binary" "/Fo$object" @linkerArguments
+            & cl.exe /nologo /std:c11 /MT /W4 /D_CRT_SECURE_NO_WARNINGS "/I$productsRoot/include" $source $library "/Fe$binary" "/Fo$object" @linkerArguments
             if ($LASTEXITCODE -ne 0) { throw "$linkage $name C caller build failed: $LASTEXITCODE" }
             if ($linkage -eq 'shared' -and -not (Test-Path -LiteralPath (Join-Path $work 'zuptsdk.dll'))) {
                 Copy-Item -LiteralPath (Join-Path $productsRoot 'bin/zuptsdk.dll') -Destination $work
