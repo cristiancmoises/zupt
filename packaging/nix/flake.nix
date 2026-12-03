@@ -39,7 +39,7 @@
         postPatch = ''
           patchShebangs scripts tests sdk/tests
           # These executable test doubles are generated after patchShebangs.
-          for fixture in tests/test_{source_only,static_analysis_harness,completions_manpage,crypto_test_wrappers,ct_timing_harness,kdf_transparency_harness,fuzz_build_wrapper,disk_ioctl_abi_wrapper,atomic_archive_output_probe,legacy_disk_5_2_1_compiler,deb_packaging_failures,rpm_packaging_failures}.sh; do
+          for fixture in tests/test_{source_only,static_analysis_harness,completions_manpage,crypto_test_wrappers,ct_timing_harness,kdf_transparency_harness,fuzz_build_wrapper,disk_ioctl_abi_wrapper,atomic_archive_output_probe,legacy_disk_5_2_1_compiler,deb_packaging_failures,rpm_packaging_failures,codec_exact_size_wrapper,threaded_harness,vv_decode_slack_harness,installed_smoke_harness,frama_ans_reader_wrapper,frama_ans_log_bounds_wrapper}.sh; do
             substituteInPlace "$fixture" \
               --replace-quiet '#!/usr/bin/env bash' '#!${pkgs.bash}/bin/bash' \
               --replace-quiet '#!/bin/sh' '#!${pkgs.runtimeShell}'

@@ -14,8 +14,6 @@ esac
 physical_tmp=$(CDPATH='' cd -P -- /tmp && pwd -P)
 tmp=$(mktemp -d "$physical_tmp/.zupt-bench-safety.XXXXXXXX")
 trap 'rm -rf -- "$tmp"' EXIT HUP INT TERM
-workspace_tmp=$tmp/workspaces
-mkdir -m 700 "$workspace_tmp"
 
 fail() {
     printf 'FAIL: %s\n' "$*" >&2
@@ -56,6 +54,8 @@ case $(uname -s 2>/dev/null || printf unknown) in
         ;;
 esac
 
+workspace_tmp=$tmp/workspaces
+mkdir -m 700 "$workspace_tmp"
 printf 'benchmark sentinel must remain unchanged\n' > "$tmp/sentinel"
 cp "$tmp/sentinel" "$tmp/sentinel.expected"
 

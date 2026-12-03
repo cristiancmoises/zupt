@@ -657,6 +657,59 @@
          (lambda () (environ previous-environment)))))))
 
 (define rust-origin (package-source rust-cli-package))
+(match (origin-patches rust-origin)
+  ((patch)
+   (unless (and (local-file? patch)
+                (string=? (canonicalize-path (local-file-absolute-file-name patch))
+                          (canonicalize-path "packaging/nix/source-audit-classifier.patch")))
+     (error "Rust source does not use the reviewed source classifier patch")))
+  (_ (error "unexpected patches on Rust development source")))
+
+(define (test-rust-fixture-interpreters)
+  (call-with-temporary-directory
+   (lambda (source)
+     (define (phases package)
+       (recipe-phases (lambda (_) (error "unexpected fixture package reference"))
+                      package (string-append source "/out")))
+     (let* ((cli (phases rust-cli-package))
+            (patch-audit (assoc-ref cli 'patch-rust-audit-interpreters))
+            (patch-gui (assoc-ref (phases rust-gui-package)
+                                  'patch-gui-test-interpreter))
+            (shell (dirname (dirname (canonicalize-path (which "bash")))))
+            (tools `(("bash" . ,shell))))
+       (for-each
+        (lambda (path)
+          (let ((dest (string-append source "/" path)))
+            (mkdir-p (dirname dest))
+            (copy-file path dest)))
+        (append
+         '("scripts/check-source-only.sh" "tests/test_source_only.sh"
+           "tests/test_rust_gui_install.sh" "rust/format/tests/source-data.tsv"
+           "rust/format/tests/fixtures/ctx-literals.bin")
+         (map (lambda (hash)
+                (string-append "rust/vendor/hmac-0.13.0/tests/data/hmac_"
+                               hash "_wycheproof.blb"))
+              '("sha1" "sha256" "sha384" "sha512"))))
+       (with-directory-excursion source
+         ((assoc-ref cli 'patch-source-shebangs) #:source source)
+         (patch-audit #:tests? #t #:inputs tools #:native-inputs '())
+         (patch-gui #:tests? #t #:inputs '() #:native-inputs tools)
+         ;; A developer machine may have /usr/bin/env even when the build
+         ;; sandbox doesn't. Check generated scripts as well as their behavior.
+         (for-each
+          (match-lambda
+            ((script old new)
+             (let ((body (utf8->string (file-bytes script))))
+               (when (or (string-contains body old)
+                         (not (string-contains body new)))
+                 (error "unpatched generated fixture interpreter" script)))))
+          (list (list "tests/test_source_only.sh" "#!/usr/bin/env bash"
+                      (string-append "#!" shell "/bin/bash"))
+                (list "tests/test_rust_gui_install.sh" "#!/bin/sh"
+                      (string-append "#!" shell "/bin/sh"))))
+         (invoke "env" "GIT_CONFIG_GLOBAL=/dev/null" "GIT_CONFIG_NOSYSTEM=1"
+                 (which "bash") "tests/test_source_only.sh"))))))
+
 (unless (and (eq? rust-origin (package-source rust-gui-package))
              (string=? (origin-uri rust-origin)
                        (string-append
@@ -710,5 +763,6 @@
  "Rust GUI build/check/install phases")
 
 (test-rust-gui-check-input-split)
+(test-rust-fixture-interpreters)
 
 (format #t "PASS: Guix Rust CLI and GUI share the fixed source and use offline Cargo/Qt workflows~%")

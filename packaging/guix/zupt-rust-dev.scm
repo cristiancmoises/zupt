@@ -24,6 +24,7 @@
           "https://codeload.github.com/cristiancmoises/zupt/tar.gz/"
           %zupt-rust-revision))
     (file-name (string-append "zupt-" %zupt-rust-revision ".tar.gz"))
+    (patches (list (local-file "../nix/source-audit-classifier.patch")))
     (sha256
      (base32 "0b866qij5iphmsf10vjb9bib4h4dscgwvjjvkk5xcrihbkxf5vnz"))))
 
@@ -49,6 +50,15 @@
                         "RUST_BUILD_JOBS=1")))
        ((#:phases phases)
         #~(modify-phases #$phases
+            (add-after 'patch-test-fixture-interpreters 'patch-rust-audit-interpreters
+              (lambda* (#:key tests? inputs native-inputs #:allow-other-keys)
+                (when tests?
+                  (let ((bash (search-input-file
+                               (append (or native-inputs '()) (or inputs '()))
+                               "/bin/bash")))
+                    ;; The test generates file(1) classifiers after unpacking.
+                    (substitute* "tests/test_source_only.sh"
+                      (("#!/usr/bin/env bash") (string-append "#!" bash)))))))
             (add-before 'build 'set-rust-toolchain-environment
               (lambda* (#:key inputs native-inputs #:allow-other-keys)
                 (let* ((tools (or native-inputs inputs))
@@ -103,6 +113,15 @@ package and full reference checks remain available separately.")
       #:phases
       #~(modify-phases %standard-phases
           (delete 'configure)
+          (add-after 'patch-source-shebangs 'patch-gui-test-interpreter
+            (lambda* (#:key tests? inputs native-inputs #:allow-other-keys)
+              (when tests?
+                (let ((sh (search-input-file
+                           (append (or native-inputs '()) (or inputs '()))
+                           "/bin/sh")))
+                  ;; The installer check executes its freshly generated GUI.
+                  (substitute* "tests/test_rust_gui_install.sh"
+                    (("#!/bin/sh") (string-append "#!" sh)))))))
           (add-before 'build 'set-native-rust-qt-environment
             (lambda* (#:key inputs native-inputs #:allow-other-keys)
               (let* ((tools (or native-inputs inputs))
