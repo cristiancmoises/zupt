@@ -4,6 +4,7 @@
 mod enumeration;
 mod private_file;
 mod publication;
+mod raw_device;
 
 pub use enumeration::{open_regular_beneath, visit_directory_entries};
 pub use private_file::scratch_file;
@@ -13,6 +14,7 @@ pub use publication::{
     open_regular, publish_regular_file, rename_child_new, replacement_state, EntryReplacement,
     FileDestination, FileIdentity, PublishMode, Replacement,
 };
+pub use raw_device::{is_raw_device_namespace, open_raw_device, RawDevice, RawDeviceIdentity};
 
 use std::{ffi::c_void, io};
 

@@ -286,27 +286,47 @@ jobs:
       - name: Audit source before building
         run: bash scripts/check-source-only.sh
 
-      - name: Build from source
+      - name: Build the C compatibility reference
         run: |
           test "$(uname -m)" = x86_64
           make clean
-          make -j2 CC=gcc V=1 WITH_SDK=0 WITH_PQBOX=0 INSTALL_LEGACY_ALIAS=0
+          make -j2 IMPLEMENTATION=c CC=gcc V=1 WITH_SDK=0 WITH_PQBOX=0 INSTALL_LEGACY_ALIAS=0
 
       - name: Run the source-only distribution checks on Windows
-        run: make CC=gcc V=1 WITH_SDK=0 WITH_PQBOX=0 INSTALL_LEGACY_ALIAS=0 check
+        run: make IMPLEMENTATION=c CC=gcc V=1 WITH_SDK=0 WITH_PQBOX=0 INSTALL_LEGACY_ALIAS=0 check
+
+      - name: Build and verify the Rust Windows products
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:CARGO_BUILD_TARGET = 'x86_64-pc-windows-msvc'
+          & rustup toolchain install 1.93.0 --profile minimal --component rustfmt --component clippy
+          if ($LASTEXITCODE -ne 0) { throw 'Pinned Rust toolchain installation failed' }
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $installation = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if ($LASTEXITCODE -ne 0 -or -not $installation) { throw 'MSVC installation not found' }
+          & "$installation\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+          foreach ($manifest in @('rust/format/Cargo.toml', 'rust/sdk/Cargo.toml')) {
+            & cargo +1.93.0 test --locked --offline --jobs 2 --manifest-path $manifest --all-targets
+            if ($LASTEXITCODE -ne 0) { throw "Rust tests failed: $manifest" }
+            & cargo +1.93.0 fmt --manifest-path $manifest --check
+            if ($LASTEXITCODE -ne 0) { throw "Rust formatting failed: $manifest" }
+            & cargo +1.93.0 clippy --locked --offline --jobs 2 --manifest-path $manifest --all-targets -- -D warnings
+            if ($LASTEXITCODE -ne 0) { throw "Rust warnings failed: $manifest" }
+          }
+          & cargo +1.93.0 test --locked --offline --jobs 2 --manifest-path rust/format/Cargo.toml -p zupt-linux-io --lib
+          if ($LASTEXITCODE -ne 0) { throw 'Native Windows filesystem tests failed' }
+          $products = Join-Path $PWD 'out/native-rust'
+          & ./scripts/build-rust-windows.ps1 -OutputDirectory $products
+          & ./tests/test_windows_rust_products.ps1 -Products $products
 
       - name: Native CLI smoke and round-trip
         run: |
           version=$(sed -n 's/^#define ZUPT_VERSION_STRING "\([^"]*\)".*/\1/p' include/zupt.h)
-          if [[ -x ./zupt.exe ]]; then
-            exe=$PWD/zupt.exe
-          elif [[ -x ./zupt ]]; then
-            exe=$PWD/zupt
-          else
-            echo 'ZUPT executable was not produced' >&2
-            exit 1
-          fi
+          exe=$PWD/out/native-rust/bin/zupt.exe
+          test -x "$exe"
           version_output=$("$exe" --version)
+          grep -Fq 'Implementation: Rust' <<< "$version_output"
           version_line=${version_output%%$'\n'*}
           read -r product reported_version _ <<< "$version_line"
           if [[ $product != zupt || $reported_version != "$version" ]]; then
@@ -369,7 +389,7 @@ jobs:
           version=$(sed -n 's/^#define ZUPT_VERSION_STRING "\([^"]*\)".*/\1/p' include/zupt.h)
           bundle="out/work/zupt-$version-windows-x86_64"
           mkdir -p out "$bundle/docs"
-          if [[ -x ./zupt.exe ]]; then source_exe=./zupt.exe; else source_exe=./zupt; fi
+          source_exe=out/native-rust/bin/zupt.exe
           install -m 0755 "$source_exe" "$bundle/zupt.exe"
           install -m 0644 README.md README.pt-BR.md DOCUMENTACAO.pt-BR.md \
             CHANGELOG.md AUDIT.md INSTALL.md SECURITY.md DISTRIBUTION.md \
@@ -377,6 +397,7 @@ jobs:
             LICENSE-BSD-2-Clause LICENSE-BSD-3-Clause LICENSE-CC0-1.0 \
             NOTICE THIRD-PARTY-NOTICES.md "$bundle/"
           install -m 0644 docs/USER_GUIDE.md docs/GUIA_USUARIO.pt-BR.md "$bundle/docs/"
+          bash scripts/install-rust-licenses.sh "$bundle/licenses/rust"
           toolchain_prefix=${MINGW_PREFIX:-/ucrt64}
           install -m 0644 \
             "$toolchain_prefix/share/licenses/crt/COPYING" \
@@ -416,11 +437,26 @@ jobs:
               GCC-RUNTIME-LIBRARY-EXCEPTION.txt; do
             test -s "$extract_root/zupt-$version-windows-x86_64/$notice"
           done
+          python3 - "$extract_root/zupt-$version-windows-x86_64/licenses/rust" <<'PY'
+          from pathlib import Path
+          import sys
+
+          installed = Path(sys.argv[1])
+          for manifest in Path('rust/vendor').glob('*/Cargo.toml'):
+              package = manifest.parent
+              for pattern in ('LICENSE*', 'COPYING*', 'COPYRIGHT*', 'NOTICE*', 'ZUPT-PATCH.md'):
+                  for source in package.glob(pattern):
+                      if source.is_file():
+                          target = installed / package.name / source.name
+                          if target.read_bytes() != source.read_bytes():
+                              raise SystemExit(f'Changed Rust notice: {package.name}/{source.name}')
+          PY
           packaged_exe=$extract_root/zupt-$version-windows-x86_64/zupt.exe
           test -x "$packaged_exe"
           version_output=$(env PATH='/c/Windows/System32:/c/Windows' \
             "$packaged_exe" --version)
           version_line=${version_output%%$'\n'*}
+          grep -Fq 'Implementation: Rust' <<< "$version_output"
           read -r product reported_version _ <<< "$version_line"
           if [[ $product != zupt || $reported_version != "$version" ]]; then
             echo 'Windows ZIP executable version does not match include/zupt.h' >&2

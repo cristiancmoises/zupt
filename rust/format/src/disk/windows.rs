@@ -3,7 +3,10 @@
 use crate::{
     password::PasswordKeyring,
     store::restore_disk_image,
-    writer::{disk_image_label, write_disk_image, DiskEncryption, DiskImageSummary, WriteOptions},
+    writer::{
+        disk_image_label, write_disk_image, write_disk_image_with_size, DiskEncryption,
+        DiskImageSummary, WriteOptions,
+    },
 };
 use std::{
     fs::File,
@@ -11,8 +14,8 @@ use std::{
     path::Path,
 };
 use zupt_linux_io::{
-    file_identity, open_regular, replacement_state, scratch_file, FileDestination, FileIdentity,
-    PublishMode,
+    file_identity, is_raw_device_namespace, open_raw_device, open_regular, replacement_state,
+    scratch_file, FileDestination, FileIdentity, PublishMode,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -64,10 +67,10 @@ impl Input {
 fn output_mode(
     target: &FileDestination,
     policy: OutputPolicy,
-    input: FileIdentity,
+    input: Option<FileIdentity>,
     credential: Option<&FileIdentity>,
 ) -> io::Result<PublishMode> {
-    let protected = |id: FileIdentity| id == input || credential == Some(&id);
+    let protected = |id: FileIdentity| Some(id) == input || credential == Some(&id);
     if policy == OutputPolicy::ReplaceArchiveEntry {
         return match target.existing_entry()? {
             Some(entry)
@@ -108,9 +111,34 @@ pub fn backup(
     policy: OutputPolicy,
     before_publish: impl FnOnce(u64) -> io::Result<()>,
 ) -> io::Result<()> {
+    if is_raw_device_namespace(source) {
+        let destination = FileDestination::new(archive)?;
+        let mode = output_mode(&destination, policy, None, credential)?;
+        let mut input = open_raw_device(source)?;
+        let name = source
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("disk-image.raw");
+        let capacity = input.capacity();
+        return destination.publish(mode, |output| {
+            let mut output = BufWriter::new(output);
+            let summary = write_disk_image_with_size(
+                &mut output,
+                &mut input,
+                &disk_image_label(name),
+                capacity,
+                options,
+                encryption,
+                |device| device.verify_unchanged(),
+            )?;
+            output.flush()?;
+            before_publish(summary.size)?;
+            input.verify_unchanged()
+        });
+    }
     let mut input = Input::open(source, credential)?;
     let destination = FileDestination::new(archive)?;
-    let mode = output_mode(&destination, policy, input.identity, credential)?;
+    let mode = output_mode(&destination, policy, Some(input.identity), credential)?;
     let name = source
         .file_name()
         .and_then(|name| name.to_str())
@@ -141,7 +169,7 @@ pub fn restore(
 ) -> io::Result<DiskImageSummary> {
     let mut input = Input::open(archive, credential)?;
     let destination = FileDestination::new(target)?;
-    let mode = output_mode(&destination, policy, input.identity, credential)?;
+    let mode = output_mode(&destination, policy, Some(input.identity), credential)?;
     let temp = std::env::var_os("ZUPT_TMPDIR")
         .filter(|path| !path.is_empty())
         .map(std::path::PathBuf::from)

@@ -15,7 +15,7 @@ pub struct KeyDestination {
 
 impl KeyDestination {
     pub fn new(path: &Path, mode: Mode, public: bool) -> io::Result<Self> {
-        let primary = FileDestination::new(path)?;
+        let primary = FileDestination::for_key_generation(path)?;
         let companion = if !public && matches!(mode, Mode::Sdk | Mode::PqBox) {
             let mut leaf = primary.leaf_name().to_owned();
             leaf.push(".pub");

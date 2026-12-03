@@ -870,6 +870,10 @@ pub(super) fn open_child_directory(parent: &File, name: &std::ffi::OsStr) -> io:
     open_relative(parent, name, true, false, false, false, false)
 }
 
+pub(super) fn open_directory_entry(parent: &File, name: &std::ffi::OsStr) -> io::Result<File> {
+    open_relative(parent, name, true, false, true, false, false)
+}
+
 pub(super) fn open_child_file(parent: &File, name: &std::ffi::OsStr) -> io::Result<File> {
     open_relative(parent, name, false, false, false, false, true)
 }

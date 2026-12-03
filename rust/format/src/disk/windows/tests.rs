@@ -57,3 +57,36 @@ fn restore_rechecks_an_existing_image_after_the_final_callback() -> io::Result<(
     assert_eq!(fs::read_dir(&fixture.0)?.count(), 3);
     Ok(())
 }
+
+#[test]
+fn unsupported_device_namespace_is_rejected_before_creating_archive_output() -> io::Result<()> {
+    use std::path::Path;
+
+    let mut nonce = [0; 16];
+    zupt_linux_io::fill_random(&mut nonce)?;
+    let root = std::env::temp_dir().join(format!(
+        "zupt-native-device-path-{:032x}",
+        u128::from_ne_bytes(nonce)
+    ));
+    fs::create_dir(&root)?;
+    let fixture = Fixture(root);
+    let output = fixture.0.join("archive");
+    let result = backup(
+        Path::new(r"\\.\CdRom0"),
+        &output,
+        WriteOptions {
+            block_size: 4096,
+            compression: Compression::Store,
+            layout: Layout::Flat,
+            index_level: 7,
+            comment: Default::default(),
+        },
+        DiskEncryption::Plain,
+        None,
+        OutputPolicy::CreateNew,
+        |_| Ok(()),
+    );
+    assert!(result.is_err());
+    assert!(!output.exists());
+    Ok(())
+}

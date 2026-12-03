@@ -146,9 +146,7 @@ fn compress_archive(
 }
 
 fn extract_archive(archive: &mut File, workspace: &Workspace, attempt: usize) -> io::Result<f64> {
-    #[cfg(target_os = "linux")]
-    let _ = attempt;
-    #[cfg(windows)]
+    #[cfg(any(target_os = "linux", windows))]
     let _ = attempt;
     workspace.check()?;
     archive.rewind()?;
@@ -171,12 +169,15 @@ fn extract_archive(archive: &mut File, workspace: &Workspace, attempt: usize) ->
         false,
     )?;
     #[cfg(windows)]
-    restore_with_policy(
-        archive,
-        |_| scratch_file(workspace).map(BufWriter::new),
-        1,
-        false,
-    )?;
+    let elapsed = {
+        restore_with_policy(
+            archive,
+            |_| scratch_file(workspace).map(BufWriter::new),
+            1,
+            false,
+        )?;
+        started.elapsed().as_secs_f64().max(0.001)
+    };
     #[cfg(target_os = "linux")]
     let elapsed = {
         let elapsed = started.elapsed().as_secs_f64().max(0.001);

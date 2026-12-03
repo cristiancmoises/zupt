@@ -272,6 +272,87 @@ fn published_keys_have_a_protected_dacl_granting_only_the_owner() {
 
 #[cfg(windows)]
 #[test]
+fn keypair_keeps_selected_junction_target_after_retargeting() {
+    use zupt_format::pq::{keyfile::KeyDestination, Mode, RecipientKey};
+
+    let fixture = Fixture::new();
+    for name in ["store", "store/original", "replacement"] {
+        fs::create_dir(fixture.path(name)).unwrap();
+    }
+    let junction = |name: &str, target: &str| {
+        let result = Command::new("cmd.exe")
+            .args(["/d", "/c", "mklink", "/j", name, target])
+            .current_dir(&fixture.0)
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{result:?}");
+    };
+    junction("first", r"store\original");
+    junction("selected", "first");
+    let normalized = run(
+        &["keygen", "--pq-only", "-o", r"selected\..\caller.key"],
+        &fixture.0,
+    );
+    assert!(normalized.status.success(), "{normalized:?}");
+    assert_private_file(&fixture.path("caller.key"));
+    assert!(!fixture.path("store/caller.key").exists());
+    let path = fixture.path("selected/key");
+    assert!(zupt_linux_io::FileDestination::new(&path).is_err());
+    let destination = KeyDestination::new(&path, Mode::Sdk, false).unwrap();
+    fs::remove_dir(fixture.path("selected")).unwrap();
+    junction("selected", "replacement");
+    assert_eq!(
+        fs::canonicalize(fixture.path("selected")).unwrap(),
+        fs::canonicalize(fixture.path("replacement")).unwrap()
+    );
+    let key = RecipientKey::generate(Mode::Sdk).unwrap();
+    destination.save(&key).unwrap();
+    let loaded = RecipientKey::read(
+        fs::File::open(fixture.path("store/original/key")).unwrap(),
+        Mode::Sdk,
+        true,
+    )
+    .unwrap();
+    assert_eq!(loaded.public_bytes().unwrap(), key.public_bytes().unwrap());
+    assert_eq!(
+        fs::read(fixture.path("store/original/key.pub")).unwrap(),
+        key.public_bytes().unwrap()
+    );
+    assert_eq!(
+        fs::read_dir(fixture.path("replacement")).unwrap().count(),
+        0
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn relative_key_directory_symlink_resolves_from_its_containing_directory() -> std::io::Result<()> {
+    use std::os::windows::fs::symlink_dir;
+    use zupt_linux_io::{file_identity, open_existing_directory, FileDestination};
+
+    let fixture = Fixture::new();
+    fs::create_dir(fixture.path("links"))?;
+    fs::create_dir(fixture.path("keystore"))?;
+    let link = fixture.path("links/choice");
+    match symlink_dir(r"..\keystore", &link) {
+        Ok(()) => {}
+        Err(error) if error.raw_os_error() == Some(1314) => {
+            eprintln!("SKIP: this account lacks the Windows symbolic-link privilege");
+            return Ok(());
+        }
+        Err(error) => return Err(error),
+    }
+    let selected = FileDestination::for_key_generation(&link.join("pair.key"))?;
+    let expected = open_existing_directory(&fixture.path("keystore"))?;
+    assert_eq!(
+        file_identity(selected.parent_directory())?,
+        file_identity(&expected)?
+    );
+    Ok(())
+}
+
+#[cfg(windows)]
+#[test]
 fn late_companion_collision_retains_the_recoverable_private_key() {
     use zupt_format::pq::{keyfile::KeyDestination, Mode, RecipientKey};
 

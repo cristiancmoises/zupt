@@ -152,7 +152,7 @@ pub(crate) fn files(
     let mut inputs = Vec::new();
     let mut snapshot = Vec::new();
     let mut pending = roots.into_iter();
-    let mut stack = Vec::new();
+    let mut stack: Vec<Directory> = Vec::new();
     let destination = Destination {
         parent: destination_parent,
         leaf: destination_leaf,

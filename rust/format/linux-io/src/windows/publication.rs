@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Handle-relative Windows file operations used for staged publication.
 
+mod selected_key;
+
 use super::private_file;
 use std::{
     ffi::{c_void, OsStr},
@@ -17,6 +19,7 @@ const FILE_BASIC_INFO_CLASS: i32 = 0;
 const FILE_STANDARD_INFO_CLASS: i32 = 1;
 const FILE_ID_INFO_CLASS: i32 = 18;
 const IO_REPARSE_TAG_SYMLINK: u32 = 0xa000_000c;
+const IO_REPARSE_TAG_MOUNT_POINT: u32 = 0xa000_0003;
 const DRIVE_REMOVABLE: u32 = 2;
 const DRIVE_FIXED: u32 = 3;
 const DRIVE_CDROM: u32 = 5;
@@ -170,7 +173,7 @@ pub struct FileDestination {
 impl FileDestination {
     /// Resolve the parent once, rejecting reparse points in every path component.
     pub fn new(path: &Path) -> io::Result<Self> {
-        let (parent, leaf) = walk_parent(path, false)?;
+        let (parent, leaf) = walk_parent(path, PathUse::LocalOutput)?;
         let resolved_parent = private_file::path_from_handle(&parent)?;
         local_drive_root(&resolved_parent)?;
         private_file::validate_path_component(&leaf)?;
@@ -235,7 +238,14 @@ impl FileDestination {
     }
 }
 
-fn validate_original_path(path: &Path, allow_unc: bool) -> io::Result<()> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PathUse {
+    LocalOutput,
+    RegularInput,
+    KeyGeneration,
+}
+
+fn validate_original_path(path: &Path, usage: PathUse) -> io::Result<()> {
     let mut has_prefix = false;
     let mut has_root = false;
     for component in path.components() {
@@ -244,7 +254,9 @@ fn validate_original_path(path: &Path, allow_unc: bool) -> io::Result<()> {
                 has_prefix = true;
                 match prefix.kind() {
                     Prefix::Disk(_) | Prefix::VerbatimDisk(_) => {}
-                    Prefix::UNC(host, share) | Prefix::VerbatimUNC(host, share) if allow_unc => {
+                    Prefix::UNC(host, share) | Prefix::VerbatimUNC(host, share)
+                        if usage == PathUse::RegularInput =>
+                    {
                         private_file::validate_path_component(host)?;
                         private_file::validate_path_component(share)?;
                     }
@@ -263,6 +275,7 @@ fn validate_original_path(path: &Path, allow_unc: bool) -> io::Result<()> {
                 }
             }
             Component::RootDir => has_root = true,
+            Component::ParentDir if usage == PathUse::KeyGeneration => {}
             Component::ParentDir => {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
@@ -292,7 +305,7 @@ fn validate_original_path(path: &Path, allow_unc: bool) -> io::Result<()> {
 
 fn split_path(
     path: &Path,
-    allow_unc: bool,
+    usage: PathUse,
 ) -> io::Result<(Option<PathBuf>, Vec<std::ffi::OsString>)> {
     if path.as_os_str().is_empty() {
         return Err(io::Error::new(
@@ -300,7 +313,7 @@ fn split_path(
             "empty Windows path",
         ));
     }
-    validate_original_path(path, allow_unc)?;
+    validate_original_path(path, usage)?;
     let mut prefix_root = None;
     let mut parts = Vec::new();
     let mut saw_root = false;
@@ -376,8 +389,10 @@ fn path_ends_with_leaf(path: &Path, leaf: &OsStr) -> bool {
         .ends_with(leaf.as_encoded_bytes())
 }
 
-fn walk_parent(path: &Path, allow_unc: bool) -> io::Result<(File, std::ffi::OsString)> {
-    let (root, mut parts) = split_path(path, allow_unc)?;
+fn take_output_leaf(
+    path: &Path,
+    parts: &mut Vec<std::ffi::OsString>,
+) -> io::Result<std::ffi::OsString> {
     let leaf = parts.pop().ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -390,6 +405,12 @@ fn walk_parent(path: &Path, allow_unc: bool) -> io::Result<(File, std::ffi::OsSt
             "file path must end with its explicit leaf name",
         ));
     }
+    Ok(leaf)
+}
+
+fn walk_parent(path: &Path, usage: PathUse) -> io::Result<(File, std::ffi::OsString)> {
+    let (root, mut parts) = split_path(path, usage)?;
+    let leaf = take_output_leaf(path, &mut parts)?;
     let mut parent = match root {
         Some(root) => private_file::open_directory_root(&root)?,
         None => private_file::open_directory_root(Path::new("."))?,
@@ -402,7 +423,7 @@ fn walk_parent(path: &Path, allow_unc: bool) -> io::Result<(File, std::ffi::OsSt
 
 /// Walk an absolute, drive or UNC directory path without following any reparse point.
 pub fn open_existing_directory(path: &Path) -> io::Result<File> {
-    let (root, parts) = split_path(path, false)?;
+    let (root, parts) = split_path(path, PathUse::LocalOutput)?;
     let mut directory = match root {
         Some(root) => private_file::open_directory_root(&root)?,
         None => private_file::open_directory_root(Path::new("."))?,
@@ -663,23 +684,17 @@ fn split_symlink_target(target: &str, relative: bool) -> io::Result<(Option<Path
             "network or device symlink targets are unsupported",
         ));
     } else if let Some(rest) = target.strip_prefix(r"\??\") {
+        if relative {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "relative symlink uses the NT namespace",
+            ));
+        }
         rest
     } else {
         target
     };
     let path = PathBuf::from(target);
-    let leaf = path.file_name().ok_or_else(|| {
-        io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "symlink target must name a file leaf",
-        )
-    })?;
-    if !path_ends_with_leaf(&path, leaf) {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "symlink target must name a file leaf",
-        ));
-    }
     for component in path.components() {
         if let Component::Normal(name) = component {
             private_file::validate_path_component(name)?;
@@ -786,13 +801,7 @@ fn walk_symlink_target(
     }
 }
 
-fn symlink_referent_identity(parent: &File, data: &[u8]) -> io::Result<Option<FileIdentity>> {
-    if data.len() < 20 {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "truncated symbolic link reparse data",
-        ));
-    }
+fn reparse_target(data: &[u8], expected_tag: u32) -> io::Result<(String, bool)> {
     let read_u16 = |offset: usize| -> io::Result<u16> {
         let bytes = data.get(offset..offset + 2).ok_or_else(|| {
             io::Error::new(io::ErrorKind::InvalidData, "truncated reparse header")
@@ -807,7 +816,7 @@ fn symlink_referent_identity(parent: &File, data: &[u8]) -> io::Result<Option<Fi
     };
     let tag = read_u32(0)?;
     let data_length = usize::from(read_u16(4)?);
-    if tag != IO_REPARSE_TAG_SYMLINK || 8usize.checked_add(data_length) != Some(data.len()) {
+    if tag != expected_tag || 8usize.checked_add(data_length) != Some(data.len()) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "invalid symbolic link reparse record",
@@ -817,8 +826,20 @@ fn symlink_referent_identity(parent: &File, data: &[u8]) -> io::Result<Option<Fi
     let substitute_length = usize::from(read_u16(10)?);
     let print_offset = usize::from(read_u16(12)?);
     let print_length = usize::from(read_u16(14)?);
-    let flags = read_u32(16)?;
-    let path_buffer_length = data.len() - 20;
+    let (path_start, flags) = match tag {
+        IO_REPARSE_TAG_SYMLINK => (20usize, read_u32(16)?),
+        IO_REPARSE_TAG_MOUNT_POINT => (16usize, 0),
+        _ => {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "unsupported reparse tag",
+            ))
+        }
+    };
+    let path_buffer_length = data
+        .len()
+        .checked_sub(path_start)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "truncated reparse header"))?;
     let valid_range = |offset: usize, length: usize| {
         offset.is_multiple_of(2)
             && length.is_multiple_of(2)
@@ -836,7 +857,7 @@ fn symlink_referent_identity(parent: &File, data: &[u8]) -> io::Result<Option<Fi
             "invalid symbolic link target range",
         ));
     }
-    let start = 20usize.checked_add(substitute_offset).ok_or_else(|| {
+    let start = path_start.checked_add(substitute_offset).ok_or_else(|| {
         io::Error::new(io::ErrorKind::InvalidData, "symbolic link target overflow")
     })?;
     let end = start.checked_add(substitute_length).ok_or_else(|| {
@@ -873,6 +894,11 @@ fn symlink_referent_identity(parent: &File, data: &[u8]) -> io::Result<Option<Fi
             ));
         }
     };
+    Ok((target, relative))
+}
+
+fn symlink_referent_identity(parent: &File, data: &[u8]) -> io::Result<Option<FileIdentity>> {
+    let (target, relative) = reparse_target(data, IO_REPARSE_TAG_SYMLINK)?;
     let (root, path) = split_symlink_target(&target, relative)?;
     let mut components: Vec<_> = path.components().collect();
     let (directory, root_identity) = match root {
@@ -954,7 +980,7 @@ fn entry_replacement_state(parent: &File, file: &File) -> io::Result<EntryReplac
 
 /// Open a regular file without following a reparse point; hard-linked inputs are allowed.
 pub fn open_regular(path: &Path) -> io::Result<File> {
-    let (parent, leaf) = walk_parent(path, true)?;
+    let (parent, leaf) = walk_parent(path, PathUse::RegularInput)?;
     let file = private_file::open_child_file(&parent, &leaf)?;
     validate_regular(&file)?;
     Ok(file)
@@ -1441,19 +1467,25 @@ mod tests {
             "trailing.",
         ] {
             assert!(
-                validate_original_path(Path::new(name), false).is_err(),
+                validate_original_path(Path::new(name), PathUse::LocalOutput).is_err(),
                 "unsafe path should be rejected: {name}"
             );
         }
-        assert!(validate_original_path(Path::new("relative\\key.pub"), false).is_ok());
-        assert!(validate_original_path(Path::new(r"C:\keys\key.pub"), false).is_ok());
-        assert!(validate_original_path(Path::new(r"\\?\C:\keys\key.pub"), false).is_ok());
+        assert!(
+            validate_original_path(Path::new("relative\\key.pub"), PathUse::LocalOutput).is_ok()
+        );
+        assert!(
+            validate_original_path(Path::new(r"C:\keys\key.pub"), PathUse::LocalOutput).is_ok()
+        );
+        assert!(
+            validate_original_path(Path::new(r"\\?\C:\keys\key.pub"), PathUse::LocalOutput).is_ok()
+        );
         let unc = Path::new(r"\\server\share\keys\key.pub");
-        assert!(validate_original_path(unc, false).is_err());
-        assert!(split_path(unc, false).is_err());
+        assert!(validate_original_path(unc, PathUse::LocalOutput).is_err());
+        assert!(split_path(unc, PathUse::LocalOutput).is_err());
         assert!(FileDestination::new(unc).is_err());
-        assert!(validate_original_path(unc, true).is_ok());
-        assert!(split_path(unc, true).is_ok());
+        assert!(validate_original_path(unc, PathUse::RegularInput).is_ok());
+        assert!(split_path(unc, PathUse::RegularInput).is_ok());
         assert!(!path_ends_with_leaf(
             Path::new("file\\"),
             OsStr::new("file")
