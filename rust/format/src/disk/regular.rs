@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! Portable regular-file disk image backup and restore for macOS.
+//! macOS disk images, with staged regular outputs and verified raw-device restores.
 use crate::{
     password::PasswordKeyring,
     store::restore_disk_image,
@@ -50,9 +50,23 @@ fn split_path(path: &Path) -> io::Result<(PathBuf, CString)> {
     Ok((parent.to_path_buf(), CString::new(bytes)?))
 }
 
-fn open_input(path: &Path, credential: Option<&Metadata>) -> io::Result<Input> {
+fn open_input(
+    path: &Path,
+    credential: Option<&Metadata>,
+    _allow_device: bool,
+) -> io::Result<Input> {
     let (parent_path, leaf) = split_path(path)?;
     let parent = crate::private_file::open_selected_directory(&parent_path)?;
+    #[cfg(target_os = "macos")]
+    let file = {
+        let entry = posix::stat(&parent, &leaf)?;
+        if _allow_device && matches!(entry.st_mode & libc::S_IFMT, libc::S_IFBLK | libc::S_IFCHR) {
+            posix::open_disk_device(&parent, &leaf, &entry, false)?
+        } else {
+            posix::open_regular(&parent, &leaf)?
+        }
+    };
+    #[cfg(not(target_os = "macos"))]
     let file = posix::open_regular(&parent, &leaf)?;
     let metadata = file.metadata()?;
     if credential.is_some_and(|other| same_identity(other, &metadata)) {
@@ -80,7 +94,10 @@ fn identity_in_use(
 
 fn verify_input_path(input: &Input, before: &Metadata) -> io::Result<()> {
     let current = posix::stat(&input.parent, &input.leaf)?;
-    if !same_stat(&current, before) || current.st_mode & libc::S_IFMT != libc::S_IFREG {
+    if !same_stat(&current, before)
+        || (current.st_mode & libc::S_IFMT) != (before.mode() as libc::mode_t & libc::S_IFMT)
+        || current.st_rdev != before.rdev() as libc::dev_t
+    {
         return Err(invalid("disk input changed while it was being read"));
     }
     let after = input.file.metadata()?;
@@ -94,6 +111,8 @@ fn verify_input_path(input: &Input, before: &Metadata) -> io::Result<()> {
 }
 
 enum Prior {
+    #[cfg(target_os = "macos")]
+    Device(libc::stat),
     Regular {
         pin: File,
         length: u64,
@@ -117,10 +136,23 @@ impl Output {
         policy: OutputPolicy,
         input: Option<&Metadata>,
         credential: Option<&Metadata>,
+        _allow_device: bool,
     ) -> io::Result<Self> {
         let (parent_path, leaf) = split_path(path)?;
         let parent = crate::private_file::open_selected_directory(&parent_path)?;
         let prior = match posix::stat(&parent, &leaf) {
+            #[cfg(target_os = "macos")]
+            Ok(entry)
+                if _allow_device
+                    && matches!(entry.st_mode & libc::S_IFMT, libc::S_IFBLK | libc::S_IFCHR) =>
+            {
+                if identity_in_use(&entry, input, credential) {
+                    return Err(invalid(
+                        "disk input, output, or credential refer to the same file",
+                    ));
+                }
+                Some(Prior::Device(entry))
+            }
             Ok(entry)
                 if policy == OutputPolicy::ReplaceRegular
                     && entry.st_mode & libc::S_IFMT == libc::S_IFREG
@@ -192,6 +224,8 @@ impl Output {
 
     fn publish(&self, staged: crate::private_file::PrivateFile) -> io::Result<()> {
         match &self.prior {
+            #[cfg(target_os = "macos")]
+            Some(Prior::Device(_)) => Err(invalid("a device cannot be replaced by a staged file")),
             None => staged.publish_new(&self.parent, &self.leaf),
             Some(Prior::Regular { pin, length, ctime }) => {
                 staged.publish_replace(&self.parent, &self.leaf, || {
@@ -235,9 +269,9 @@ pub fn backup(
     policy: OutputPolicy,
     before_publish: impl FnOnce(u64) -> io::Result<()>,
 ) -> io::Result<()> {
-    let mut input = open_input(source, credential)?;
+    let mut input = open_input(source, credential, true)?;
     let input_metadata = input.file.metadata()?;
-    let output = Output::new(archive, policy, Some(&input_metadata), credential)?;
+    let output = Output::new(archive, policy, Some(&input_metadata), credential, false)?;
     let mut staged = output.staged_file()?;
     let name = source
         .file_name()
@@ -281,7 +315,7 @@ fn unlock_disk(
 }
 
 /// Restore a fully validated archive to a staged regular file, then publish it
-/// according to `policy`. No physical device is opened by this backend.
+/// according to `policy`. Existing raw devices require full archive preflight.
 pub fn restore(
     archive_path: &Path,
     target: &Path,
@@ -291,19 +325,44 @@ pub fn restore(
     unlock: impl FnOnce(&mut File) -> io::Result<Option<PasswordKeyring>>,
     before_publish: impl FnOnce(u64) -> io::Result<()>,
 ) -> io::Result<DiskImageSummary> {
-    let mut source = open_input(archive_path, credential)?;
+    let mut source = open_input(archive_path, credential, false)?;
     let source_metadata = source.file.metadata()?;
-    let output = Output::new(target, policy, Some(&source_metadata), credential)?;
+    let output = Output::new(target, policy, Some(&source_metadata), credential, true)?;
     // Prefer staging on the selected output filesystem. An explicit temp
     // directory is a caller-selected path; pin it before creating the scratch.
-    let temp_parent = std::env::var_os("ZUPT_TMPDIR")
+    let temporary = std::env::var_os("ZUPT_TMPDIR")
         .filter(|value| !value.is_empty())
-        .map(|path| File::open(Path::new(&path).join(".")))
+        .map(PathBuf::from);
+    #[cfg(target_os = "macos")]
+    let temporary = temporary
+        .or_else(|| matches!(&output.prior, Some(Prior::Device(_))).then(std::env::temp_dir));
+    let temp_parent = temporary
+        .as_deref()
+        .map(crate::private_file::open_selected_directory)
         .transpose()?;
     let scratch =
         crate::private_file::PrivateFile::scratch(temp_parent.as_ref().unwrap_or(&output.parent))?;
     let mut snapshot = snapshot(&mut source, scratch)?;
     let key = unlock_disk(&mut snapshot, unlock)?;
+    #[cfg(target_os = "macos")]
+    if let Some(Prior::Device(expected)) = &output.prior {
+        return crate::disk_device::restore_device(
+            &mut snapshot,
+            allow_legacy,
+            key.as_ref(),
+            before_publish,
+            || {
+                let device = posix::open_disk_device(&output.parent, &output.leaf, expected, true)?;
+                let geometry = posix::disk_device_geometry(&device)?;
+                let alignment = if expected.st_mode & libc::S_IFMT == libc::S_IFCHR {
+                    geometry.1
+                } else {
+                    1
+                };
+                Ok((device, geometry.0, alignment))
+            },
+        );
+    }
     let mut staged = output.staged_file()?;
     let mut writer = BufWriter::new(staged.file_mut());
     let summary = restore_disk_image(&mut snapshot, &mut writer, allow_legacy, key.as_ref())?;

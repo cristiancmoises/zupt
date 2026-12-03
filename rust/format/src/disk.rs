@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Linux disk backup and restore with complete validation before device writes.
 use crate::{
+    disk_device::restore_device,
     extract::Stage,
     password::PasswordKeyring,
     store::restore_disk_image,
@@ -340,7 +341,7 @@ pub fn backup(
     destination.publish(output.get_ref())
 }
 
-fn open_target(path: &Path, expected: &Metadata) -> io::Result<(File, u64)> {
+fn open_target(path: &Path, expected: &Metadata) -> io::Result<(File, u64, u32)> {
     let pinned_target = OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_PATH | libc::O_NOFOLLOW)
@@ -358,35 +359,7 @@ fn open_target(path: &Path, expected: &Metadata) -> io::Result<(File, u64)> {
         .custom_flags(libc::O_EXCL | libc::O_SYNC)
         .open(pinned(&pinned_target))?;
     let capacity = zupt_linux_io::block_device_capacity(&file)?;
-    Ok((file, capacity))
-}
-
-fn restore_device(
-    input: &mut File,
-    allow_legacy: bool,
-    key: Option<&PasswordKeyring>,
-    before_publish: impl FnOnce(u64) -> io::Result<()>,
-    open: impl FnOnce() -> io::Result<(File, u64)>,
-) -> io::Result<DiskImageSummary> {
-    let verified = restore_disk_image(input, &mut io::sink(), allow_legacy, key)?;
-    before_publish(verified.size)?;
-    let (mut device, capacity) = open()?;
-    if capacity == 0 {
-        return Err(invalid("cannot determine restore device capacity safely"));
-    }
-    if verified.size > capacity {
-        return Err(invalid("disk image exceeds restore device capacity"));
-    }
-    // Both passes consume the same private snapshot. The target is touched
-    // only after every block, reference, index and available hash is verified.
-    restore_disk_image(input, &mut device, allow_legacy, key)
-        .and_then(|result| {
-            device.sync_all()?;
-            Ok(result)
-        })
-        .map_err(|error| {
-            io::Error::new(error.kind(), format!("device restore did not finish; the device may contain a partial image: {error}"))
-        })
+    Ok((file, capacity, 1))
 }
 
 /// Restore to a regular image or an existing Linux block device. The
@@ -525,7 +498,7 @@ mod tests {
                 false,
                 None,
                 |_| Ok(()),
-                || Ok((OpenOptions::new().write(true).open(&target)?, capacity)),
+                || Ok((OpenOptions::new().write(true).open(&target)?, capacity, 1)),
             );
             assert!(result.is_err());
             assert_eq!(fs::read(&target)?, vec![0xaa; raw.len() + 3]);
@@ -541,6 +514,7 @@ mod tests {
                 Ok((
                     OpenOptions::new().write(true).open(&target)?,
                     raw.len() as u64 + 3,
+                    1,
                 ))
             },
         )?;

@@ -426,12 +426,12 @@ pub(super) fn run(args: impl Iterator<Item = OsString>) -> io::Result<()> {
     }
     let workspace_handle = workspace.directory().try_clone()?;
     workspace.check()?;
-    let (inputs, metadata) = compress::collect::files(
-        roots,
-        &workspace_handle.metadata()?,
-        OsStr::new("comparison.zupt"),
-        None,
-    )?;
+    #[cfg(unix)]
+    let parent = workspace_handle.metadata()?;
+    #[cfg(windows)]
+    let parent = zupt_linux_io::file_identity(&workspace_handle)?;
+    let (inputs, metadata) =
+        compress::collect::files(roots, &parent, OsStr::new("comparison.zupt"), None)?;
     workspace.check()?;
     let total = metadata.iter().try_fold(0u64, |sum, meta| {
         sum.checked_add(meta.len())

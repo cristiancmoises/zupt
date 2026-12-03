@@ -33,6 +33,9 @@ pub mod disk;
 #[cfg(windows)]
 #[path = "disk/windows.rs"]
 pub mod disk;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[path = "disk/device.rs"]
+mod disk_device;
 pub mod index;
 pub mod info;
 mod lz;

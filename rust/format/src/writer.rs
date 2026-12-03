@@ -18,7 +18,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use zeroize::{Zeroize, Zeroizing};
 use zupt_varint::encode_varint;
 
-const MAX_FRAME: usize = 256 * 1024 * 1024;
+pub(crate) const MAX_FRAME: usize = 256 * 1024 * 1024;
 // C parse_index budgets 256 MiB for decoded 4144-byte entries.
 pub const MAX_STORE_ENTRIES: usize = MAX_FRAME / 4144;
 
@@ -562,6 +562,60 @@ pub fn write_disk_image(
     options: WriteOptions,
     encryption: DiskEncryption<'_>,
 ) -> io::Result<DiskImageSummary> {
+    let before = image.metadata()?;
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::unix::fs::FileTypeExt;
+        if before.file_type().is_char_device() || before.file_type().is_block_device() {
+            let geometry = zupt_linux_io::posix::disk_device_geometry(image)?;
+            image.rewind()?;
+            let mut aligned = crate::disk_device::SectorReader::new(image, geometry.0, geometry.1)?;
+            return write_disk_image_with_size(
+                out,
+                &mut aligned,
+                name,
+                geometry.0,
+                options,
+                encryption,
+                |source| {
+                    if zupt_linux_io::posix::disk_device_geometry(source.input)? != geometry {
+                        return Err(invalid("disk device geometry changed while streaming"));
+                    }
+                    Ok(())
+                },
+            );
+        }
+    }
+    let size = disk_input_size(image, &before)?;
+    image.rewind()?;
+    write_disk_image_with_size(out, image, name, size, options, encryption, |image| {
+        if regular(&before) {
+            match image.read_exact(&mut [0u8; 1]) {
+                Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => {}
+                Err(e) => return Err(e),
+                Ok(()) => return Err(invalid("disk image grew while streaming")),
+            }
+            if !same_file(&before, &image.metadata()?)? {
+                return Err(invalid("disk image changed while streaming"));
+            }
+        } else if disk_input_size(image, &image.metadata()?)? != size {
+            return Err(invalid("disk device capacity changed while streaming"));
+        }
+        Ok(())
+    })
+}
+
+/// Read exactly the established device capacity and recheck the held source
+/// before writing the archive index. Device reads need not report EOF.
+pub(crate) fn write_disk_image_with_size<R: Read>(
+    out: &mut (impl Write + Seek),
+    image: &mut R,
+    name: &str,
+    size: u64,
+    options: WriteOptions,
+    encryption: DiskEncryption<'_>,
+    verify: impl FnOnce(&mut R) -> io::Result<()>,
+) -> io::Result<DiskImageSummary> {
     validate_disk_image_name(name)?;
     let WriteOptions {
         block_size,
@@ -582,12 +636,9 @@ pub fn write_disk_image(
     if out.seek(SeekFrom::End(0))? != 0 {
         return Err(bad_input("disk image output must be empty"));
     }
-    let before = image.metadata()?;
-    let size = disk_input_size(image, &before)?;
     if size == 0 {
         return Err(bad_input("disk image source is empty"));
     }
-    image.seek(SeekFrom::Start(0))?;
     let block_count = size.div_ceil(block_size as u64);
     let _ = u32::try_from(block_count).map_err(|_| bad_input("too many disk image blocks"))?;
     let encryption = encryption.prepare()?;
@@ -629,18 +680,7 @@ pub fn write_disk_image(
         compression,
         dedup.as_mut(),
     )?;
-    if regular(&before) {
-        match image.read_exact(&mut [0u8; 1]) {
-            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => {}
-            Err(e) => return Err(e),
-            Ok(()) => return Err(invalid("disk image grew while streaming")),
-        }
-        if !same_file(&before, &image.metadata()?)? {
-            return Err(invalid("disk image changed while streaming"));
-        }
-    } else if disk_input_size(image, &image.metadata()?)? != size {
-        return Err(invalid("disk device capacity changed while streaming"));
-    }
+    verify(image)?;
     let mut index = Zeroizing::new(Vec::new());
     let mut scalar = [0; 10];
     index.extend_from_slice(varint(1, &mut scalar));

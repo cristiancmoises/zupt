@@ -88,7 +88,7 @@ pub(super) enum Inputs {
     #[cfg(target_os = "linux")]
     Linux(Vec<StoreInput>),
     #[cfg(target_os = "macos")]
-    Macos(Vec<zupt_format::writer::PinnedStoreInput>),
+    Macos(Vec<PinnedStoreInput>),
     #[cfg(windows)]
     Windows(Vec<PinnedStoreInput>),
 }

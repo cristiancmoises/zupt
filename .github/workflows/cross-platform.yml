@@ -54,8 +54,19 @@ jobs:
           rustup toolchain install 1.93.0 --profile minimal --component rustfmt --component clippy
           rustc --version --verbose
           cargo --version
+      - name: Provision Windows compile target on macOS
+        if: runner.os == 'macOS'
+        run: rustup target add x86_64-pc-windows-msvc
       - name: Audit source before building
         run: bash scripts/check-source-only.sh
+      - name: Check Windows adapters from macOS
+        if: runner.os == 'macOS'
+        run: |
+          # Type and lint checks complement the Windows runtime jobs below.
+          cargo clippy --locked --offline --target x86_64-pc-windows-msvc \
+            --manifest-path rust/format/Cargo.toml -p zupt-format -p zupt-linux-io --all-targets -- -D warnings
+          cargo clippy --locked --offline --target x86_64-pc-windows-msvc \
+            --manifest-path rust/sdk/Cargo.toml --all-targets -- -D warnings
       - name: Windows product script syntax
         if: runner.os == 'Windows'
         shell: pwsh
