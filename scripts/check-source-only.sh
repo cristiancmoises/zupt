@@ -426,9 +426,12 @@ is_pinned_hmac_vector() {
 
 file_utility_kind() {
     local file=$1 logical=$2 description mime
-    command -v file >/dev/null 2>&1 || return 1
-    description=$(LC_ALL=C file -b "$file" 2>/dev/null) || return 1
-    mime=$(LC_ALL=C file -b --mime-type "$file" 2>/dev/null) || mime=
+    # A finding can also mean the required classifier did not inspect the file.
+    if ! description=$(LC_ALL=C file -b "$file" 2>/dev/null) ||
+            [[ ! $description =~ [^[:space:]] ]]; then
+        printf 'could not obtain file description'
+        return 0
+    fi
     case $description in
         *ELF*) printf 'ELF executable or object'; return 0 ;;
         *PE32*|*MS-DOS\ executable*) printf 'PE/MZ executable'; return 0 ;;
@@ -437,6 +440,12 @@ file_utility_kind() {
         *current\ ar\ archive*|*thin\ archive*)
             printf 'ar archive or static library'; return 0 ;;
     esac
+    # file(1) can exit successfully while printing a diagnostic.
+    if ! mime=$(LC_ALL=C file -b --mime-type "$file" 2>/dev/null) ||
+            [[ ! $mime =~ ^[^/[:space:]]+/[^/[:space:]]+$ ]]; then
+        printf 'could not obtain file MIME type'
+        return 0
+    fi
     case $mime in
         application/x-executable|application/x-pie-executable|application/x-sharedlib|\
         application/x-object|application/x-archive|application/x-dosexec|\

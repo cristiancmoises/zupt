@@ -27,15 +27,15 @@
       zupt = pkgs.stdenv.mkDerivation {
         pname = "zupt";
         inherit version src;
-        # Backport the benchmark workspace test to this pinned source.
-        patches = [ ./benchmark-temp-parent.patch ];
+        # Backport the benchmark workspace test and source-audit fix to this pin.
+        patches = [ ./benchmark-temp-parent.patch ./source-audit-classifier.patch ];
         nativeBuildInputs = tools ++ (with pkgs; [ git file gnutar rustfmt clippy ]);
         dontConfigure = true;
         doCheck = true;
         postPatch = ''
           patchShebangs scripts tests sdk/tests
           # These executable test doubles are generated after patchShebangs.
-          for fixture in tests/test_{static_analysis_harness,completions_manpage,crypto_test_wrappers,ct_timing_harness,kdf_transparency_harness,fuzz_build_wrapper,disk_ioctl_abi_wrapper,atomic_archive_output_probe,legacy_disk_5_2_1_compiler,deb_packaging_failures,rpm_packaging_failures}.sh; do
+          for fixture in tests/test_{source_only,static_analysis_harness,completions_manpage,crypto_test_wrappers,ct_timing_harness,kdf_transparency_harness,fuzz_build_wrapper,disk_ioctl_abi_wrapper,atomic_archive_output_probe,legacy_disk_5_2_1_compiler,deb_packaging_failures,rpm_packaging_failures}.sh; do
             substituteInPlace "$fixture" \
               --replace-quiet '#!/usr/bin/env bash' '#!${pkgs.bash}/bin/bash' \
               --replace-quiet '#!/bin/sh' '#!${pkgs.runtimeShell}'

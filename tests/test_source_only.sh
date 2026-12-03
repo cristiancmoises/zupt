@@ -177,6 +177,38 @@ tree=$(fresh_tree undeclared-bin)
 printf '\001\002\003fixture data\n' >"$tree/vector.bin"
 expect_fail_tree 'undeclared .bin data is rejected' "$tree" vector.bin
 
+tree=$(fresh_tree classifier-failure)
+printf 'plain source text\n' > "$tree/control.txt"
+failing_file_tool=$(fresh_tree failing-file-tool)
+cat >"$failing_file_tool/file" <<'EOF'
+#!/usr/bin/env bash
+operation=description
+answer='ASCII text'
+if [[ $2 == --mime-type ]]; then
+    operation='MIME type'
+    answer=text/plain
+fi
+if [[ $operation == "$SOURCE_AUDIT_FILE_OPERATION" ]]; then
+    case $SOURCE_AUDIT_FILE_FAULT in
+        error) printf '%s\n' "$answer"; exit 73 ;;
+        blank) printf ' \n'; exit 0 ;;
+        diagnostic) printf 'cannot open file (permission denied)\n'; exit 0 ;;
+    esac
+fi
+printf '%s\n' "$answer"
+EOF
+chmod 0755 "$failing_file_tool/file"
+for operation in description 'MIME type'; do
+    faults=(error blank)
+    if [[ $operation == 'MIME type' ]]; then faults+=(diagnostic); fi
+    for fault in "${faults[@]}"; do
+        PATH="$failing_file_tool:$PATH" SOURCE_AUDIT_FILE_OPERATION=$operation \
+            SOURCE_AUDIT_FILE_FAULT=$fault expect_fail_tree \
+            "required file classifier reports $operation $fault" "$tree" \
+            "control.txt (could not obtain file $operation)"
+    done
+done
+
 tree=$(fresh_tree rust-codec-data)
 mkdir -p "$tree/rust/format/tests/fixtures"
 cp "$ROOT/rust/format/tests/fixtures/ctx-literals.bin" \
