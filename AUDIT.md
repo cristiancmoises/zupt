@@ -373,7 +373,7 @@ are from the development branch, not a new signed release:
 | `5629fe0` | [Windows GUI and installer](https://github.com/cristiancmoises/zupt/actions/runs/47113881106/job/144279526091) passed | QML, GUI workflows, installed CLI round trip, runtime prerequisites and uninstall checks. |
 | `5629fe0` | [Linux GUI and owned loop devices](https://github.com/cristiancmoises/zupt/actions/runs/47113881106/job/144279526129) passed | Backup/restore, insufficient capacity, corrupted archives and unchanged trailing device bytes. |
 | `fd6ff42` | [Nix CLI and GUI packages](https://github.com/cristiancmoises/zupt/actions/runs/47117324937/job/144291684777) passed | Sandboxed CLI checks, four GUI workflows, ten QML checks and installed selftests using source pin `5629fe0`. |
-| `84ea919` | [Windows CLI/SDK products and ZIP](https://github.com/cristiancmoises/zupt/actions/runs/47102140427/job/144238365550) passed | Source checks, native products, extracted ZIP contents and archive round trip; uploads were skipped. |
+| `5629fe0` | [Windows CLI/SDK products and ZIP](https://github.com/cristiancmoises/zupt/actions/runs/47113881106/job/144279525638) passed | Source checks, native products, extracted ZIP contents and archive round trip; uploads were skipped. |
 | `5629fe0` | [Windows CLI/SDK and raw backup](https://github.com/cristiancmoises/zupt/actions/runs/47113881106/job/144279526047) passed | Static/shared SDK exports, C/Python callers, read-only VHD backup and verified regular-image restore. |
 
 Fresh Linux x86_64 interoperability checks at `e78220e` passed 144 archive cases

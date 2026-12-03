@@ -71,9 +71,10 @@ tmp_free=$(read_free /tmp)
 store_free=$(read_free /gnu/store)
 (( tmp_free >= workspace + reserve && store_free >= reserve + later ))
 if [[ $scope == product ]]; then
-  rust=$("$guix" build -M0 --no-offload rust:out)
-  cargo=$("$guix" build -M0 --no-offload rust:cargo)
-  qt=$("$guix" build -M0 --no-offload qtbase:out)
+  toolchain=$("$guix" repl -q -- "$base/toolchain.scm")
+  mapfile -t paths <<< "$toolchain"
+  (( ${#paths[@]} == 3 ))
+  rust=${paths[0]} cargo=${paths[1]} qt=${paths[2]}
   rust_version=$("$rust/bin/rustc" --version)
   cargo_version=$("$cargo/bin/cargo" --version)
   qt_version=$("$qt/bin/qmake" -query QT_VERSION)
