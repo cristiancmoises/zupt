@@ -32,6 +32,7 @@
           ./benchmark-temp-parent.patch
           ./source-audit-classifier.patch
           ./sdk-symbol-recipe-shell.patch
+          ./cross-mount-test-temp.patch
         ];
         nativeBuildInputs = tools ++ (with pkgs; [ git file gnutar rustfmt clippy ]);
         dontConfigure = true;
