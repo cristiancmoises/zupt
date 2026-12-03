@@ -81,7 +81,19 @@ jobs:
       - name: Rust library and command tests
         run: cargo test --locked --offline --manifest-path rust/format/Cargo.toml --all-targets
       - name: Native filesystem and entropy API tests
+        if: runner.os != 'Windows'
         run: cargo test --locked --offline --manifest-path rust/format/Cargo.toml -p zupt-linux-io --lib
+      - name: Windows filesystem, entropy and SDK header ABI tests
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $installation = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if ($LASTEXITCODE -ne 0 -or -not $installation) { throw 'MSVC installation not found' }
+          & "$installation\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+          & cargo test --locked --offline --manifest-path rust/format/Cargo.toml -p zupt-linux-io --lib
+          if ($LASTEXITCODE -ne 0) { throw 'Native Windows API tests failed' }
       - name: Rust library formatting and warnings
         run: |
           cargo fmt --manifest-path rust/format/Cargo.toml --check
@@ -247,7 +259,7 @@ jobs:
           CC=gcc bash tests/test_path_traversal.sh "$binary"
 
   windows-x86_64:
-    if: (github.event_name != 'push' || !startsWith(github.ref, 'refs/heads/rust-migration/')) && (github.event_name != 'workflow_dispatch' || (!inputs.paths_only && !inputs.macos_checks_only && !inputs.rust_checks_only))
+    if: github.event_name != 'workflow_dispatch' || (!inputs.paths_only && !inputs.macos_checks_only && !inputs.rust_checks_only)
     name: Windows x86_64 package and smoke test
     runs-on: windows-latest
     defaults:
@@ -478,6 +490,7 @@ jobs:
             "$extract_root/smoke/saída-安全/input/payload-ação-😀.txt"
 
       - name: Upload tested Windows files
+        if: ${{ !startsWith(github.ref, 'refs/heads/rust-migration/') }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: release-windows-x86_64
@@ -486,9 +499,12 @@ jobs:
           retention-days: 7
 
   macos-native:
-    if: (github.event_name != 'push' || !startsWith(github.ref, 'refs/heads/rust-migration/')) && (github.event_name != 'workflow_dispatch' || (!inputs.paths_only && !inputs.macos_checks_only && !inputs.rust_checks_only))
+    if: github.event_name != 'workflow_dispatch' || (!inputs.paths_only && !inputs.macos_checks_only && !inputs.rust_checks_only)
     name: macOS native DMG and installed-image test
     runs-on: macos-latest
+    env:
+      RUSTUP_TOOLCHAIN: 1.93.0
+      CARGO_BUILD_JOBS: 2
     steps:
       - name: Check out the audited source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -500,6 +516,9 @@ jobs:
 
       - name: Audit source before building
         run: bash scripts/check-source-only.sh
+
+      - name: Provision the pinned Rust toolchain
+        run: rustup toolchain install 1.93.0 --profile minimal --component rustfmt --component clippy
 
       - name: Build and validate the native DMG
         run: |
@@ -519,10 +538,25 @@ jobs:
           trap cleanup EXIT HUP INT TERM
           hdiutil attach -nobrowse -readonly -mountpoint "$mount_point" "$dmg" >/dev/null
           python3 scripts/check-installed-docs.py "$PWD" "$mount_point" macos
+          python3 - "$mount_point/ZUPT.app/Contents/Resources/licenses/rust" <<'PYLICENSE'
+          from pathlib import Path
+          import sys
+
+          installed = Path(sys.argv[1])
+          for manifest in Path('rust/vendor').glob('*/Cargo.toml'):
+              package = manifest.parent
+              for pattern in ('LICENSE*', 'COPYING*', 'COPYRIGHT*', 'NOTICE*', 'ZUPT-PATCH.md'):
+                  for source in package.glob(pattern):
+                      if source.is_file():
+                          target = installed / package.name / source.name
+                          if target.read_bytes() != source.read_bytes():
+                              raise SystemExit(f'Changed Rust notice: {package.name}/{source.name}')
+          PYLICENSE
           version=$(sed -n 's/^#define ZUPT_VERSION_STRING "\([^"]*\)".*/\1/p' \
             include/zupt.h)
           packaged_binary=$mount_point/ZUPT.app/Contents/MacOS/zupt
           version_output=$("$packaged_binary" --version)
+          grep -Fq 'Implementation: Rust' <<< "$version_output"
           version_line=${version_output%%$'\n'*}
           read -r product reported_version _ <<< "$version_line"
           if [[ $product != zupt || $reported_version != "$version" ]]; then
@@ -536,6 +570,7 @@ jobs:
           rmdir "$mount_point"
 
       - name: Upload tested macOS DMG
+        if: ${{ !startsWith(github.ref, 'refs/heads/rust-migration/') }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: release-macos-native

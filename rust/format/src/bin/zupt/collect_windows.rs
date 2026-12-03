@@ -108,7 +108,7 @@ fn append_child(
     name: std::ffi::OsString,
     destination: &Destination<'_>,
 ) -> io::Result<()> {
-    if &name == destination.leaf && &directory.identity == destination.parent {
+    if name == destination.leaf && &directory.identity == destination.parent {
         return Ok(());
     }
     let relative = directory.relative.join(&name);

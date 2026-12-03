@@ -848,6 +848,102 @@ mod tests {
     }
 
     #[test]
+    fn raw_disk_bindings_match_the_native_windows_sdk_headers() -> io::Result<()> {
+        use super::{StorageAccessAlignmentDescriptor as Alignment, StoragePropertyQuery as Query};
+        use std::{
+            mem::{align_of, offset_of, size_of},
+            path::Path,
+            process::Command,
+        };
+        let mut compiler = if cfg!(target_env = "msvc") {
+            let mut cl = Command::new("cl.exe");
+            cl.args(["/nologo", "/TC", "/std:c11", "/W4", "/WX", "/Zs"])
+                .env_remove("CL")
+                .env_remove("_CL_");
+            cl
+        } else {
+            let mut cc = Command::new("cc");
+            cc.args(["-std=c11", "-Wall", "-Werror", "-fsyntax-only"]);
+            cc
+        };
+        let define = if cfg!(target_env = "msvc") {
+            "/D"
+        } else {
+            "-D"
+        };
+        for (name, value) in [
+            ("LENGTH_IOCTL", super::IOCTL_DISK_GET_LENGTH_INFO as usize),
+            (
+                "NUMBER_IOCTL",
+                super::IOCTL_STORAGE_GET_DEVICE_NUMBER as usize,
+            ),
+            (
+                "PROPERTY_IOCTL",
+                super::IOCTL_STORAGE_QUERY_PROPERTY as usize,
+            ),
+            ("DASD_FSCTL", super::FSCTL_ALLOW_EXTENDED_DASD_IO as usize),
+            (
+                "ALIGNMENT_PROPERTY",
+                super::STORAGE_ACCESS_ALIGNMENT_PROPERTY as usize,
+            ),
+            ("STANDARD_QUERY", super::PROPERTY_STANDARD_QUERY as usize),
+            ("DEVICE_DISK", super::FILE_DEVICE_DISK as usize),
+            ("DEVICE_CDROM", super::FILE_DEVICE_CD_ROM as usize),
+            ("LENGTH_SIZE", size_of::<LengthInformation>()),
+            ("LENGTH_ALIGN", align_of::<LengthInformation>()),
+            ("LENGTH_FIELD", offset_of!(LengthInformation, length)),
+            ("NUMBER_SIZE", size_of::<StorageDeviceNumber>()),
+            ("NUMBER_ALIGN", align_of::<StorageDeviceNumber>()),
+            ("NUMBER_TYPE", offset_of!(StorageDeviceNumber, device_type)),
+            (
+                "NUMBER_DEVICE",
+                offset_of!(StorageDeviceNumber, device_number),
+            ),
+            (
+                "NUMBER_PARTITION",
+                offset_of!(StorageDeviceNumber, partition_number),
+            ),
+            ("QUERY_SIZE", size_of::<Query>()),
+            ("QUERY_ALIGN", align_of::<Query>()),
+            ("QUERY_PROPERTY", offset_of!(Query, _property_id)),
+            ("QUERY_TYPE", offset_of!(Query, _query_type)),
+            ("QUERY_EXTRA", offset_of!(Query, _additional_parameters)),
+            ("DESCRIPTOR_SIZE", size_of::<Alignment>()),
+            ("DESCRIPTOR_ALIGN", align_of::<Alignment>()),
+            ("VERSION_FIELD", offset_of!(Alignment, version)),
+            ("SIZE_FIELD", offset_of!(Alignment, size)),
+            ("CACHE_LINE", offset_of!(Alignment, _bytes_per_cache_line)),
+            (
+                "CACHE_OFFSET",
+                offset_of!(Alignment, _bytes_offset_for_cache_alignment),
+            ),
+            (
+                "LOGICAL_SECTOR",
+                offset_of!(Alignment, bytes_per_logical_sector),
+            ),
+            (
+                "PHYSICAL_SECTOR",
+                offset_of!(Alignment, bytes_per_physical_sector),
+            ),
+            (
+                "SECTOR_OFFSET",
+                offset_of!(Alignment, _bytes_offset_for_sector_alignment),
+            ),
+        ] {
+            compiler.arg(format!("{define}ZUPT_{name}={value}"));
+        }
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/windows_disk_abi.c");
+        let output = compiler.arg(source).output()?;
+        assert!(
+            output.status.success(),
+            "Windows disk header ABI check failed:\n{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        Ok(())
+    }
+
+    #[test]
     fn raw_path_parser_accepts_only_physical_disks_and_drive_letter_volumes() {
         assert_eq!(
             parse_device_path(&wide(r"\\.\PhysicalDrive0")).unwrap(),
