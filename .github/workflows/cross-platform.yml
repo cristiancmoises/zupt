@@ -625,3 +625,122 @@ jobs:
           path: out/*.dmg
           if-no-files-found: error
           retention-days: 7
+
+  rust-gui-native-checks:
+    name: Rust Qt GUI (${{ matrix.os }})
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/rust-migration/')) || (github.event_name == 'workflow_dispatch' && inputs.rust_checks_only)
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            qt-arch: clang_64
+          - os: windows-latest
+            qt-arch: win64_msvc2022_64
+    defaults:
+      run:
+        shell: bash
+    env:
+      RUSTUP_TOOLCHAIN: 1.93.0
+      CARGO_BUILD_JOBS: 2
+      QT_QPA_PLATFORM: offscreen
+      QT_QUICK_BACKEND: software
+      QT_QPA_PLATFORMTHEME: ""
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_PROFILE_TEST_DEBUG: 0
+    steps:
+      - name: Check out reviewed GUI sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Audit source before building
+        run: bash scripts/check-source-only.sh
+      - name: Provision the pinned Rust toolchain
+        run: |
+          rustup toolchain install 1.93.0 --profile minimal --component rustfmt --component clippy
+          rustc --version --verbose
+          cargo --version
+      - name: Provision Python for the Qt installer
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: '3.14'
+      - name: Install Qt 6.8.3
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+        with:
+          dir: ${{ runner.temp }}/zupt-qt
+          version: '6.8.3'
+          target: desktop
+          arch: ${{ matrix.qt-arch }}
+          aqtversion: '==3.3.0'
+          py7zrversion: '==1.1.0'
+          setup-python: false
+          cache: false
+          use-official: false
+      - name: Build and exercise the Rust GUI on macOS
+        if: runner.os == 'macOS'
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d "${RUNNER_TEMP}/zupt-gui.XXXXXX")
+          export CARGO_TARGET_DIR="$work/target"
+          export ZUPT_BIN="$CARGO_TARGET_DIR/debug/zupt"
+          test "$(qmake -query QT_VERSION)" = 6.8.3
+          export DYLD_FRAMEWORK_PATH="$(qmake -query QT_INSTALL_LIBS)"
+          cargo build --locked --offline --manifest-path rust/format/Cargo.toml --bin zupt
+          "$ZUPT_BIN" --version
+          cargo test --locked --offline --manifest-path rust/gui/Cargo.toml --features desktop --all-targets
+          cargo test --locked --offline --manifest-path rust/gui/Cargo.toml --features desktop --test cli_workflows -- --ignored --test-threads=1
+          qmltestrunner -input rust/gui/tests/qml
+          cargo fmt --manifest-path rust/gui/Cargo.toml --check
+          cargo clippy --locked --offline --manifest-path rust/gui/Cargo.toml --features desktop --all-targets -- -D warnings
+          cargo build --locked --offline --manifest-path rust/gui/Cargo.toml --features desktop --bin zupt-gui
+          "$CARGO_TARGET_DIR/debug/zupt-gui" --version
+          "$CARGO_TARGET_DIR/debug/zupt-gui" --selftest
+          status=0
+          ZUPT_BIN="$work/missing-cli" "$CARGO_TARGET_DIR/debug/zupt-gui" --selftest || status=$?
+          test "$status" -eq 1
+      - name: Build and exercise the Rust GUI on Windows
+        if: runner.os == 'Windows'
+        timeout-minutes: 15
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $installation = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if ($LASTEXITCODE -ne 0 -or -not $installation) { throw 'MSVC installation not found' }
+          & "$installation\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+          $work = Join-Path $env:RUNNER_TEMP ("zupt-gui-" + [guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $work | Out-Null
+          $env:CARGO_TARGET_DIR = Join-Path $work 'target'
+          $env:ZUPT_BIN = Join-Path $env:CARGO_TARGET_DIR 'debug/zupt.exe'
+          $qtVersion = & qmake -query QT_VERSION
+          if ($LASTEXITCODE -ne 0 -or $qtVersion.Trim() -ne '6.8.3') { throw 'Qt toolchain check failed' }
+          & cargo build --locked --offline --manifest-path rust/format/Cargo.toml --bin zupt
+          if ($LASTEXITCODE -ne 0) { throw 'Rust CLI build failed' }
+          & $env:ZUPT_BIN --version
+          if ($LASTEXITCODE -ne 0) { throw 'Rust CLI execution failed' }
+          & cargo test --locked --offline --manifest-path rust/gui/Cargo.toml --features desktop --all-targets
+          if ($LASTEXITCODE -ne 0) { throw 'Rust GUI tests failed' }
+          & cargo test --locked --offline --manifest-path rust/gui/Cargo.toml --features desktop --test cli_workflows -- --ignored --test-threads=1
+          if ($LASTEXITCODE -ne 0) { throw 'Rust GUI CLI workflows failed' }
+          & qmltestrunner -input rust/gui/tests/qml
+          if ($LASTEXITCODE -ne 0) { throw 'QML interaction tests failed' }
+          & cargo fmt --manifest-path rust/gui/Cargo.toml --check
+          if ($LASTEXITCODE -ne 0) { throw 'Rust GUI formatting failed' }
+          & cargo clippy --locked --offline --manifest-path rust/gui/Cargo.toml --features desktop --all-targets -- -D warnings
+          if ($LASTEXITCODE -ne 0) { throw 'Rust GUI warnings check failed' }
+          & cargo build --locked --offline --manifest-path rust/gui/Cargo.toml --features desktop --bin zupt-gui
+          if ($LASTEXITCODE -ne 0) { throw 'Rust GUI build failed' }
+          $gui = Join-Path $env:CARGO_TARGET_DIR 'debug/zupt-gui.exe'
+          & $gui --version
+          if ($LASTEXITCODE -ne 0) { throw 'Rust GUI version check failed' }
+          & $gui --selftest
+          if ($LASTEXITCODE -ne 0) { throw 'Rust GUI event-loop self-test failed' }
+          $env:ZUPT_BIN = Join-Path $work 'missing-cli.exe'
+          & $gui --selftest
+          if ($LASTEXITCODE -ne 1) { throw 'Missing selected CLI was not rejected' }
+          exit 0

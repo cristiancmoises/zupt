@@ -1,0 +1,52 @@
+[package]
+name = "zupt-gui"
+version = "5.2.10"
+edition = "2021"
+rust-version = "1.93"
+license = "AGPL-3.0-or-later"
+publish = false
+
+[dependencies]
+zeroize = { path = "../vendor/zeroize-1.9.0", default-features = false, features = ["alloc"] }
+cpp = { version = "=0.5.12", optional = true }
+qmetaobject = { version = "=0.2.10", optional = true }
+qttypes = { version = "=0.2.12", optional = true, features = ["qtquick"] }
+
+[features]
+default = ["desktop"]
+desktop = ["dep:cpp", "dep:cpp_build", "dep:qmetaobject", "dep:qttypes"]
+
+[build-dependencies]
+cpp_build = { version = "=0.5.12", optional = true }
+
+[[bin]]
+name = "zupt-gui"
+path = "src/main.rs"
+required-features = ["desktop"]
+
+[patch.crates-io]
+aho-corasick = { path = "vendor/aho-corasick-1.1.5" }
+byteorder = { path = "vendor/byteorder-1.5.1" }
+cc = { path = "vendor/cc-1.12.0" }
+cpp = { path = "vendor/cpp-0.5.12" }
+cpp_build = { path = "vendor/cpp_build-0.5.12" }
+cpp_common = { path = "vendor/cpp_common-0.5.12" }
+cpp_macros = { path = "vendor/cpp_macros-0.5.12" }
+find-msvc-tools = { path = "vendor/find-msvc-tools-0.1.16" }
+lazy_static = { path = "vendor/lazy_static-1.5.1" }
+log = { path = "vendor/log-0.4.35" }
+memchr = { path = "vendor/memchr-2.8.3" }
+proc-macro2 = { path = "../vendor/proc-macro2-1.0.107" }
+qmetaobject = { path = "vendor/qmetaobject-0.2.10" }
+qmetaobject_impl = { path = "vendor/qmetaobject_impl-0.2.10" }
+qttypes = { path = "vendor/qttypes-0.2.12" }
+quote = { path = "../vendor/quote-1.0.47" }
+regex = { path = "vendor/regex-1.13.2" }
+regex-automata = { path = "vendor/regex-automata-0.4.19" }
+regex-syntax = { path = "vendor/regex-syntax-0.8.12" }
+semver = { path = "../vendor/semver-1.0.28" }
+shlex = { path = "vendor/shlex-2.0.1" }
+syn1 = { package = "syn", path = "vendor/syn-1.0.109" }
+syn = { path = "../vendor/syn-2.0.119" }
+unicode-ident = { path = "../vendor/unicode-ident-1.0.27" }
+unicode-xid = { path = "vendor/unicode-xid-0.2.6" }

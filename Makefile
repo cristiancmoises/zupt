@@ -341,8 +341,8 @@ audit-rust-format:
 # ═══════════════════════════════════════════════════════════════════
 audit-licenses:
 	@MISSING=0; WRONG=0; \
-	for f in $$(find . \( -path './.serena' -o -path './rust/vendor' -o -path './rust/*/target' \) -prune -o \
-	             -type f \( -name '*.rs' -o -name '*.c' -o -name '*.h' -o -name '*.hpp' \
+	for f in $$(find . \( -path './.serena' -o -path './rust/vendor' -o -path './rust/gui/vendor' -o -path './rust/*/target' \) -prune -o \
+	             -type f \( -name '*.rs' -o -name '*.qml' -o -name '*.c' -o -name '*.h' -o -name '*.hpp' \
 	             -o -name '*.py' -o -name '*.sh' -o -name '*.yml' -o -name '*.yaml' \
 	             -o -name '*.jazz' -o -name '*.s' -o -name '*.S' -o -name 'Makefile' \
 	             -o -name '*.map' -o -name '*.bat' -o -name '*.command' \
