@@ -32,6 +32,24 @@ fn same_device_identity(
         && expected.st_mode & libc::S_IFMT == mode & libc::S_IFMT
 }
 
+fn tolerate_nonblock_clear_error(
+    requested_flags: libc::c_int,
+    set_result: io::Result<()>,
+    get_flags: impl FnOnce() -> io::Result<libc::c_int>,
+) -> io::Result<()> {
+    match set_result {
+        Ok(()) => Ok(()),
+        Err(set_error) if set_error.raw_os_error() == Some(libc::ENOTTY) => {
+            if get_flags().is_ok_and(|observed_flags| observed_flags == requested_flags) {
+                Ok(())
+            } else {
+                Err(set_error)
+            }
+        }
+        Err(set_error) => Err(set_error),
+    }
+}
+
 fn checked_geometry(block_count: u64, block_size: u32) -> io::Result<(u64, u32)> {
     if block_count == 0 || block_size == 0 {
         return Err(io::Error::new(
@@ -109,17 +127,25 @@ pub fn open_disk_device(
         return Err(io::Error::last_os_error());
     }
     if descriptor_flags & libc::O_NONBLOCK != 0 {
+        let requested_flags = descriptor_flags & !libc::O_NONBLOCK;
         #[expect(unsafe_code, reason = "clear temporary nonblocking device-open mode")]
-        let result = unsafe {
-            libc::fcntl(
-                file.as_raw_fd(),
-                libc::F_SETFL,
-                descriptor_flags & !libc::O_NONBLOCK,
-            )
+        let set_result = unsafe {
+            let result = libc::fcntl(file.as_raw_fd(), libc::F_SETFL, requested_flags);
+            if result < 0 {
+                Err(io::Error::last_os_error())
+            } else {
+                Ok(())
+            }
         };
-        if result < 0 {
-            return Err(io::Error::last_os_error());
-        }
+        tolerate_nonblock_clear_error(requested_flags, set_result, || {
+            #[expect(unsafe_code, reason = "verify device nonblocking mode after F_SETFL")]
+            let flags = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETFL) };
+            if flags < 0 {
+                Err(io::Error::last_os_error())
+            } else {
+                Ok(flags)
+            }
+        })?;
     }
     Ok(file)
 }
@@ -200,6 +226,49 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn failed_nonblocking_clear_is_accepted_only_after_flag_recheck() {
+        let requested = libc::O_RDONLY | libc::O_SYNC;
+        let cleared = tolerate_nonblock_clear_error(
+            requested,
+            Err(io::Error::from_raw_os_error(libc::ENOTTY)),
+            || Ok(requested),
+        );
+        assert!(cleared.is_ok());
+
+        let uncleared = tolerate_nonblock_clear_error(
+            requested,
+            Err(io::Error::from_raw_os_error(libc::ENOTTY)),
+            || Ok(requested | libc::O_NONBLOCK),
+        )
+        .expect_err("still-nonblocking device must not be consumed");
+        assert_eq!(uncleared.raw_os_error(), Some(libc::ENOTTY));
+
+        let changed_flags = tolerate_nonblock_clear_error(
+            requested,
+            Err(io::Error::from_raw_os_error(libc::ENOTTY)),
+            || Ok(libc::O_RDONLY),
+        )
+        .expect_err("unexpected status-flag changes must fail closed");
+        assert_eq!(changed_flags.raw_os_error(), Some(libc::ENOTTY));
+
+        let unverified = tolerate_nonblock_clear_error(
+            requested,
+            Err(io::Error::from_raw_os_error(libc::ENOTTY)),
+            || Err(io::Error::from_raw_os_error(libc::EBADF)),
+        )
+        .expect_err("unverified nonblocking state must fail closed");
+        assert_eq!(unverified.raw_os_error(), Some(libc::ENOTTY));
+
+        let other_error = tolerate_nonblock_clear_error(
+            requested,
+            Err(io::Error::from_raw_os_error(libc::EIO)),
+            || Ok(requested),
+        )
+        .expect_err("unrelated F_SETFL failures must not be swallowed");
+        assert_eq!(other_error.raw_os_error(), Some(libc::EIO));
     }
 
     #[test]

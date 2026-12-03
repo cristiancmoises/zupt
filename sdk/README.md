@@ -80,6 +80,15 @@ gcc myapp.c $(pkg-config --cflags --libs zuptsdk) -o myapp
 
 ## Quick start (Python)
 
+The reference binding in `bindings/python/zuptsdk.py` uses CFFI. Native caller
+checks pin CFFI and its parser in `tests/requirements.txt`. Put the binding on
+Python's import path and build the SDK first. Linux uses `.so` names and macOS
+uses `.dylib` names, including the repository's `sdk/build` output directory.
+On Windows, place `zuptsdk.dll` next to the binding or set `ZUPTSDK_LIBRARY` to
+its absolute path (for example, the MSVC build's `bin/zuptsdk.dll`). Windows
+default discovery does not search the current directory. An explicit
+`ZUPTSDK_LIBRARY` is authoritative: load errors do not select another library.
+
 ```python
 import zuptsdk
 

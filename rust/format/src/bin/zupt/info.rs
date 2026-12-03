@@ -3,13 +3,15 @@ use std::{
     ffi::OsString,
     fs::File,
     io::{self, Write},
-    path::Path,
-    process::Command,
 };
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+use std::{path::Path, process::Command};
 use zupt_format::info::read_info;
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
+use zupt_linux_io::archive_local_time as local_time;
 
-// std has no local-time conversion. Use the system date utility with a numeric
-// argument and inherit TZ so historical time-zone transitions match localtime.
+// Other targets that build the metadata reader may have a system date utility.
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 fn local_time(nanoseconds: u64) -> Option<String> {
     let seconds = nanoseconds / 1_000_000_000;
     if seconds == 0 {

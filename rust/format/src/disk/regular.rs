@@ -32,6 +32,13 @@ fn invalid(message: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, message)
 }
 
+#[cfg(any(target_os = "macos", test))]
+fn restore_device_geometry(
+    query: impl FnOnce() -> io::Result<(u64, u32)>,
+) -> io::Result<(u64, u32)> {
+    query().map_err(|_| invalid("cannot determine restore device capacity safely"))
+}
+
 fn split_path(path: &Path) -> io::Result<(PathBuf, CString)> {
     let leaf = path
         .file_name()
@@ -353,7 +360,7 @@ pub fn restore(
             before_publish,
             || {
                 let device = posix::open_disk_device(&output.parent, &output.leaf, expected, true)?;
-                let geometry = posix::disk_device_geometry(&device)?;
+                let geometry = restore_device_geometry(|| posix::disk_device_geometry(&device))?;
                 let alignment = if expected.st_mode & libc::S_IFMT == libc::S_IFCHR {
                     geometry.1
                 } else {
@@ -415,6 +422,20 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn unknown_device_geometry_uses_the_safe_capacity_diagnostic() {
+        let error = restore_device_geometry(|| Err(io::Error::from(io::ErrorKind::Unsupported)))
+            .expect_err("unknown device capacity must fail closed");
+        assert_eq!(
+            error.to_string(),
+            "cannot determine restore device capacity safely"
+        );
+        assert_eq!(
+            restore_device_geometry(|| Ok((4096, 512))).unwrap(),
+            (4096, 512)
+        );
     }
 
     fn options() -> WriteOptions {

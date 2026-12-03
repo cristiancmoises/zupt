@@ -100,6 +100,33 @@ fn add_file(
     Ok(())
 }
 
+/// Collect the benchmark's generated files relative to its delete-locked directory.
+pub(crate) fn workspace_files(
+    directory: &File,
+    workspace_path: &Path,
+    paths: Vec<PathBuf>,
+) -> io::Result<(Inputs, Vec<Metadata>)> {
+    let root = Arc::new(directory.try_clone()?);
+    let mut inputs = Vec::new();
+    let mut snapshot = Vec::new();
+    for path in paths {
+        let leaf = path
+            .strip_prefix(workspace_path)
+            .map_err(|_| invalid("generated file is outside the benchmark workspace"))?;
+        let file = open_child_file(&root, leaf.as_os_str())?;
+        add_file(
+            &mut inputs,
+            &mut snapshot,
+            Arc::clone(&root),
+            leaf.to_owned(),
+            &archive_label(&path)?,
+            file,
+            None,
+        )?;
+    }
+    Ok((Inputs::Windows(inputs), snapshot))
+}
+
 fn append_child(
     inputs: &mut Vec<PinnedStoreInput>,
     snapshot: &mut Vec<Metadata>,

@@ -40,7 +40,6 @@ pub(super) type Workspace = zupt_format::private_file::BenchmarkWorkspace;
 #[cfg(windows)]
 pub(super) struct Workspace {
     parent: std::fs::File,
-    name: std::ffi::OsString,
     path: std::path::PathBuf,
     directory: std::fs::File,
     identity: zupt_linux_io::FileIdentity,
@@ -74,7 +73,6 @@ impl Workspace {
             let path = parent_path.join(&name);
             let workspace = Self {
                 parent,
-                name,
                 path,
                 directory,
                 identity,
@@ -94,14 +92,18 @@ impl Workspace {
     }
 
     pub(super) fn check(&self) -> std::io::Result<()> {
-        let current = zupt_linux_io::open_child_directory(&self.parent, &self.name)?;
-        if zupt_linux_io::file_identity(&current)? != self.identity
+        // The create handle holds DELETE and denies delete sharing, so its leaf
+        // cannot be renamed or replaced. A strict second open of that leaf
+        // would conflict with our own DELETE access. Verify the pathname of
+        // its parent and use the held directory for every workspace child.
+        let parent_path = self
+            .path
+            .parent()
+            .ok_or_else(|| std::io::Error::other("benchmark workspace has no parent directory"))?;
+        let parent = zupt_linux_io::open_existing_directory(parent_path)?;
+        if zupt_linux_io::file_identity(&parent)? != zupt_linux_io::file_identity(&self.parent)?
             || zupt_linux_io::file_identity(&self.directory)? != self.identity
         {
-            return Err(std::io::Error::other("benchmark workspace changed"));
-        }
-        let path = zupt_linux_io::open_existing_directory(&self.path)?;
-        if zupt_linux_io::file_identity(&path)? != self.identity {
             return Err(std::io::Error::other("benchmark workspace path changed"));
         }
         Ok(())

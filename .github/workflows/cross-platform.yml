@@ -142,6 +142,17 @@ jobs:
             -L"$stage/usr/local/lib" -lzuptsdk -Wl,-rpath,"$stage/usr/local/lib" -o "$stage/installed-sdk-abi"
           "$stage/installed-sdk-abi"
 
+      - name: macOS Python callers against the Rust SDK
+        if: runner.os == 'macOS'
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d "${RUNNER_TEMP}/zupt-python.XXXXXX")
+          python3 -m venv "$work/venv"
+          "$work/venv/bin/python" -m pip --isolated install --disable-pip-version-check --only-binary=:all: --require-hashes -r sdk/tests/requirements.txt
+          "$work/venv/bin/python" -B sdk/tests/test_python_loader.py
+          ZUPTSDK_LIBRARY="$PWD/sdk/build/libzuptsdk.1.dylib" "$work/venv/bin/python" -B sdk/tests/test_python.py
+
       - name: macOS raw disk I/O on owned virtual images
         if: runner.os == 'macOS'
         timeout-minutes: 6
@@ -180,6 +191,21 @@ jobs:
           $products = Join-Path $work 'products'
           & ./scripts/build-rust-windows.ps1 -OutputDirectory $products
           & ./tests/test_windows_rust_products.ps1 -Products $products
+          $pythonEnvironment = Join-Path $work 'python'
+          & python -m venv $pythonEnvironment
+          if ($LASTEXITCODE -ne 0) { throw 'Python test environment creation failed' }
+          $python = Join-Path $pythonEnvironment 'Scripts/python.exe'
+          & $python -m pip --isolated install --disable-pip-version-check --only-binary=:all: --require-hashes -r sdk/tests/requirements.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Pinned Python test dependencies failed' }
+          & $python -B sdk/tests/test_python_loader.py
+          if ($LASTEXITCODE -ne 0) { throw 'Python library discovery checks failed' }
+          $env:ZUPTSDK_LIBRARY = Join-Path $products 'bin/zuptsdk.dll'
+          try {
+            & $python -B sdk/tests/test_python.py
+            if ($LASTEXITCODE -ne 0) { throw 'Python SDK caller tests failed' }
+          } finally {
+            Remove-Item Env:ZUPTSDK_LIBRARY
+          }
           $diskFixture = Join-Path $work 'virtual-disk.exe'
           $diskObject = Join-Path $work 'virtual-disk.obj'
           & cl.exe /nologo /TC /std:c11 /W4 /WX "/Fe$diskFixture" "/Fo$diskObject" tests/test_windows_virtual_disk.c virtdisk.lib ole32.lib

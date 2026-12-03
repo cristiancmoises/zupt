@@ -61,6 +61,33 @@ fn success(output: Output) {
 }
 
 #[test]
+fn info_displays_creation_time_in_the_process_timezone() -> io::Result<()> {
+    let fixture = Fixture::new()?;
+    let mut header = [0u8; 64];
+    header[..8].copy_from_slice(b"ZUPT\x1a\0\x01\x06");
+    for (nanos, timezone, expected) in [
+        (946_684_800_123_456_789u64, "UTC0", "2000-01-01 00:00:00"),
+        (946_684_800_123_456_789u64, "EST5", "1999-12-31 19:00:00"),
+        (0, "UTC0", "unknown"),
+    ] {
+        header[12..20].copy_from_slice(&nanos.to_le_bytes());
+        fs::write(fixture.0.join("header.zupt"), header)?;
+        let output = command(&fixture.0, &["info", "header.zupt"])
+            .env("TZ", timezone)
+            .output()?;
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(output.status.success(), "{output:?}");
+        assert!(
+            stdout
+                .lines()
+                .any(|line| line.trim() == format!("Created:       {expected}")),
+            "{stdout}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn extract_cli_checks_an_existing_tree_and_late_corruption() -> io::Result<()> {
     let fixture = Fixture::new()?;
     let root = &fixture.0;

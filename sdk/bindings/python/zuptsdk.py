@@ -26,6 +26,8 @@ Post-quantum:
 """
 
 import os
+import sys
+
 from cffi import FFI
 
 # ─────────────────────────────────────────────────────────────────────
@@ -115,30 +117,46 @@ _ffi.cdef("""
     void zuptsdk_free(void *ptr);
 """)
 
-# Try multiple paths to find the library
+# Resolve platform library names without adding a Windows current-directory search.
 def _load_library():
-    candidates = [
-        os.environ.get("ZUPTSDK_LIBRARY"),
-        "libzuptsdk.so.1",
-        "libzuptsdk.so",
-        "/usr/local/lib/libzuptsdk.so.1",
-        "/usr/lib/libzuptsdk.so.1",
-    ]
-    # Also try ../build relative to this file (dev mode)
-    here = os.path.dirname(os.path.abspath(__file__))
-    candidates.append(os.path.join(here, "..", "..", "build", "libzuptsdk.so.1"))
-    candidates.append(os.path.join(here, "..", "..", "build", "libzuptsdk.so"))
+    selected = os.environ.get("ZUPTSDK_LIBRARY")
+    if selected:
+        # An explicit selection must not silently load a different implementation.
+        if os.path.dirname(selected):
+            selected = os.path.abspath(selected)
+        return _ffi.dlopen(selected)
 
-    last_err = None
-    for c in candidates:
-        if not c:
-            continue
+    here = os.path.dirname(os.path.abspath(__file__))
+    development = os.path.abspath(os.path.join(here, "..", "..", "build"))
+    candidates: list[str]
+    if sys.platform == "win32":
+        candidates = [
+            os.path.join(here, "zuptsdk.dll"),
+            os.path.join(development, "zuptsdk.dll"),
+        ]
+    else:
+        names = (
+            ("libzuptsdk.1.dylib", "libzuptsdk.dylib")
+            if sys.platform == "darwin"
+            else ("libzuptsdk.so.1", "libzuptsdk.so")
+        )
+        candidates = list(names)
+        candidates.extend(
+            os.path.join(prefix, names[0]) for prefix in ("/usr/local/lib", "/usr/lib")
+        )
+        candidates.extend(os.path.join(development, name) for name in names)
+
+    last_error = None
+    for candidate in candidates:
         try:
-            return _ffi.dlopen(c)
-        except OSError as e:
-            last_err = e
-    raise OSError(f"Could not load libzuptsdk.so.1 ({last_err}). "
-                  f"Set ZUPTSDK_LIBRARY env var or install the library.")
+            return _ffi.dlopen(candidate)
+        except OSError as error:
+            last_error = error
+    raise OSError(
+        f"Could not load libzuptsdk ({last_error}). "
+        "Set ZUPTSDK_LIBRARY to its library path or install the library."
+    )
+
 
 _lib = _load_library()
 
@@ -146,6 +164,7 @@ _lib = _load_library()
 # ─────────────────────────────────────────────────────────────────────
 # Constants
 # ─────────────────────────────────────────────────────────────────────
+
 
 class Codec:
     AUTO     = 0

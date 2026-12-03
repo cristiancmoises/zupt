@@ -410,29 +410,43 @@ fn external_comparisons(
     Ok(failed)
 }
 
+fn benchmark_inputs(
+    workspace: &Workspace,
+    roots: Vec<PathBuf>,
+) -> io::Result<(compress::Inputs, Vec<Metadata>)> {
+    let roots = if roots.is_empty() {
+        let generated = corpus(workspace)?;
+        #[cfg(windows)]
+        return compress::collect::workspace_files(
+            workspace.directory(),
+            workspace.path(),
+            generated,
+        );
+        #[cfg(unix)]
+        generated
+    } else {
+        roots
+    };
+    #[cfg(unix)]
+    let parent = workspace.directory().metadata()?;
+    #[cfg(windows)]
+    let parent = zupt_linux_io::file_identity(workspace.directory())?;
+    compress::collect::files(roots, &parent, OsStr::new("comparison.zupt"), None)
+}
+
 pub(super) fn run(args: impl Iterator<Item = OsString>) -> io::Result<()> {
     let mut args = args.peekable();
     let compare = args.peek().is_some_and(|a| a == "--compare");
     if compare {
         args.next();
     }
-    let mut roots: Vec<PathBuf> = args.map(PathBuf::from).collect();
+    let roots: Vec<PathBuf> = args.map(PathBuf::from).collect();
     if roots.is_empty() && !compare {
         return Err(invalid("bench requires <files/dirs...> or --compare"));
     }
     let workspace = Workspace::new()?;
     workspace.check()?;
-    if roots.is_empty() {
-        roots = corpus(&workspace)?;
-    }
-    let workspace_handle = workspace.directory().try_clone()?;
-    workspace.check()?;
-    #[cfg(unix)]
-    let parent = workspace_handle.metadata()?;
-    #[cfg(windows)]
-    let parent = zupt_linux_io::file_identity(&workspace_handle)?;
-    let (inputs, metadata) =
-        compress::collect::files(roots, &parent, OsStr::new("comparison.zupt"), None)?;
+    let (inputs, metadata) = benchmark_inputs(&workspace, roots)?;
     workspace.check()?;
     let total = metadata.iter().try_fold(0u64, |sum, meta| {
         sum.checked_add(meta.len())
@@ -552,7 +566,6 @@ pub(super) fn run(args: impl Iterator<Item = OsString>) -> io::Result<()> {
     writeln!(out)?;
     drop(inputs);
     drop(metadata);
-    drop(workspace_handle);
     workspace.finish()?;
     if failed {
         return Err(io::Error::other("one or more benchmarks failed"));
@@ -588,6 +601,24 @@ mod windows_tests {
             names.is_empty(),
             "closed scratch file remained in workspace"
         );
+        workspace.finish()
+    }
+
+    #[test]
+    fn generated_corpus_is_readable_while_workspace_denies_rename() -> io::Result<()> {
+        let workspace = Workspace::new()?;
+        let other = workspace.path().with_extension("moved");
+        assert!(!other.try_exists()?);
+        assert!(std::fs::rename(workspace.path(), &other).is_err());
+        assert!(!other.try_exists()?);
+        let (inputs, metadata) = benchmark_inputs(&workspace, Vec::new())?;
+        assert_eq!(inputs.len(), 4);
+        let (mut archive, _, _) =
+            compress_archive(&workspace, &inputs, &metadata, options(1, Some("--store"))?)?;
+        let restored = restore_with_policy(&mut archive, |_| Ok(io::sink()), 1, false)?;
+        assert_eq!(restored.files, 4);
+        drop(archive);
+        drop(inputs);
         workspace.finish()
     }
 }
