@@ -369,7 +369,7 @@ are from the development branch, not a new signed release:
 | Source revision | Native result | Scope |
 | --- | --- | --- |
 | `5629fe0` | [macOS CLI/SDK](https://github.com/cristiancmoises/zupt/actions/runs/47113881106/job/144279526167), [GUI](https://github.com/cristiancmoises/zupt/actions/runs/47113881106/job/144279526597) and [DMG](https://github.com/cristiancmoises/zupt/actions/runs/47113881106/job/144279526038) passed | Includes owned virtual-disk backup and restore, archive interoperability and installed products. |
-| `575b6e0` | [Debian and Fedora packages](https://github.com/cristiancmoises/zupt/actions/runs/47094794044) passed | Native CLI/GUI build, package installation and functional checks. |
+| `e78220e` | [Debian and Fedora packages](https://github.com/cristiancmoises/zupt/actions/runs/47120363665) passed | Native CLI/GUI build, package installation and functional checks. |
 | `5629fe0` | [Windows GUI and installer](https://github.com/cristiancmoises/zupt/actions/runs/47113881106/job/144279526091) passed | QML, GUI workflows, installed CLI round trip, runtime prerequisites and uninstall checks. |
 | `5629fe0` | [Linux GUI and owned loop devices](https://github.com/cristiancmoises/zupt/actions/runs/47113881106/job/144279526129) passed | Backup/restore, insufficient capacity, corrupted archives and unchanged trailing device bytes. |
 | `fd6ff42` | [Nix CLI and GUI packages](https://github.com/cristiancmoises/zupt/actions/runs/47117324937/job/144291684777) passed | Sandboxed CLI checks, four GUI workflows, ten QML checks and installed selftests using source pin `5629fe0`. |

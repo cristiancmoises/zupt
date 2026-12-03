@@ -41,9 +41,14 @@
                               ;; tools and libraries must arrive as substitutes.
                               ;; emacs-subdirs writes the profile load-path file;
                               ;; inferior-script.scm writes the evaluation script.
-                              (or (member item '("profile.drv" "module-import.drv"
+                              ;; fonts-dir uses substituted tools to index profile fonts.
+                              ;; Bind the two generated configs to this channel/bootstrap.
+                              (or (member name
+                                          '("cbpfcqnk52j5wxabkdxd7c1q0cv74jn6-config.scm.drv"
+                                            "0bjb917mgcggqymmz2f968g679piix27-config.scm.drv"))
+                                  (member item '("profile.drv" "module-import.drv"
                                                  "module-import-compiled.drv" "guile-wrapper.drv"
-                                                 "info-dir.drv" "emacs-subdirs.drv"
+                                                 "info-dir.drv" "emacs-subdirs.drv" "fonts-dir.drv"
                                                  "guix-package-cache.drv" "inferior-script.scm.drv"
                                                  "ca-certificate-bundle.drv"))
                                   (member item '("guix-command.drv" "guix-ecbebf72c.drv"
