@@ -149,7 +149,9 @@ fn key_files_roundtrip_unicode_paths_and_protect_recipient_aliases() -> io::Resu
     let image = directory.path("image.raw");
     let archive = directory.path("archive");
     fs::write(directory.0.join("image.raw"), b"normal image")?;
-    fs::write(directory.0.join("ação-公.pub"), b"prior public key")?;
+    let peer = directory.0.join("prior public peer");
+    fs::write(&peer, b"prior public key")?;
+    fs::hard_link(&peer, directory.0.join("ação-公.pub"))?;
     unsafe {
         let mut generated = OwnedKey(ptr::null_mut());
         assert_eq!(
@@ -163,6 +165,11 @@ fn key_files_roundtrip_unicode_paths_and_protect_recipient_aliases() -> io::Resu
         assert_eq!(
             zuptsdk_keypair_save_public(generated.0, public_path.as_ptr()),
             0
+        );
+        assert_eq!(fs::read(&peer)?, b"prior public key");
+        assert_ne!(
+            fs::read(directory.0.join("ação-公.pub"))?,
+            b"prior public key"
         );
         let mut private = OwnedKey(ptr::null_mut());
         let mut public = OwnedKey(ptr::null_mut());

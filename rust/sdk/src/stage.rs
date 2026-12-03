@@ -67,12 +67,12 @@ pub(super) fn publish_file(
     _mode: u32,
     write: impl FnOnce(&mut File) -> Result<()>,
 ) -> Result<()> {
-    use zupt_linux_io::{replacement_state, FileDestination, PublishMode};
+    use zupt_linux_io::{FileDestination, PublishMode};
     // Windows protects new key files with a caller-only DACL, including when
-    // an existing regular file is replaced. File modes apply on POSIX.
+    // a prior leaf is a hard link or symlink. Its referent is never written.
     let destination = FileDestination::new(destination)?;
-    let mode = match destination.existing()? {
-        Some(original) => PublishMode::Replace(replacement_state(&original)?),
+    let mode = match destination.existing_entry()? {
+        Some(entry) => PublishMode::ReplaceEntry(entry),
         None => PublishMode::CreateNew,
     };
     destination.publish(mode, |file| write(file).map_err(io::Error::other))?;

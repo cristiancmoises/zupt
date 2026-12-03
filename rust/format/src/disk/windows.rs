@@ -67,10 +67,25 @@ fn output_mode(
     input: FileIdentity,
     credential: Option<&FileIdentity>,
 ) -> io::Result<PublishMode> {
+    let protected = |id: FileIdentity| id == input || credential == Some(&id);
+    if policy == OutputPolicy::ReplaceArchiveEntry {
+        return match target.existing_entry()? {
+            Some(entry)
+                if protected(entry.entry_identity())
+                    || entry.referent_identity().is_some_and(protected) =>
+            {
+                Err(invalid(
+                    "disk input, output, or credential refer to the same file",
+                ))
+            }
+            Some(entry) => Ok(PublishMode::ReplaceEntry(entry)),
+            None => Ok(PublishMode::CreateNew),
+        };
+    }
     match target.existing()? {
         Some(file) => {
             let id = file_identity(&file)?;
-            if id == input || Some(&id) == credential {
+            if protected(id) {
                 return Err(invalid(
                     "disk input, output, or credential refer to the same file",
                 ));

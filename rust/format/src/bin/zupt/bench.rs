@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Archive benchmarks in a pinned private workspace, with streaming codec I/O.
 use super::{bench_workspace::Workspace, compress, format_size, writer_args::writer_args};
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use std::fs;
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
 #[cfg(target_os = "macos")]
 use std::path::Path;
 use std::{
     ffi::{OsStr, OsString},
-    fs::{self, File, Metadata},
+    fs::{File, Metadata},
     io::{self, BufReader, BufWriter, Read, Seek, Write},
-    os::unix::fs::PermissionsExt,
     path::PathBuf,
     process::{Child, Command, Stdio},
     thread,
@@ -57,13 +60,22 @@ fn corpus(workspace: &Workspace) -> io::Result<Vec<PathBuf>> {
         writeln!(csv, "{i},user_{i},{}", i * 17 % 100)?;
     }
     csv.flush()?;
-    let mut random = File::open("/dev/urandom")?.take(262144);
     let mut random_output = sample_file(workspace, c"random.bin")?;
-    if io::copy(&mut random, &mut random_output)? != 262144 {
-        return Err(io::Error::new(
-            io::ErrorKind::UnexpectedEof,
-            "short random corpus read",
-        ));
+    #[cfg(unix)]
+    {
+        let mut random = File::open("/dev/urandom")?.take(262144);
+        if io::copy(&mut random, &mut random_output)? != 262144 {
+            return Err(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "short random corpus read",
+            ));
+        }
+    }
+    #[cfg(windows)]
+    {
+        let mut bytes = vec![0; 262144];
+        zupt_linux_io::fill_random(&mut bytes)?;
+        random_output.write_all(&bytes)?;
     }
     workspace.check()?;
     Ok(["text.txt", "data.json", "records.csv", "random.bin"]
@@ -73,11 +85,47 @@ fn corpus(workspace: &Workspace) -> io::Result<Vec<PathBuf>> {
 }
 
 fn sample_file(workspace: &Workspace, name: &std::ffi::CStr) -> io::Result<File> {
-    let file = zupt_linux_io::posix::create_file(workspace.directory(), name, 0o600)?;
-    file.set_permissions(fs::Permissions::from_mode(0o600))?;
-    #[cfg(target_os = "macos")]
-    zupt_linux_io::posix::check_private_acl(&file)?;
-    Ok(file)
+    #[cfg(unix)]
+    {
+        let file = zupt_linux_io::posix::create_file(workspace.directory(), name, 0o600)?;
+        file.set_permissions(fs::Permissions::from_mode(0o600))?;
+        #[cfg(target_os = "macos")]
+        zupt_linux_io::posix::check_private_acl(&file)?;
+        Ok(file)
+    }
+    #[cfg(windows)]
+    {
+        let name = name
+            .to_str()
+            .map_err(|_| invalid("benchmark filename must be UTF-8"))?;
+        zupt_linux_io::create_private_file(workspace.directory(), OsStr::new(name))
+    }
+}
+
+fn scratch_file(workspace: &Workspace) -> io::Result<File> {
+    #[cfg(unix)]
+    {
+        zupt_format::private_file::PrivateFile::scratch(workspace.directory())
+    }
+    #[cfg(windows)]
+    {
+        loop {
+            let mut nonce = [0u8; 16];
+            zupt_linux_io::fill_random(&mut nonce)?;
+            let name = OsString::from(format!(
+                ".zupt-bench-scratch-{:032x}.tmp",
+                u128::from_ne_bytes(nonce)
+            ));
+            match zupt_linux_io::create_private_file(workspace.directory(), &name) {
+                Ok(file) => {
+                    zupt_linux_io::delete_by_handle(&file)?;
+                    return Ok(file);
+                }
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(error) => return Err(error),
+            }
+        }
+    }
 }
 
 fn compress_archive(
@@ -88,7 +136,7 @@ fn compress_archive(
 ) -> io::Result<(File, u64, f64)> {
     workspace.check()?;
     let started = Instant::now();
-    let mut archive = zupt_format::private_file::PrivateFile::scratch(workspace.directory())?;
+    let mut archive = scratch_file(workspace)?;
     inputs.write(&mut archive, metadata, options, 1, DiskEncryption::Plain)?;
     archive.flush()?;
     let length = archive.metadata()?.len();
@@ -99,6 +147,8 @@ fn compress_archive(
 
 fn extract_archive(archive: &mut File, workspace: &Workspace, attempt: usize) -> io::Result<f64> {
     #[cfg(target_os = "linux")]
+    let _ = attempt;
+    #[cfg(windows)]
     let _ = attempt;
     workspace.check()?;
     archive.rewind()?;
@@ -117,6 +167,13 @@ fn extract_archive(archive: &mut File, workspace: &Workspace, attempt: usize) ->
             )?;
             File::create(output).map(BufWriter::new)
         },
+        1,
+        false,
+    )?;
+    #[cfg(windows)]
+    restore_with_policy(
+        archive,
+        |_| scratch_file(workspace).map(BufWriter::new),
         1,
         false,
     )?;
@@ -303,7 +360,7 @@ fn external_comparisons(
 ) -> io::Result<bool> {
     workspace.check()?;
     archive.rewind()?;
-    let mut joined = zupt_format::private_file::PrivateFile::scratch(workspace.directory())?;
+    let mut joined = scratch_file(workspace)?;
     // Decode the last verified archive rather than reopening mutable source paths.
     restore_with_policy(archive, |_| joined.try_clone(), 1, false)?;
     joined.rewind()?;
@@ -316,8 +373,7 @@ fn external_comparisons(
     ] {
         let result = (|| {
             joined.rewind()?;
-            let mut compressed =
-                zupt_format::private_file::PrivateFile::scratch(workspace.directory())?;
+            let mut compressed = scratch_file(workspace)?;
             let Some(csec) =
                 external(program, flags, joined.try_clone()?, compressed.try_clone()?)?
             else {
@@ -325,8 +381,7 @@ fn external_comparisons(
             };
             let size = compressed.metadata()?.len();
             compressed.rewind()?;
-            let mut decoded =
-                zupt_format::private_file::PrivateFile::scratch(workspace.directory())?;
+            let mut decoded = scratch_file(workspace)?;
             let dsec = external(
                 program,
                 &["-d", "-c"],
@@ -494,10 +549,44 @@ pub(super) fn run(args: impl Iterator<Item = OsString>) -> io::Result<()> {
         }
     }
     writeln!(out)?;
+    drop(inputs);
+    drop(metadata);
     drop(workspace_handle);
     workspace.finish()?;
     if failed {
         return Err(io::Error::other("one or more benchmarks failed"));
     }
     Ok(())
+}
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::*;
+    use std::io::{Read, Write};
+
+    #[test]
+    fn scratch_file_remains_usable_until_last_handle_closes_then_disappears() -> io::Result<()> {
+        let workspace = Workspace::new()?;
+        let mut file = scratch_file(&workspace)?;
+        file.write_all(b"temporary benchmark bytes")?;
+        let mut duplicate = file.try_clone()?;
+        drop(file);
+
+        duplicate.rewind()?;
+        let mut bytes = Vec::new();
+        duplicate.read_to_end(&mut bytes)?;
+        assert_eq!(bytes, b"temporary benchmark bytes");
+        drop(duplicate);
+
+        let mut names = Vec::new();
+        zupt_linux_io::visit_directory_entries(workspace.directory(), |name| {
+            names.push(name);
+            Ok(())
+        })?;
+        assert!(
+            names.is_empty(),
+            "closed scratch file remained in workspace"
+        );
+        workspace.finish()
+    }
 }

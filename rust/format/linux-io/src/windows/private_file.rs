@@ -1,13 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Private, seekable scratch files created relative to a pinned Windows directory.
 
-#[cfg(test)]
-use std::os::windows::ffi::OsStringExt;
 use std::{
     ffi::c_void,
     fs::File,
     io,
-    os::windows::ffi::OsStrExt,
+    os::windows::ffi::{OsStrExt, OsStringExt},
     os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle},
     path::Path,
     ptr,
@@ -56,6 +54,8 @@ const FILE_ALL_ACCESS_ACE_TYPE: u8 = 0;
 const ACL_SIZE_INFORMATION_CLASS: i32 = 2;
 const FILE_RENAME_INFORMATION_CLASS: i32 = 10;
 const FILE_DISPOSITION_INFO_CLASS: i32 = 4;
+const FSCTL_GET_REPARSE_POINT: u32 = 0x0009_00a8;
+const MAXIMUM_REPARSE_DATA_BUFFER_SIZE: usize = 16 * 1024;
 
 #[repr(C)]
 struct SidAndAttributes {
@@ -294,9 +294,19 @@ unsafe extern "system" {
         file_system_name: *mut u16,
         file_system_name_size: u32,
     ) -> i32;
+    #[link_name = "DeviceIoControl"]
+    fn device_io_control(
+        handle: Handle,
+        control_code: u32,
+        input: *mut c_void,
+        input_size: u32,
+        output: *mut c_void,
+        output_size: u32,
+        bytes_returned: *mut u32,
+        overlapped: *mut c_void,
+    ) -> i32;
     #[link_name = "LocalFree"]
     fn local_free(memory: Handle) -> Handle;
-    #[cfg(test)]
     #[link_name = "GetFinalPathNameByHandleW"]
     fn get_final_path_name_by_handle_w(
         handle: Handle,
@@ -684,8 +694,15 @@ fn open_relative(
     name: &std::ffi::OsStr,
     directory: bool,
     movable: bool,
+    allow_reparse: bool,
+    allow_parent: bool,
+    read_data: bool,
 ) -> io::Result<File> {
-    let mut wide = checked_component(name)?;
+    let mut wide = if allow_parent && name == std::ffi::OsStr::new("..") {
+        vec![b'.' as u16, b'.' as u16]
+    } else {
+        checked_component(name)?
+    };
     let mut unicode = make_unicode(&mut wide)?;
     let mut attributes = ObjectAttributes {
         length: std::mem::size_of::<ObjectAttributes>() as u32,
@@ -703,7 +720,7 @@ fn open_relative(
     let mut desired_access = FILE_READ_ATTRIBUTES | SYNCHRONIZE;
     if directory {
         desired_access |= FILE_LIST_DIRECTORY | FILE_TRAVERSE;
-    } else {
+    } else if read_data {
         desired_access |= 0x0000_0001; // FILE_READ_DATA
     }
     if movable {
@@ -772,7 +789,7 @@ fn open_relative(
     if queried == 0 {
         return Err(io::Error::last_os_error());
     }
-    if tag.attributes & FILE_ATTRIBUTE_REPARSE_POINT != 0
+    if (tag.attributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 && !allow_reparse)
         || (tag.attributes & FILE_ATTRIBUTE_DIRECTORY != 0) != directory
     {
         return Err(io::Error::new(
@@ -850,11 +867,20 @@ pub(super) fn open_directory_root(path: &Path) -> io::Result<File> {
 }
 
 pub(super) fn open_child_directory(parent: &File, name: &std::ffi::OsStr) -> io::Result<File> {
-    open_relative(parent, name, true, false)
+    open_relative(parent, name, true, false, false, false, false)
 }
 
 pub(super) fn open_child_file(parent: &File, name: &std::ffi::OsStr) -> io::Result<File> {
-    open_relative(parent, name, false, false)
+    open_relative(parent, name, false, false, false, false, true)
+}
+
+pub(super) fn open_child_metadata_file(parent: &File, name: &std::ffi::OsStr) -> io::Result<File> {
+    open_relative(parent, name, false, false, false, false, false)
+}
+
+pub(super) fn open_child_entry(parent: &File, name: &std::ffi::OsStr) -> io::Result<File> {
+    // Entry replacement needs metadata and reparse bytes, never payload access.
+    open_relative(parent, name, false, false, true, false, false)
 }
 
 pub(super) fn open_movable_child(
@@ -862,7 +888,52 @@ pub(super) fn open_movable_child(
     name: &std::ffi::OsStr,
     directory: bool,
 ) -> io::Result<File> {
-    open_relative(parent, name, directory, true)
+    open_relative(parent, name, directory, true, false, false, !directory)
+}
+
+pub(super) fn open_parent_directory(parent: &File) -> io::Result<File> {
+    open_relative(
+        parent,
+        std::ffi::OsStr::new(".."),
+        true,
+        false,
+        false,
+        true,
+        false,
+    )
+}
+
+pub(super) fn reparse_data(file: &File) -> io::Result<Vec<u8>> {
+    let mut data = vec![0u8; MAXIMUM_REPARSE_DATA_BUFFER_SIZE];
+    let mut returned = 0u32;
+    // SAFETY: output is a live bounded buffer, and synchronous DeviceIoControl
+    // writes its byte count to `returned`; this handle is pinned to the entry.
+    #[expect(unsafe_code, reason = "read reparse data from the pinned entry")]
+    let result = unsafe {
+        device_io_control(
+            file.as_raw_handle() as Handle,
+            FSCTL_GET_REPARSE_POINT,
+            ptr::null_mut(),
+            0,
+            data.as_mut_ptr().cast(),
+            data.len() as u32,
+            &mut returned,
+            ptr::null_mut(),
+        )
+    };
+    if result == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let returned = usize::try_from(returned)
+        .ok()
+        .filter(|length| *length <= data.len())
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "invalid reparse data size"))?;
+    data.truncate(returned);
+    Ok(data)
+}
+
+pub(super) fn path_from_handle(file: &File) -> io::Result<std::path::PathBuf> {
+    final_path(file.as_raw_handle() as Handle)
 }
 
 fn create_private_child(
@@ -1216,12 +1287,11 @@ fn nt_error(status: i32) -> io::Error {
     io::Error::from_raw_os_error(code as i32)
 }
 
-#[cfg(test)]
 fn final_path(handle: Handle) -> io::Result<std::path::PathBuf> {
     // SAFETY: zero-capacity call asks GetFinalPathNameByHandleW for required length.
     #[expect(
         unsafe_code,
-        reason = "retrieve the final path for a Windows-only test"
+        reason = "identify a pinned parent before following a local symlink target"
     )]
     let required = unsafe { get_final_path_name_by_handle_w(handle, ptr::null_mut(), 0, 0) };
     if required == 0 {
@@ -1231,7 +1301,7 @@ fn final_path(handle: Handle) -> io::Result<std::path::PathBuf> {
     // SAFETY: `path` has required+1 UTF-16 elements for the returned path and NUL.
     #[expect(
         unsafe_code,
-        reason = "retrieve the final path for a Windows-only test"
+        reason = "identify a pinned parent before following a local symlink target"
     )]
     let length =
         unsafe { get_final_path_name_by_handle_w(handle, path.as_mut_ptr(), path.len() as u32, 0) };

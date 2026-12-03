@@ -16,6 +16,11 @@ const FILE_ATTRIBUTE_TAG_INFO_CLASS: i32 = 9;
 const FILE_BASIC_INFO_CLASS: i32 = 0;
 const FILE_STANDARD_INFO_CLASS: i32 = 1;
 const FILE_ID_INFO_CLASS: i32 = 18;
+const IO_REPARSE_TAG_SYMLINK: u32 = 0xa000_000c;
+const DRIVE_REMOVABLE: u32 = 2;
+const DRIVE_FIXED: u32 = 3;
+const DRIVE_CDROM: u32 = 5;
+const DRIVE_RAMDISK: u32 = 6;
 const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
 const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
 const FILE_TYPE_DISK: u32 = 1;
@@ -99,6 +104,8 @@ unsafe extern "system" {
     ) -> i32;
     #[link_name = "GetFileType"]
     fn get_file_type(handle: Handle) -> u32;
+    #[link_name = "GetDriveTypeW"]
+    fn get_drive_type_w(root_path: *const u16) -> u32;
 }
 
 /// Volume serial plus the filesystem's 128-bit file identifier.
@@ -117,12 +124,41 @@ pub struct Replacement {
     last_write_time: i64,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+/// Pinned identity and metadata for a regular file, hard link, or ordinary
+/// file symlink directory entry. The referent is exposed only as an identity.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct EntryReplacement {
+    entry_identity: FileIdentity,
+    referent_identity: Option<FileIdentity>,
+    length: u64,
+    number_of_links: u32,
+    change_time: i64,
+    last_write_time: i64,
+    attributes: u32,
+    reparse_tag: u32,
+    reparse_data: Option<Vec<u8>>,
+}
+
+impl EntryReplacement {
+    pub fn entry_identity(&self) -> FileIdentity {
+        self.entry_identity
+    }
+
+    /// Identity of the selected regular file or safely resolved symlink target.
+    /// `None` identifies a validated, dangling local file symlink.
+    pub fn referent_identity(&self) -> Option<FileIdentity> {
+        self.referent_identity
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum PublishMode {
     /// Fail if the destination leaf already exists.
     CreateNew,
     /// Replace only the regular, single-link file with this pinned identity.
     Replace(Replacement),
+    /// Replace this exact regular file, hard link, or ordinary file symlink entry.
+    ReplaceEntry(EntryReplacement),
 }
 
 /// A pinned parent directory and one validated destination leaf.
@@ -134,7 +170,9 @@ pub struct FileDestination {
 impl FileDestination {
     /// Resolve the parent once, rejecting reparse points in every path component.
     pub fn new(path: &Path) -> io::Result<Self> {
-        let (parent, leaf) = walk_parent(path)?;
+        let (parent, leaf) = walk_parent(path, false)?;
+        let resolved_parent = private_file::path_from_handle(&parent)?;
+        local_drive_root(&resolved_parent)?;
         private_file::validate_path_component(&leaf)?;
         Ok(Self { parent, leaf })
     }
@@ -151,6 +189,42 @@ impl FileDestination {
         }
     }
 
+    /// Snapshot an existing output directory entry without following its name.
+    pub fn existing_entry(&self) -> io::Result<Option<EntryReplacement>> {
+        match private_file::open_child_entry(&self.parent, &self.leaf) {
+            Ok(file) => {
+                let snapshot = entry_replacement_state(&self.parent, &file);
+                let closed = private_file::close_file(file);
+                match snapshot {
+                    Ok(snapshot) => {
+                        closed?;
+                        Ok(Some(snapshot))
+                    }
+                    Err(error) => Err(error),
+                }
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    pub fn parent_directory(&self) -> &File {
+        &self.parent
+    }
+
+    pub fn leaf_name(&self) -> &OsStr {
+        &self.leaf
+    }
+
+    /// Resolve a sibling leaf through this same pinned parent directory.
+    pub fn sibling(&self, leaf: &OsStr) -> io::Result<Self> {
+        private_file::validate_path_component(leaf)?;
+        Ok(Self {
+            parent: self.parent.try_clone()?,
+            leaf: leaf.to_os_string(),
+        })
+    }
+
     /// Stage and publish using this already pinned parent and destination leaf.
     pub fn publish<T>(
         &self,
@@ -161,7 +235,7 @@ impl FileDestination {
     }
 }
 
-fn validate_original_path(path: &Path) -> io::Result<()> {
+fn validate_original_path(path: &Path, allow_unc: bool) -> io::Result<()> {
     let mut has_prefix = false;
     let mut has_root = false;
     for component in path.components() {
@@ -170,9 +244,15 @@ fn validate_original_path(path: &Path) -> io::Result<()> {
                 has_prefix = true;
                 match prefix.kind() {
                     Prefix::Disk(_) | Prefix::VerbatimDisk(_) => {}
-                    Prefix::UNC(host, share) | Prefix::VerbatimUNC(host, share) => {
+                    Prefix::UNC(host, share) | Prefix::VerbatimUNC(host, share) if allow_unc => {
                         private_file::validate_path_component(host)?;
                         private_file::validate_path_component(share)?;
+                    }
+                    Prefix::UNC(_, _) | Prefix::VerbatimUNC(_, _) => {
+                        return Err(io::Error::new(
+                            io::ErrorKind::PermissionDenied,
+                            "Windows network paths are unsupported",
+                        ));
                     }
                     Prefix::DeviceNS(_) | Prefix::Verbatim(_) => {
                         return Err(io::Error::new(
@@ -210,14 +290,17 @@ fn validate_original_path(path: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn split_path(path: &Path) -> io::Result<(Option<PathBuf>, Vec<std::ffi::OsString>)> {
+fn split_path(
+    path: &Path,
+    allow_unc: bool,
+) -> io::Result<(Option<PathBuf>, Vec<std::ffi::OsString>)> {
     if path.as_os_str().is_empty() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "empty Windows path",
         ));
     }
-    validate_original_path(path)?;
+    validate_original_path(path, allow_unc)?;
     let mut prefix_root = None;
     let mut parts = Vec::new();
     let mut saw_root = false;
@@ -293,8 +376,8 @@ fn path_ends_with_leaf(path: &Path, leaf: &OsStr) -> bool {
         .ends_with(leaf.as_encoded_bytes())
 }
 
-fn walk_parent(path: &Path) -> io::Result<(File, std::ffi::OsString)> {
-    let (root, mut parts) = split_path(path)?;
+fn walk_parent(path: &Path, allow_unc: bool) -> io::Result<(File, std::ffi::OsString)> {
+    let (root, mut parts) = split_path(path, allow_unc)?;
     let leaf = parts.pop().ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -319,7 +402,7 @@ fn walk_parent(path: &Path) -> io::Result<(File, std::ffi::OsString)> {
 
 /// Walk an absolute, drive or UNC directory path without following any reparse point.
 pub fn open_existing_directory(path: &Path) -> io::Result<File> {
-    let (root, parts) = split_path(path)?;
+    let (root, parts) = split_path(path, false)?;
     let mut directory = match root {
         Some(root) => private_file::open_directory_root(&root)?,
         None => private_file::open_directory_root(Path::new("."))?,
@@ -327,6 +410,8 @@ pub fn open_existing_directory(path: &Path) -> io::Result<File> {
     for component in parts {
         directory = private_file::open_child_directory(&directory, &component)?;
     }
+    let resolved = private_file::path_from_handle(&directory)?;
+    local_drive_root(&resolved)?;
     Ok(directory)
 }
 
@@ -400,29 +485,7 @@ pub fn replacement_state(file: &File) -> io::Result<Replacement> {
             "replacement target must have exactly one link",
         ));
     }
-    let mut basic = FileBasicInfo {
-        _creation_time: 0,
-        _last_access_time: 0,
-        last_write_time: 0,
-        change_time: 0,
-        _file_attributes: 0,
-    };
-    // SAFETY: `basic` is the documented FILE_BASIC_INFO output layout.
-    #[expect(
-        unsafe_code,
-        reason = "capture replacement change and last-write times"
-    )]
-    let queried = unsafe {
-        get_file_information_by_handle_ex(
-            file.as_raw_handle() as Handle,
-            FILE_BASIC_INFO_CLASS,
-            (&mut basic as *mut FileBasicInfo).cast(),
-            std::mem::size_of::<FileBasicInfo>() as u32,
-        )
-    };
-    if queried == 0 {
-        return Err(io::Error::last_os_error());
-    }
+    let basic = query_basic(file)?;
     Ok(Replacement {
         identity: file_identity(file)?,
         length: standard.end_of_file as u64,
@@ -431,7 +494,7 @@ pub fn replacement_state(file: &File) -> io::Result<Replacement> {
     })
 }
 
-fn validate_regular(file: &File) -> io::Result<FileStandardInfo> {
+fn query_tag(file: &File) -> io::Result<FileAttributeTagInfo> {
     let mut tag = FileAttributeTagInfo {
         attributes: 0,
         _reparse_tag: 0,
@@ -452,20 +515,10 @@ fn validate_regular(file: &File) -> io::Result<FileStandardInfo> {
     if queried == 0 {
         return Err(io::Error::last_os_error());
     }
-    if tag.attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "path is not a plain regular file",
-        ));
-    }
-    #[expect(unsafe_code, reason = "reject non-disk Windows handles")]
-    let kind = unsafe { get_file_type(file.as_raw_handle() as Handle) };
-    if kind != FILE_TYPE_DISK {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "path is not a disk file",
-        ));
-    }
+    Ok(tag)
+}
+
+fn query_standard(file: &File) -> io::Result<FileStandardInfo> {
     let mut standard = FileStandardInfo {
         allocation_size: 0,
         end_of_file: 0,
@@ -474,7 +527,7 @@ fn validate_regular(file: &File) -> io::Result<FileStandardInfo> {
         directory: 0,
     };
     // SAFETY: `standard` is the documented FILE_STANDARD_INFO layout.
-    #[expect(unsafe_code, reason = "read regular-file link count")]
+    #[expect(unsafe_code, reason = "read entry size and link metadata")]
     let queried = unsafe {
         get_file_information_by_handle_ex(
             file.as_raw_handle() as Handle,
@@ -500,9 +553,408 @@ fn validate_regular(file: &File) -> io::Result<FileStandardInfo> {
     Ok(standard)
 }
 
+fn query_basic(file: &File) -> io::Result<FileBasicInfo> {
+    let mut basic = FileBasicInfo {
+        _creation_time: 0,
+        _last_access_time: 0,
+        last_write_time: 0,
+        change_time: 0,
+        _file_attributes: 0,
+    };
+    // SAFETY: `basic` is the documented FILE_BASIC_INFO output layout.
+    #[expect(
+        unsafe_code,
+        reason = "capture replacement change and last-write times"
+    )]
+    let queried = unsafe {
+        get_file_information_by_handle_ex(
+            file.as_raw_handle() as Handle,
+            FILE_BASIC_INFO_CLASS,
+            (&mut basic as *mut FileBasicInfo).cast(),
+            std::mem::size_of::<FileBasicInfo>() as u32,
+        )
+    };
+    if queried == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(basic)
+}
+
+fn validate_disk_handle(file: &File) -> io::Result<()> {
+    #[expect(unsafe_code, reason = "reject non-disk Windows handles")]
+    let kind = unsafe { get_file_type(file.as_raw_handle() as Handle) };
+    if kind != FILE_TYPE_DISK {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "path is not a disk file",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_regular(file: &File) -> io::Result<FileStandardInfo> {
+    let tag = query_tag(file)?;
+    if tag.attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "path is not a plain regular file",
+        ));
+    }
+    validate_disk_handle(file)?;
+    query_standard(file)
+}
+
+fn local_drive_root(path: &Path) -> io::Result<PathBuf> {
+    let mut components = path.components();
+    let prefix = components.next().ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "symlink target has no drive root",
+        )
+    })?;
+    let letter = match prefix {
+        Component::Prefix(prefix) => match prefix.kind() {
+            Prefix::Disk(letter) | Prefix::VerbatimDisk(letter) => char::from(letter),
+            _ => {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "network and device symlink targets are unsupported",
+                ));
+            }
+        },
+        _ => {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "absolute symlink target must use a local drive",
+            ));
+        }
+    };
+    if components.next() != Some(Component::RootDir) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "drive-relative symlink targets are unsupported",
+        ));
+    }
+    let root = PathBuf::from(format!("{letter}:\\"));
+    let mut wide: Vec<u16> = root.as_os_str().encode_wide().collect();
+    wide.push(0);
+    // SAFETY: `wide` is a NUL-terminated drive root retained for the call.
+    #[expect(unsafe_code, reason = "reject mapped network symlink targets")]
+    let drive_type = unsafe { get_drive_type_w(wide.as_ptr()) };
+    if !matches!(
+        drive_type,
+        DRIVE_REMOVABLE | DRIVE_FIXED | DRIVE_CDROM | DRIVE_RAMDISK
+    ) {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "path must resolve to an available local drive",
+        ));
+    }
+    Ok(root)
+}
+
+fn split_symlink_target(target: &str, relative: bool) -> io::Result<(Option<PathBuf>, PathBuf)> {
+    let target = if target.starts_with(r"\??\UNC\")
+        || target.starts_with(r"\Device\")
+        || target.starts_with(r"\\.\")
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "network or device symlink targets are unsupported",
+        ));
+    } else if let Some(rest) = target.strip_prefix(r"\??\") {
+        rest
+    } else {
+        target
+    };
+    let path = PathBuf::from(target);
+    let leaf = path.file_name().ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "symlink target must name a file leaf",
+        )
+    })?;
+    if !path_ends_with_leaf(&path, leaf) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "symlink target must name a file leaf",
+        ));
+    }
+    for component in path.components() {
+        if let Component::Normal(name) = component {
+            private_file::validate_path_component(name)?;
+        }
+    }
+    if relative {
+        let parts: Vec<_> = path.components().collect();
+        if parts
+            .iter()
+            .any(|part| matches!(part, Component::Prefix(_) | Component::RootDir))
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "relative symlink has an absolute target",
+            ));
+        }
+        Ok((None, path))
+    } else {
+        let root = local_drive_root(&path)?;
+        Ok((Some(root), path))
+    }
+}
+
+fn walk_symlink_target(
+    target: &Path,
+    mut directory: File,
+    mut components: Vec<Component<'_>>,
+    root_identity: FileIdentity,
+) -> io::Result<Option<FileIdentity>> {
+    let leaf = match components.pop() {
+        Some(Component::Normal(leaf)) => leaf,
+        _ => {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "symlink target must end in a file name",
+            ));
+        }
+    };
+    if !path_ends_with_leaf(target, leaf) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "symlink target must end with its file name",
+        ));
+    }
+    for (index, component) in components.iter().copied().enumerate() {
+        match component {
+            Component::Normal(name) => {
+                private_file::validate_path_component(name)?;
+                match private_file::open_child_directory(&directory, name) {
+                    Ok(child) => directory = child,
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                        if components[index + 1..]
+                            .iter()
+                            .any(|part| *part == Component::ParentDir)
+                        {
+                            return Err(io::Error::new(
+                                io::ErrorKind::InvalidInput,
+                                "missing path before parent traversal is ambiguous",
+                            ));
+                        }
+                        return Ok(None);
+                    }
+                    Err(error) => return Err(error),
+                }
+            }
+            Component::CurDir => {}
+            Component::ParentDir => {
+                let current = file_identity(&directory)?;
+                if current == root_identity {
+                    return Err(io::Error::new(
+                        io::ErrorKind::PermissionDenied,
+                        "symlink target traverses above its local drive root",
+                    ));
+                }
+                let parent = private_file::open_parent_directory(&directory)?;
+                directory = parent;
+            }
+            Component::Prefix(_) | Component::RootDir => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "unexpected root component in symlink target",
+                ));
+            }
+        }
+    }
+    private_file::validate_path_component(leaf)?;
+    match private_file::open_child_metadata_file(&directory, leaf) {
+        Ok(file) => {
+            let result = (|| {
+                validate_regular(&file)?;
+                file_identity(&file)
+            })();
+            let closed = private_file::close_file(file);
+            match result {
+                Ok(identity) => {
+                    closed?;
+                    Ok(Some(identity))
+                }
+                Err(error) => Err(error),
+            }
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+fn symlink_referent_identity(parent: &File, data: &[u8]) -> io::Result<Option<FileIdentity>> {
+    if data.len() < 20 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "truncated symbolic link reparse data",
+        ));
+    }
+    let read_u16 = |offset: usize| -> io::Result<u16> {
+        let bytes = data.get(offset..offset + 2).ok_or_else(|| {
+            io::Error::new(io::ErrorKind::InvalidData, "truncated reparse header")
+        })?;
+        Ok(u16::from_le_bytes([bytes[0], bytes[1]]))
+    };
+    let read_u32 = |offset: usize| -> io::Result<u32> {
+        let bytes = data.get(offset..offset + 4).ok_or_else(|| {
+            io::Error::new(io::ErrorKind::InvalidData, "truncated reparse header")
+        })?;
+        Ok(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
+    };
+    let tag = read_u32(0)?;
+    let data_length = usize::from(read_u16(4)?);
+    if tag != IO_REPARSE_TAG_SYMLINK || 8usize.checked_add(data_length) != Some(data.len()) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "invalid symbolic link reparse record",
+        ));
+    }
+    let substitute_offset = usize::from(read_u16(8)?);
+    let substitute_length = usize::from(read_u16(10)?);
+    let print_offset = usize::from(read_u16(12)?);
+    let print_length = usize::from(read_u16(14)?);
+    let flags = read_u32(16)?;
+    let path_buffer_length = data.len() - 20;
+    let valid_range = |offset: usize, length: usize| {
+        offset.is_multiple_of(2)
+            && length.is_multiple_of(2)
+            && offset
+                .checked_add(length)
+                .is_some_and(|end| end <= path_buffer_length)
+    };
+    if read_u16(6)? != 0
+        || substitute_length == 0
+        || !valid_range(substitute_offset, substitute_length)
+        || !valid_range(print_offset, print_length)
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "invalid symbolic link target range",
+        ));
+    }
+    let start = 20usize.checked_add(substitute_offset).ok_or_else(|| {
+        io::Error::new(io::ErrorKind::InvalidData, "symbolic link target overflow")
+    })?;
+    let end = start.checked_add(substitute_length).ok_or_else(|| {
+        io::Error::new(io::ErrorKind::InvalidData, "symbolic link target overflow")
+    })?;
+    let raw = data.get(start..end).ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            "symbolic link target is truncated",
+        )
+    })?;
+    let words = raw
+        .chunks_exact(2)
+        .map(|word| u16::from_le_bytes([word[0], word[1]]));
+    let target = String::from_utf16(words.collect::<Vec<_>>().as_slice()).map_err(|_| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            "symbolic link target is invalid UTF-16",
+        )
+    })?;
+    if target.contains('\0') {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "symbolic link target contains NUL",
+        ));
+    }
+    let relative = match flags {
+        0 => false,
+        1 => true,
+        _ => {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "symbolic link has unknown flags",
+            ));
+        }
+    };
+    let (root, path) = split_symlink_target(&target, relative)?;
+    let mut components: Vec<_> = path.components().collect();
+    let (directory, root_identity) = match root {
+        Some(root) => {
+            if !matches!(components.first(), Some(Component::Prefix(_)))
+                || components.get(1) != Some(&Component::RootDir)
+            {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "absolute symlink target lacks a drive root",
+                ));
+            }
+            components.drain(..2);
+            let root = match private_file::open_directory_root(&root) {
+                Ok(root) => root,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+                Err(error) => return Err(error),
+            };
+            let identity = file_identity(&root)?;
+            (root, identity)
+        }
+        None => {
+            let parent_path = private_file::path_from_handle(parent)?;
+            let local_root = local_drive_root(&parent_path)?;
+            let root_handle = private_file::open_directory_root(&local_root)?;
+            let root_identity = file_identity(&root_handle)?;
+            let parent_identity = file_identity(parent)?;
+            if root_identity.volume_serial_number != parent_identity.volume_serial_number {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "relative symlink target crosses volumes",
+                ));
+            }
+            (parent.try_clone()?, root_identity)
+        }
+    };
+    walk_symlink_target(&path, directory, components, root_identity)
+}
+
+fn entry_replacement_state(parent: &File, file: &File) -> io::Result<EntryReplacement> {
+    let tag = query_tag(file)?;
+    if tag.attributes & FILE_ATTRIBUTE_DIRECTORY != 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "replacement entry must be a file",
+        ));
+    }
+    validate_disk_handle(file)?;
+    let standard = query_standard(file)?;
+    let basic = query_basic(file)?;
+    let identity = file_identity(file)?;
+    let reparse_data = if tag.attributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+        if tag.reparse_tag != IO_REPARSE_TAG_SYMLINK {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "only ordinary file symlinks can be replaced as reparse entries",
+            ));
+        }
+        Some(private_file::reparse_data(file)?)
+    } else {
+        None
+    };
+    let referent_identity = match &reparse_data {
+        Some(data) => symlink_referent_identity(parent, data)?,
+        None => Some(identity),
+    };
+    Ok(EntryReplacement {
+        entry_identity: identity,
+        referent_identity,
+        length: standard.end_of_file as u64,
+        number_of_links: standard.number_of_links,
+        change_time: basic.change_time,
+        last_write_time: basic.last_write_time,
+        attributes: tag.attributes,
+        reparse_tag: tag.reparse_tag,
+        reparse_data,
+    })
+}
+
 /// Open a regular file without following a reparse point; hard-linked inputs are allowed.
 pub fn open_regular(path: &Path) -> io::Result<File> {
-    let (parent, leaf) = walk_parent(path)?;
+    let (parent, leaf) = walk_parent(path, true)?;
     let file = private_file::open_child_file(&parent, &leaf)?;
     validate_regular(&file)?;
     Ok(file)
@@ -566,6 +1018,28 @@ fn publish_at<T>(
                 // complete pinned-entry state immediately before the operation;
                 // any principal able to replace this directory entry can still
                 // race the final check-to-rename interval.
+                private_file::close_file(current)?;
+                private_file::rename_child(stage.file(), parent, leaf, true)?;
+                stage.publish();
+            }
+            PublishMode::ReplaceEntry(expected) => {
+                let current = private_file::open_child_entry(parent, leaf)?;
+                if entry_replacement_state(parent, &current)? != expected {
+                    return Err(io::Error::new(
+                        io::ErrorKind::AlreadyExists,
+                        "replacement directory entry changed or is unsupported",
+                    ));
+                }
+                if file_identity(stage.file())?.volume_serial_number
+                    != expected.entry_identity.volume_serial_number
+                {
+                    return Err(io::Error::new(
+                        io::ErrorKind::CrossesDevices,
+                        "staging and replacement entries are on different volumes",
+                    ));
+                }
+                // Windows has no identity-conditional rename. A principal able
+                // to mutate this directory can still race the final recheck.
                 private_file::close_file(current)?;
                 private_file::rename_child(stage.file(), parent, leaf, true)?;
                 stage.publish();
@@ -667,7 +1141,7 @@ mod tests {
             .file_name()
             .expect("unique fixture leaf")
             .to_os_string();
-        let relative = PathBuf::from(leaf);
+        let relative = PathBuf::from(&leaf);
         publish_regular_file(&relative, PublishMode::CreateNew, |file| {
             file.write_all(b"relative path")?;
             Ok(())
@@ -687,9 +1161,10 @@ mod tests {
         let unrelated = fixture.path("keep.txt");
         std::fs::write(&unrelated, b"keep")?;
         let target = fixture.path("never-published.zupt");
-        let result = publish_regular_file(&target, PublishMode::CreateNew, |_file| {
-            Err(io::Error::other("intentional writer failure"))
-        });
+        let result: io::Result<()> =
+            publish_regular_file(&target, PublishMode::CreateNew, |_file| {
+                Err(io::Error::other("intentional writer failure"))
+            });
         assert!(result.is_err());
         assert!(!target.exists());
         assert_eq!(std::fs::read(unrelated)?, b"keep");
@@ -780,6 +1255,163 @@ mod tests {
     }
 
     #[test]
+    fn replace_entry_replaces_one_hard_link_without_touching_its_peer() -> io::Result<()> {
+        let fixture = Fixture::new()?;
+        let target = fixture.path("target.key");
+        let peer = fixture.path("peer.key");
+        std::fs::write(&target, b"shared key")?;
+        std::fs::hard_link(&target, &peer)?;
+        let destination = FileDestination::new(&target)?;
+        let prior = destination.existing_entry()?.expect("hard link exists");
+        assert_eq!(prior.referent_identity(), Some(prior.entry_identity()));
+
+        destination.publish(PublishMode::ReplaceEntry(prior), |file| {
+            file.write_all(b"new key")?;
+            Ok(())
+        })?;
+
+        assert_eq!(std::fs::read(&target)?, b"new key");
+        assert_eq!(std::fs::read(&peer)?, b"shared key");
+        assert_ne!(
+            file_identity(&open_regular(&target)?)?,
+            file_identity(&open_regular(&peer)?)?
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn replace_entry_rejects_mutated_same_identity_leaf() -> io::Result<()> {
+        let fixture = Fixture::new()?;
+        let target = fixture.path("changed-entry.key");
+        std::fs::write(&target, b"old")?;
+        let destination = FileDestination::new(&target)?;
+        let prior = destination.existing_entry()?.expect("target exists");
+        let result = destination.publish(PublishMode::ReplaceEntry(prior), |file| {
+            file.write_all(b"staged value")?;
+            std::fs::write(&target, b"outside update with a different size")?;
+            Ok(())
+        });
+        assert!(result.is_err(), "changed entry metadata must be rejected");
+        assert_eq!(
+            std::fs::read(&target)?,
+            b"outside update with a different size"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn replace_entry_replaces_a_local_file_symlink_without_writing_its_target() -> io::Result<()> {
+        use std::os::windows::fs::symlink_file;
+
+        let fixture = Fixture::new()?;
+        let target = fixture.path("referent.key");
+        let link = fixture.path("selected.key");
+        std::fs::write(&target, b"keep referent")?;
+        match symlink_file(&target, &link) {
+            Ok(()) => {}
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::PermissionDenied | io::ErrorKind::Unsupported
+                ) =>
+            {
+                eprintln!("SKIP: runner cannot create Windows symlink fixtures: {error}");
+                return Ok(());
+            }
+            Err(error) => return Err(error),
+        }
+        let destination = FileDestination::new(&link)?;
+        let prior = destination.existing_entry()?.expect("symlink exists");
+        assert_eq!(
+            prior.referent_identity(),
+            Some(file_identity(&open_regular(&target)?)?)
+        );
+
+        destination.publish(PublishMode::ReplaceEntry(prior), |file| {
+            file.write_all(b"new regular output")?;
+            Ok(())
+        })?;
+
+        assert_eq!(std::fs::read(&target)?, b"keep referent");
+        assert_eq!(std::fs::read(&link)?, b"new regular output");
+        assert_ne!(
+            file_identity(&open_regular(&link)?)?,
+            file_identity(&open_regular(&target)?)?
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn replace_entry_allows_a_confirmed_dangling_local_symlink() -> io::Result<()> {
+        use std::os::windows::fs::symlink_file;
+
+        let fixture = Fixture::new()?;
+        let missing = fixture.path("not-created.key");
+        let link = fixture.path("dangling.key");
+        match symlink_file(&missing, &link) {
+            Ok(()) => {}
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::PermissionDenied | io::ErrorKind::Unsupported
+                ) =>
+            {
+                eprintln!("SKIP: runner cannot create Windows symlink fixtures: {error}");
+                return Ok(());
+            }
+            Err(error) => return Err(error),
+        }
+        let destination = FileDestination::new(&link)?;
+        let prior = destination
+            .existing_entry()?
+            .expect("dangling symlink entry exists");
+        assert_eq!(prior.referent_identity(), None);
+        destination.publish(PublishMode::ReplaceEntry(prior), |file| {
+            file.write_all(b"replaced dangling link")?;
+            Ok(())
+        })?;
+        assert_eq!(std::fs::read(&link)?, b"replaced dangling link");
+        assert!(!missing.exists());
+        Ok(())
+    }
+
+    #[test]
+    fn relative_symlink_referent_is_walked_from_the_pinned_parent() -> io::Result<()> {
+        use std::os::windows::fs::symlink_file;
+
+        let fixture = Fixture::new()?;
+        let links = fixture.path("links");
+        let keys = fixture.path("keys");
+        std::fs::create_dir(&links)?;
+        std::fs::create_dir(&keys)?;
+        let referent = keys.join("secret.key");
+        std::fs::write(&referent, b"keep referent")?;
+        let link = links.join("selected.key");
+        match symlink_file(Path::new(r"..\keys\secret.key"), &link) {
+            Ok(()) => {}
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::PermissionDenied | io::ErrorKind::Unsupported
+                ) =>
+            {
+                eprintln!("SKIP: runner cannot create Windows symlink fixtures: {error}");
+                return Ok(());
+            }
+            Err(error) => return Err(error),
+        }
+        let prior = FileDestination::new(&link)?
+            .existing_entry()?
+            .expect("relative symlink exists");
+        assert_eq!(
+            prior.referent_identity(),
+            Some(file_identity(&open_regular(&referent)?)?)
+        );
+        assert_eq!(std::fs::read(&referent)?, b"keep referent");
+        Ok(())
+    }
+
+    #[test]
     fn regular_input_handle_blocks_writes_and_deletion_until_closed() -> io::Result<()> {
         let fixture = Fixture::new()?;
         let target = fixture.path("input.bin");
@@ -809,15 +1441,19 @@ mod tests {
             "trailing.",
         ] {
             assert!(
-                validate_original_path(Path::new(name)).is_err(),
+                validate_original_path(Path::new(name), false).is_err(),
                 "unsafe path should be rejected: {name}"
             );
         }
-        assert!(validate_original_path(Path::new("relative\\key.pub")).is_ok());
-        assert!(validate_original_path(Path::new(r"C:\keys\key.pub")).is_ok());
-        assert!(validate_original_path(Path::new(r"\\?\C:\keys\key.pub")).is_ok());
-        assert!(validate_original_path(Path::new(r"\\server\share\keys\key.pub")).is_ok());
-        assert!(split_path(Path::new(r"\\server\share\keys\key.pub")).is_ok());
+        assert!(validate_original_path(Path::new("relative\\key.pub"), false).is_ok());
+        assert!(validate_original_path(Path::new(r"C:\keys\key.pub"), false).is_ok());
+        assert!(validate_original_path(Path::new(r"\\?\C:\keys\key.pub"), false).is_ok());
+        let unc = Path::new(r"\\server\share\keys\key.pub");
+        assert!(validate_original_path(unc, false).is_err());
+        assert!(split_path(unc, false).is_err());
+        assert!(FileDestination::new(unc).is_err());
+        assert!(validate_original_path(unc, true).is_ok());
+        assert!(split_path(unc, true).is_ok());
         assert!(!path_ends_with_leaf(
             Path::new("file\\"),
             OsStr::new("file")
@@ -830,5 +1466,24 @@ mod tests {
             Path::new("folder\\file"),
             OsStr::new("file")
         ));
+    }
+
+    #[test]
+    fn symlink_target_parser_rejects_network_and_device_names_without_opening_them() {
+        for target in [
+            r"\\server\share\secret.key",
+            r"\\?\UNC\server\share\secret.key",
+            r"\??\UNC\server\share\secret.key",
+            r"\\.\PhysicalDrive0",
+            r"\Device\HarddiskVolume1\secret.key",
+            r"C:relative.key",
+        ] {
+            assert!(
+                split_symlink_target(target, false).is_err(),
+                "unsafe target must be rejected without resolution: {target}"
+            );
+        }
+        assert!(split_symlink_target(r"..\keys\signing.key", true).is_ok());
+        assert!(split_symlink_target(r"C:\keys\signing.key", true).is_err());
     }
 }

@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Publish recipient keys with no-replace semantics and private permissions.
-use std::{ffi::OsString, fs::File, io, path::PathBuf};
+use std::{
+    ffi::OsString,
+    io,
+    path::{Path, PathBuf},
+};
 use zupt_format::pq::{keyfile::KeyDestination, Mode, RecipientKey};
 
 pub(super) fn run(mut args: impl Iterator<Item = OsString>) -> io::Result<()> {
@@ -30,7 +34,11 @@ pub(super) fn run(mut args: impl Iterator<Item = OsString>) -> io::Result<()> {
     let mode = mode.unwrap_or(Mode::Hybrid);
     let destination = KeyDestination::new(&output, mode, public)?;
     let key = if let Some(input) = input {
-        RecipientKey::read(File::open(input)?, mode, true)?
+        RecipientKey::read(
+            super::credentials::open_credential_file(Path::new(&input))?,
+            mode,
+            true,
+        )?
     } else {
         RecipientKey::generate(mode)?
     };

@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! CLI publication permissions and no-replace behavior on POSIX filesystems.
-#![cfg(any(target_os = "linux", target_os = "macos"))]
+//! CLI publication permissions and no-replace behavior on supported filesystems.
+#![cfg(any(target_os = "linux", target_os = "macos", windows))]
 
 use std::{
     fs,
-    os::unix::fs::DirBuilderExt,
     path::{Path, PathBuf},
     process::{Command, Output},
     sync::atomic::{AtomicU64, Ordering},
@@ -28,8 +27,14 @@ impl Fixture {
                 std::process::id(),
                 NEXT.fetch_add(1, Ordering::Relaxed)
             ));
-            let mut builder = fs::DirBuilder::new();
-            builder.mode(0o700);
+            let builder = fs::DirBuilder::new();
+            #[cfg(unix)]
+            let builder = {
+                use std::os::unix::fs::DirBuilderExt;
+                let mut builder = builder;
+                builder.mode(0o700);
+                builder
+            };
             match builder.create(&path) {
                 Ok(()) => return Self(path),
                 Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
@@ -69,6 +74,7 @@ fn assert_private_file(path: &Path) {
         "{} is not a regular file",
         path.display()
     );
+    #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         assert_eq!(
@@ -132,6 +138,7 @@ fn generate_and_reexport_all_key_modes_with_private_permissions() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn restrictive_umask_still_publishes_private_files_as_0600() {
     let fixture = Fixture::new();
@@ -208,6 +215,7 @@ fn box_companion_is_private_and_collisions_preserve_peers() {
     assert_eq!(fs::read(&peer).unwrap(), b"keep this peer");
 }
 
+#[cfg(unix)]
 #[test]
 fn selected_parent_rename_keeps_publication_anchored_to_open_directory() {
     use zupt_format::pq::{keyfile::KeyDestination, Mode, RecipientKey};
@@ -229,4 +237,53 @@ fn selected_parent_rename_keeps_publication_anchored_to_open_directory() {
         !selected.join("renamed.key").exists(),
         "publication followed the replaced parent path"
     );
+}
+
+#[cfg(windows)]
+#[test]
+fn published_keys_have_a_protected_dacl_granting_only_the_owner() {
+    let fixture = Fixture::new();
+    let output = run(&["keygen", "--sdk", "-o", "chave-ação"], &fixture.0);
+    assert!(output.status.success(), "{output:?}");
+    let result = Command::new("powershell.exe")
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            r#"
+            $ErrorActionPreference = 'Stop'
+            $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
+            $type = [System.Security.Principal.SecurityIdentifier]
+            foreach ($name in @(($env:ZUPT_TEST_KEY), ($env:ZUPT_TEST_KEY + '.pub'))) {
+                $acl = Get-Acl -LiteralPath $name
+                $rules = $acl.GetAccessRules($true, $true, $type)
+                if (!$acl.AreAccessRulesProtected -or $acl.GetOwner($type) -ne $sid -or
+                    $rules.Count -ne 1 -or $rules[0].IdentityReference -ne $sid -or
+                    $rules[0].AccessControlType -ne 'Allow' -or $rules[0].IsInherited -or
+                    $rules[0].FileSystemRights -ne 'FullControl') { exit 1 }
+            }
+        "#,
+        ])
+        .env("ZUPT_TEST_KEY", fixture.path("chave-ação"))
+        .output()
+        .expect("inspect the published keys' Windows ACLs");
+    assert!(result.status.success(), "{result:?}");
+}
+
+#[cfg(windows)]
+#[test]
+fn late_companion_collision_retains_the_recoverable_private_key() {
+    use zupt_format::pq::{keyfile::KeyDestination, Mode, RecipientKey};
+
+    let fixture = Fixture::new();
+    let primary = fixture.path("late.key");
+    let companion = fixture.path("late.key.pub");
+    let destination = KeyDestination::new(&primary, Mode::Sdk, false).unwrap();
+    let key = RecipientKey::generate(Mode::Sdk).unwrap();
+    fs::write(&companion, b"concurrent owner").unwrap();
+    let failure = destination.save(&key).unwrap_err();
+    assert!(failure.to_string().contains("private key created"));
+    let restored = RecipientKey::read(fs::File::open(primary).unwrap(), Mode::Sdk, true).unwrap();
+    assert!(restored.public_bytes().unwrap() == key.public_bytes().unwrap());
+    assert_eq!(fs::read(companion).unwrap(), b"concurrent owner");
 }

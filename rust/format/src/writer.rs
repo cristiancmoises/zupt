@@ -12,7 +12,7 @@ use frame::Frames;
 use std::fs::{self, File, Metadata, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 use zeroize::{Zeroize, Zeroizing};
@@ -29,19 +29,21 @@ pub struct StoreInput {
 
 /// A command-line input rooted at an open directory. Its relative path is
 /// reopened component-by-component with nofollow checks for every member.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 #[doc(hidden)]
 pub struct PinnedStoreInput {
     pub name: String,
     pub root: Arc<File>,
     pub relative: PathBuf,
+    #[cfg(windows)]
+    pub identity: zupt_linux_io::FileIdentity,
 }
 
 /// Input bindings used by the command-line writer adapters.
 #[doc(hidden)]
 pub enum InputSet<'a> {
     Paths(&'a [StoreInput]),
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     Pinned(&'a [PinnedStoreInput]),
 }
 
@@ -749,12 +751,14 @@ enum OpenInput<'a> {
         file: File,
         initial: Metadata,
     },
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     Pinned {
         root: &'a File,
         relative: &'a Path,
         file: File,
         initial: Metadata,
+        #[cfg(windows)]
+        identity: zupt_linux_io::FileIdentity,
     },
     Reader {
         input: &'a mut dyn Read,
@@ -783,20 +787,29 @@ impl InputSource for StoreInput {
     }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 impl InputSource for PinnedStoreInput {
     fn name(&self) -> &str {
         &self.name
     }
 
     fn open(&self) -> io::Result<OpenInput<'_>> {
+        #[cfg(target_os = "macos")]
         let file = zupt_linux_io::posix::open_regular_beneath(&self.root, &self.relative)?;
+        #[cfg(windows)]
+        let file = zupt_linux_io::open_regular_beneath(&self.root, &self.relative)?;
+        #[cfg(windows)]
+        if zupt_linux_io::file_identity(&file)? != self.identity {
+            return Err(invalid("STORE input changed since directory collection"));
+        }
         let initial = file.metadata()?;
         Ok(OpenInput::Pinned {
             root: &self.root,
             relative: &self.relative,
             file,
             initial,
+            #[cfg(windows)]
+            identity: self.identity,
         })
     }
 }
@@ -805,7 +818,7 @@ impl OpenInput<'_> {
     fn metadata(&self) -> &Metadata {
         match self {
             Self::Path { initial, .. } => initial,
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows))]
             Self::Pinned { initial, .. } => initial,
             Self::Reader { .. } => unreachable!("reader inputs have no collected metadata"),
         }
@@ -814,7 +827,7 @@ impl OpenInput<'_> {
     fn data(&mut self) -> io::Result<(&mut dyn Read, u64, u64)> {
         match self {
             Self::Path { file, initial, .. } => Ok((file, initial.len(), archive_mtime(initial)?)),
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows))]
             Self::Pinned { file, initial, .. } => {
                 Ok((file, initial.len(), archive_mtime(initial)?))
             }
@@ -839,16 +852,30 @@ impl OpenInput<'_> {
                 return Err(invalid("STORE input changed while streaming"));
             }
         }
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         if let Self::Pinned {
             root,
             relative,
             file,
             initial,
+            #[cfg(windows)]
+            identity,
         } = self
         {
+            #[cfg(target_os = "macos")]
             let current = zupt_linux_io::posix::open_regular_beneath(root, relative)?;
+            #[cfg(windows)]
+            let current = zupt_linux_io::open_regular_beneath(root, relative)?;
+            #[cfg(target_os = "macos")]
             if !same_file(initial, &file.metadata()?)? || !same_file(initial, &current.metadata()?)?
+            {
+                return Err(invalid("STORE input changed while streaming"));
+            }
+            #[cfg(windows)]
+            if !same_file(initial, &file.metadata()?)?
+                || !same_file(initial, &current.metadata()?)?
+                || zupt_linux_io::file_identity(file)? != *identity
+                || zupt_linux_io::file_identity(&current)? != *identity
             {
                 return Err(invalid("STORE input changed while streaming"));
             }
@@ -940,7 +967,7 @@ pub fn write_with_inputs(
     let encryption = encryption.prepare()?;
     match inputs {
         InputSet::Paths(inputs) => write(out, inputs, collected, options, threads, encryption),
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         InputSet::Pinned(inputs) => write(out, inputs, collected, options, threads, encryption),
     }
 }

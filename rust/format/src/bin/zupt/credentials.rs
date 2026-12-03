@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-use std::fs::Metadata;
+pub(super) type Identity = std::fs::Metadata;
+#[cfg(windows)]
+pub(super) type Identity = zupt_linux_io::FileIdentity;
 use std::{
     ffi::{OsStr, OsString},
     fs::File,
@@ -12,21 +14,25 @@ use zeroize::Zeroizing;
 #[path = "credentials/terminal.rs"]
 mod terminal;
 
+#[cfg(any(windows, test))]
+#[path = "credentials/windows_prompt.rs"]
+mod windows_prompt;
+
 /// Credential selection for an archive writer or disk operation. Parsing all
 /// options before resolving the selection avoids prompting on conflicting input.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
 pub(super) enum Selection {
     Password(Source),
     Recipient(OsString, zupt_format::pq::Mode),
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
 pub(super) enum Material {
     Password(Zeroizing<Vec<u8>>),
     Recipient(zupt_format::pq::RecipientKey),
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
 impl Selection {
     pub(super) fn take_option(
         slot: &mut Option<Self>,
@@ -51,17 +57,17 @@ impl Selection {
         Ok(true)
     }
 
-    pub(super) fn resolve(self, writing: bool) -> io::Result<(Material, Option<Metadata>)> {
+    pub(super) fn resolve(self, writing: bool) -> io::Result<(Material, Option<Identity>)> {
         match self {
             Self::Password(source) => {
                 let resolved = source.resolve(writing)?;
                 Ok((Material::Password(resolved.password), resolved.identity))
             }
             Self::Recipient(path, mode) => {
-                let file = File::open(path)?;
-                let identity = file.metadata()?;
+                let file = open_credential_file(path.as_ref())?;
+                let identity = identity(&file)?;
                 let key = zupt_format::pq::RecipientKey::read(file, mode, !writing)?;
-                Ok((Material::Recipient(key), Some(identity)))
+                Ok((Material::Recipient(key), identity))
             }
         }
     }
@@ -76,8 +82,8 @@ pub(super) enum Source {
 
 pub(super) struct Resolved {
     pub(super) password: Zeroizing<Vec<u8>>,
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub(super) identity: Option<Metadata>,
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+    pub(super) identity: Option<Identity>,
 }
 
 fn invalid(message: &'static str) -> io::Error {
@@ -133,28 +139,47 @@ impl Source {
                 let password = validate_argument(value)?;
                 return Ok(Resolved {
                     password,
-                    #[cfg(any(target_os = "linux", target_os = "macos"))]
+                    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
                     identity: None,
                 });
             }
-            Self::File(path) => File::open(path)?,
+            Self::File(path) => open_credential_file(path.as_ref())?,
             Self::Fd(fd) => duplicate(fd)?,
             Self::Prompt => {
                 return Ok(Resolved {
                     password: prompt(confirm)?,
-                    #[cfg(any(target_os = "linux", target_os = "macos"))]
+                    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
                     identity: None,
                 });
             }
         };
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        let identity = file.metadata()?;
+        #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+        let identity = identity(&file)?;
         let password = read_line(file, false)?;
         Ok(Resolved {
             password,
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
-            identity: Some(identity),
+            #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+            identity,
         })
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn identity(file: &File) -> io::Result<Option<Identity>> {
+    file.metadata().map(Some)
+}
+
+#[cfg(windows)]
+use zupt_linux_io::console::{credential_identity as identity, duplicate_fd as duplicate};
+
+pub(super) fn open_credential_file(path: &std::path::Path) -> io::Result<File> {
+    #[cfg(windows)]
+    {
+        zupt_linux_io::open_regular(path)
+    }
+    #[cfg(not(windows))]
+    {
+        File::open(path)
     }
 }
 
@@ -176,7 +201,7 @@ fn duplicate(fd: i32) -> io::Result<File> {
     }
 }
 
-#[cfg(not(unix))]
+#[cfg(not(any(unix, windows)))]
 fn duplicate(_: i32) -> io::Result<File> {
     Err(io::Error::new(
         io::ErrorKind::Unsupported,
@@ -187,7 +212,10 @@ fn duplicate(_: i32) -> io::Result<File> {
 #[cfg(unix)]
 use terminal::prompt;
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+use windows_prompt::prompt;
+
+#[cfg(not(any(unix, windows)))]
 fn prompt(_: bool) -> io::Result<Zeroizing<Vec<u8>>> {
     Err(io::Error::new(
         io::ErrorKind::Unsupported,

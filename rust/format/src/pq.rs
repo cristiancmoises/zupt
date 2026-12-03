@@ -15,6 +15,9 @@ use zeroize::Zeroizing;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub mod keyfile;
+#[cfg(windows)]
+#[path = "pq/keyfile_windows.rs"]
+pub mod keyfile;
 mod pqbox;
 mod sdk;
 

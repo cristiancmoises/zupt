@@ -1,25 +1,25 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
 #[path = "zupt/bench.rs"]
 mod bench;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
 #[path = "zupt/bench_workspace.rs"]
 mod bench_workspace;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
 #[path = "zupt/compress.rs"]
 mod compress;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
 #[path = "zupt/disk.rs"]
 mod disk;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
 #[path = "zupt/extract.rs"]
 mod extract;
 #[path = "zupt/info.rs"]
 mod info;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
 #[path = "zupt/keygen.rs"]
 mod keygen;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
 #[path = "zupt/writer_args.rs"]
 mod writer_args;
 
@@ -54,15 +54,15 @@ fn run() -> io::Result<bool> {
         Some("version" | "--version" | "-V") => {
             return reporting::version(io::stdout().lock()).map(|()| true);
         }
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        #[cfg(any(target_os = "linux", target_os = "macos", windows))]
         Some("bench" | "b") => return bench::run(args).map(|()| true),
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        #[cfg(any(target_os = "linux", target_os = "macos", windows))]
         Some("compress" | "c") => return compress::run(args).map(|()| true),
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        #[cfg(any(target_os = "linux", target_os = "macos", windows))]
         Some("disk") => return disk::run(args).map(|()| true),
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        #[cfg(any(target_os = "linux", target_os = "macos", windows))]
         Some("extract" | "x") => return extract::run(args).map(|()| true),
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        #[cfg(any(target_os = "linux", target_os = "macos", windows))]
         Some("keygen") => return keygen::run(args).map(|()| true),
         Some("info" | "i") => return info::run(args.next()),
         Some("test" | "t") => false,
@@ -138,7 +138,11 @@ fn archive_key(
     verbose: bool,
 ) -> io::Result<Option<zupt_format::password::PasswordKeyring>> {
     let key = if let Some((path, mode)) = recipient {
-        let recipient = zupt_format::pq::RecipientKey::read(File::open(path)?, mode, true)?;
+        let recipient = zupt_format::pq::RecipientKey::read(
+            credentials::open_credential_file(Path::new(&path))?,
+            mode,
+            true,
+        )?;
         zupt_format::password::authenticate_recipient(archive, &recipient)
     } else if let Some(source) = password {
         let password = source.resolve(false)?.password;

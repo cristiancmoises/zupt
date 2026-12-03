@@ -6,16 +6,20 @@ pub(super) mod collect;
 #[cfg(target_os = "macos")]
 #[path = "collect_macos.rs"]
 pub(super) mod collect;
+#[cfg(windows)]
+#[path = "collect_windows.rs"]
+pub(super) mod collect;
 
 use super::{
     credentials::Material,
     writer_args::{writer_args, WriterArgs},
 };
+#[cfg(unix)]
+use std::os::unix::fs::MetadataExt;
 use std::{
     ffi::{OsStr, OsString},
     fs::{File, Metadata},
     io::{self, BufWriter, Write},
-    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
 };
 #[cfg(target_os = "linux")]
@@ -24,6 +28,8 @@ use std::{
     os::fd::AsRawFd,
     os::unix::fs::OpenOptionsExt,
 };
+#[cfg(any(target_os = "macos", windows))]
+use zupt_format::writer::PinnedStoreInput;
 #[cfg(target_os = "linux")]
 use zupt_format::writer::StoreInput;
 use zupt_format::{
@@ -35,16 +41,19 @@ fn invalid(reason: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, reason)
 }
 
+#[cfg(unix)]
 pub(super) fn same_inode(a: &Metadata, b: &Metadata) -> bool {
     a.dev() == b.dev() && a.ino() == b.ino()
 }
 
+#[cfg(unix)]
 #[derive(Clone, Copy)]
 pub(super) struct FileIdentity {
     pub(super) dev: u64,
     pub(super) ino: u64,
 }
 
+#[cfg(unix)]
 impl FileIdentity {
     #[cfg(target_os = "linux")]
     fn from_metadata(metadata: &Metadata) -> Self {
@@ -72,11 +81,16 @@ impl FileIdentity {
     }
 }
 
+#[cfg(windows)]
+pub(super) type FileIdentity = zupt_linux_io::FileIdentity;
+
 pub(super) enum Inputs {
     #[cfg(target_os = "linux")]
     Linux(Vec<StoreInput>),
     #[cfg(target_os = "macos")]
     Macos(Vec<zupt_format::writer::PinnedStoreInput>),
+    #[cfg(windows)]
+    Windows(Vec<PinnedStoreInput>),
 }
 
 impl Inputs {
@@ -86,6 +100,8 @@ impl Inputs {
             Self::Linux(inputs) => inputs.len(),
             #[cfg(target_os = "macos")]
             Self::Macos(inputs) => inputs.len(),
+            #[cfg(windows)]
+            Self::Windows(inputs) => inputs.len(),
         }
     }
 
@@ -95,6 +111,8 @@ impl Inputs {
             Self::Linux(inputs) => inputs.iter().for_each(|input| visit(&input.name)),
             #[cfg(target_os = "macos")]
             Self::Macos(inputs) => inputs.iter().for_each(|input| visit(&input.name)),
+            #[cfg(windows)]
+            Self::Windows(inputs) => inputs.iter().for_each(|input| visit(&input.name)),
         }
     }
 
@@ -111,6 +129,8 @@ impl Inputs {
             Self::Linux(inputs) => zupt_format::writer::InputSet::Paths(inputs),
             #[cfg(target_os = "macos")]
             Self::Macos(inputs) => zupt_format::writer::InputSet::Pinned(inputs),
+            #[cfg(windows)]
+            Self::Windows(inputs) => zupt_format::writer::InputSet::Pinned(inputs),
         };
         zupt_format::writer::write_with_inputs(
             output,
@@ -426,6 +446,65 @@ impl Output {
     }
 }
 
+#[cfg(windows)]
+struct Output {
+    destination: zupt_linux_io::FileDestination,
+    mode: zupt_linux_io::PublishMode,
+    previous: Option<FileIdentity>,
+}
+
+#[cfg(windows)]
+impl Output {
+    fn new(path: &Path, force: bool, credential: Option<&FileIdentity>) -> io::Result<Self> {
+        let destination = zupt_linux_io::FileDestination::new(path)?;
+        let before = destination.existing_entry()?;
+        if let Some(entry) = &before {
+            let referent = entry.referent_identity();
+            if credential.is_some_and(|identity| {
+                identity == &entry.entry_identity() || Some(*identity) == referent
+            }) {
+                return Err(invalid("output would overwrite the credential file"));
+            }
+            if !force
+                && !destination
+                    .leaf_name()
+                    .as_encoded_bytes()
+                    .ends_with(b".zupt")
+            {
+                return Err(invalid(
+                    "existing output has no .zupt suffix; use --force to replace it",
+                ));
+            }
+        }
+        let previous = before.as_ref().and_then(|entry| entry.referent_identity());
+        let mode = match before {
+            Some(entry) => zupt_linux_io::PublishMode::ReplaceEntry(entry),
+            None => zupt_linux_io::PublishMode::CreateNew,
+        };
+        Ok(Self {
+            destination,
+            mode,
+            previous,
+        })
+    }
+
+    fn directory(&self) -> &File {
+        self.destination.parent_directory()
+    }
+
+    fn leaf(&self) -> &OsStr {
+        self.destination.leaf_name()
+    }
+
+    fn previous(&self) -> Option<FileIdentity> {
+        self.previous
+    }
+
+    fn publish<T>(self, write: impl FnOnce(&mut File) -> io::Result<T>) -> io::Result<T> {
+        self.destination.publish(self.mode, write)
+    }
+}
+
 pub(super) fn run(args: impl Iterator<Item = OsString>) -> io::Result<()> {
     let mut args = args.peekable();
     let WriterArgs {
@@ -463,14 +542,29 @@ pub(super) fn run(args: impl Iterator<Item = OsString>) -> io::Result<()> {
         None => (None, None),
     };
 
-    let mut output = Output::new(&output, force, credential_identity.as_ref())?;
-    let directory_metadata = output.directory().metadata()?;
-    let (inputs, metadata) = collect::files(
-        roots,
-        &directory_metadata,
-        output.leaf(),
-        output.previous().as_ref(),
-    )?;
+    let output = Output::new(&output, force, credential_identity.as_ref())?;
+    #[cfg(unix)]
+    let mut output = output;
+    #[cfg(unix)]
+    let (inputs, metadata) = {
+        let directory_metadata = output.directory().metadata()?;
+        collect::files(
+            roots,
+            &directory_metadata,
+            output.leaf(),
+            output.previous().as_ref(),
+        )?
+    };
+    #[cfg(windows)]
+    let (inputs, metadata) = {
+        let directory_identity = zupt_linux_io::file_identity(output.directory())?;
+        collect::files(
+            roots,
+            &directory_identity,
+            output.leaf(),
+            output.previous().as_ref(),
+        )?
+    };
     let codec = options.compression.name();
     let level = options.index_level;
     if verbose {
@@ -495,12 +589,21 @@ pub(super) fn run(args: impl Iterator<Item = OsString>) -> io::Result<()> {
         }
         None => DiskEncryption::Plain,
     };
+    #[cfg(unix)]
     {
-        let mut writer = BufWriter::new(output.stage_file()?);
-        inputs.write(&mut writer, &metadata, options, threads, encryption)?;
-        writer.flush()?;
+        {
+            let mut writer = BufWriter::new(output.stage_file()?);
+            inputs.write(&mut writer, &metadata, options, threads, encryption)?;
+            writer.flush()?;
+        }
+        output.publish()?;
     }
-    output.publish()?;
+    #[cfg(windows)]
+    output.publish(|output| {
+        let mut writer = BufWriter::new(output);
+        inputs.write(&mut writer, &metadata, options, threads, encryption)?;
+        writer.flush()
+    })?;
     let _ = writeln!(
         io::stderr().lock(),
         "  Codec:        {codec} (level {level})"

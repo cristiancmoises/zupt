@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Disk image CLI for the platform's supported regular-file backend.
 use super::{
-    credentials::{Material, Selection},
+    credentials::{Identity, Material, Selection},
     writer_args::writer_args,
 };
-use std::{ffi::OsString, fs::Metadata, io, path::PathBuf};
+use std::{ffi::OsString, io, path::PathBuf};
 use zupt_format::{
     disk::OutputPolicy,
     password::{authenticate_recipient, authenticate_with_limits, KdfLimits},
@@ -18,7 +18,7 @@ fn invalid(reason: &'static str) -> io::Error {
 fn credentials(
     selection: Option<Selection>,
     writing: bool,
-) -> io::Result<(Option<Material>, Option<Metadata>)> {
+) -> io::Result<(Option<Material>, Option<Identity>)> {
     match selection {
         Some(selection) => {
             let (material, identity) = selection.resolve(writing)?;
