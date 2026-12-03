@@ -369,10 +369,11 @@ are from the development branch, not a new signed release:
 | Source revision | Native result | Scope |
 | --- | --- | --- |
 | `5629fe0` | [macOS CLI/SDK](https://github.com/cristiancmoises/zupt/actions/runs/47113881106/job/144279526167), [GUI](https://github.com/cristiancmoises/zupt/actions/runs/47113881106/job/144279526597) and [DMG](https://github.com/cristiancmoises/zupt/actions/runs/47113881106/job/144279526038) passed | Includes owned virtual-disk backup and restore, archive interoperability and installed products. |
-| `e78220e` | [Debian and Fedora packages](https://github.com/cristiancmoises/zupt/actions/runs/47120363665) passed | Native CLI/GUI build, package installation and functional checks. |
+| `55cd523` | [Debian and Fedora packages](https://github.com/cristiancmoises/zupt/actions/runs/47137634499) passed | Native CLI/GUI build, package installation and functional checks. |
 | `5629fe0` | [Windows GUI and installer](https://github.com/cristiancmoises/zupt/actions/runs/47113881106/job/144279526091) passed | QML, GUI workflows, installed CLI round trip, runtime prerequisites and uninstall checks. |
 | `5629fe0` | [Linux GUI and owned loop devices](https://github.com/cristiancmoises/zupt/actions/runs/47113881106/job/144279526129) passed | Backup/restore, insufficient capacity, corrupted archives and unchanged trailing device bytes. |
 | `fd6ff42` | [Nix CLI and GUI packages](https://github.com/cristiancmoises/zupt/actions/runs/47117324937/job/144291684777) passed | Sandboxed CLI checks, four GUI workflows, ten QML checks and installed selftests using source pin `5629fe0`. |
+| `55cd523` | [Guix CLI and GUI packages](https://github.com/cristiancmoises/zupt/actions/runs/47137634799/job/144364003167) passed | Sandboxed source builds with the recipe checks enabled, installed CLI checks and GUI selftest using source pin `5629fe0`, Rust/Cargo 1.98.1 and Qt 6.12.0. |
 | `5629fe0` | [Windows CLI/SDK products and ZIP](https://github.com/cristiancmoises/zupt/actions/runs/47113881106/job/144279525638) passed | Source checks, native products, extracted ZIP contents and archive round trip; uploads were skipped. |
 | `5629fe0` | [Windows CLI/SDK and raw backup](https://github.com/cristiancmoises/zupt/actions/runs/47113881106/job/144279526047) passed | Static/shared SDK exports, C/Python callers, read-only VHD backup and verified regular-image restore. |
 
@@ -386,8 +387,8 @@ runtime version 2.1.5; both legacy PQ-box providers used version 0.6.0. The
 checks establish tested interoperability, not a cryptographic audit or a claim
 that the frozen external SDK was rebuilt from source.
 
-The full Guix package build remains pending. Passing earlier jobs does not qualify later changes or
-unexecuted jobs. Windows raw-device restore is outside the supported contract;
+Passing earlier jobs does not qualify later changes or unexecuted jobs.
+Windows raw-device restore is outside the supported contract;
 restoring to a regular image remains supported. Virtual-device tests do not
 qualify every physical disk or filesystem. AppImage release exclusions in
 [DISTRIBUTION.md](DISTRIBUTION.md) remain in force.
