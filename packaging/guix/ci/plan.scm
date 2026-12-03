@@ -23,44 +23,49 @@
                          (derivation-build-plan store (list (derivation-input target-drv))
                                                 #:substitutable-info (const #f))
                          (derivation-build-plan store (list (derivation-input target-drv))))))
-         (for-each
-          (lambda (drv)
-            (let ((name (basename (derivation-file-name drv))))
-              ;; Strip only the store hash. Never allow a dependency build
-              ;; because its name merely contains an approved substring.
-              (let ((item (string-drop name 33)))
-                (unless (cond
-                         ((string=? scope "probe")
-                          (member item '("zupt-guix-sandbox-proof.drv" "module-import.drv"
-                                         "module-import-compiled.drv")))
-                         ((string=? scope "product") (member item allowed))
-                         (else
-                            ;; guix/self.scm assembles the authenticated
-                            ;; Guile module sets and executable. Unrelated
-                            ;; tools and libraries must arrive as substitutes.
-                            ;; emacs-subdirs only writes the profile load-path file.
-                            (or (member item '("profile.drv" "module-import.drv"
-                                               "module-import-compiled.drv" "guile-wrapper.drv"
-                                               "info-dir.drv" "emacs-subdirs.drv"
-                                               "guix-package-cache.drv"
-                                               "ca-certificate-bundle.drv"))
-                                (member item '("guix-command.drv" "guix-ecbebf72c.drv"
-                                               "guix-ecbebf72c-modules.drv" "guix-core-source.drv"
-                                               "guix-config-source.drv" "guix-module-union.drv"
-                                               "guix-manual.drv" "guix-misc.drv" "guix-daemon.drv"
-                                               "guix-translated-texinfo.drv" "guix-locale-guix.drv"
-                                               "guix-locale-guix-packages.drv" "guix-daemon.cil.drv"
-                                               "guix-daemon.service.drv" "guix-gc.service.drv"
-                                               "guix-gc.timer.drv" "guix-publish.service.drv"))
-                                (any (lambda (node)
-                                       (member item (list (string-append node ".drv")
-                                                          (string-append node "-modules.drv"))))
-                                     '("guix-core" "guix-extra" "guix-packages-base"
-                                       "guix-packages" "guix-system" "guix-home"
-                                       "guix-cli-core" "guix-cli" "guix-system-tests"
-                                       "guix-config")))))
-                  (error "missing binary dependency would require a source build" name)))))
-          build)
+         (let ((rejected '()))
+           (for-each
+            (lambda (drv)
+              (let ((name (basename (derivation-file-name drv))))
+                ;; Strip only the store hash. Never allow a dependency build
+                ;; because its name merely contains an approved substring.
+                (let ((item (string-drop name 33)))
+                  (unless (cond
+                           ((string=? scope "probe")
+                            (member item '("zupt-guix-sandbox-proof.drv" "module-import.drv"
+                                           "module-import-compiled.drv")))
+                           ((string=? scope "product") (member item allowed))
+                           (else
+                              ;; guix/self.scm assembles the authenticated
+                              ;; Guile module sets and executable. Unrelated
+                              ;; tools and libraries must arrive as substitutes.
+                              ;; emacs-subdirs writes the profile load-path file;
+                              ;; inferior-script.scm writes the evaluation script.
+                              (or (member item '("profile.drv" "module-import.drv"
+                                                 "module-import-compiled.drv" "guile-wrapper.drv"
+                                                 "info-dir.drv" "emacs-subdirs.drv"
+                                                 "guix-package-cache.drv" "inferior-script.scm.drv"
+                                                 "ca-certificate-bundle.drv"))
+                                  (member item '("guix-command.drv" "guix-ecbebf72c.drv"
+                                                 "guix-ecbebf72c-modules.drv" "guix-core-source.drv"
+                                                 "guix-config-source.drv" "guix-module-union.drv"
+                                                 "guix-manual.drv" "guix-misc.drv" "guix-daemon.drv"
+                                                 "guix-translated-texinfo.drv" "guix-locale-guix.drv"
+                                                 "guix-locale-guix-packages.drv" "guix-daemon.cil.drv"
+                                                 "guix-daemon.service.drv" "guix-gc.service.drv"
+                                                 "guix-gc.timer.drv" "guix-publish.service.drv"))
+                                  (any (lambda (node)
+                                         (member item (list (string-append node ".drv")
+                                                            (string-append node "-modules.drv"))))
+                                       '("guix-core" "guix-extra" "guix-packages-base"
+                                         "guix-packages" "guix-system" "guix-home"
+                                         "guix-cli-core" "guix-cli" "guix-system-tests"
+                                         "guix-config")))))
+                    (set! rejected (cons name rejected))))))
+            build)
+           (unless (null? rejected)
+             (error "missing binary dependency would require a source build"
+                    (reverse rejected))))
          (when (string=? mode "prepare")
            (call-with-output-file dependency-list
              (lambda (port)
