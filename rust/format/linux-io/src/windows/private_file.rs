@@ -573,6 +573,11 @@ fn open_directory(path: &Path) -> io::Result<File> {
     // SAFETY: this is the new owning handle returned by CreateFileW.
     #[expect(unsafe_code, reason = "take ownership of the pinned directory handle")]
     let directory = unsafe { File::from_raw_handle(handle as RawHandle) };
+    Ok(directory)
+}
+
+fn check_scratch_parent(directory: &File) -> io::Result<()> {
+    let handle = directory.as_raw_handle() as Handle;
     let mut attributes = FileAttributeTagInfo {
         attributes: 0,
         reparse_tag: 0,
@@ -601,8 +606,7 @@ fn open_directory(path: &Path) -> io::Result<File> {
             "scratch parent must be a real directory, not a reparse point",
         ));
     }
-    require_persistent_acls(&directory)?;
-    Ok(directory)
+    require_persistent_acls(directory)
 }
 
 pub(super) fn require_persistent_acls(directory: &File) -> io::Result<()> {
@@ -1327,7 +1331,14 @@ fn final_path(handle: Handle) -> io::Result<std::path::PathBuf> {
 /// is opened without following a reparse point, then pinned before creation, so
 /// later path retargets cannot redirect this file create.
 pub fn scratch_file(directory: &Path) -> io::Result<File> {
-    let directory = open_directory(directory)?;
+    scratch_file_in(&open_directory(directory)?)
+}
+
+/// Create a private scratch file relative to an already pinned directory.
+/// FILE_DELETE_ON_CLOSE is part of the exclusive create so the returned
+/// file and its duplicates remain usable until the last handle closes.
+pub fn scratch_file_in(directory: &File) -> io::Result<File> {
+    check_scratch_parent(directory)?;
     let mut descriptor = SecurityDescriptorStorage::new()?;
     loop {
         let mut nonce = [0u8; 16];
@@ -1418,8 +1429,14 @@ mod tests {
 
     #[test]
     fn scratch_file_is_private_seekable_and_deleted_after_last_duplicate() -> io::Result<()> {
-        let mut file = scratch_file(&std::env::temp_dir())?;
+        let directory = open_directory(&std::env::temp_dir())?;
+        let mut file = scratch_file_in(&directory)?;
         let path = final_path(file.as_raw_handle() as Handle)?;
+        assert_eq!(
+            scratch_file_in(&file).unwrap_err().kind(),
+            io::ErrorKind::InvalidInput,
+            "a regular handle cannot be a scratch parent"
+        );
         file.write_all(b"private scratch payload")?;
         file.flush()?;
         file.seek(SeekFrom::Start(0))?;

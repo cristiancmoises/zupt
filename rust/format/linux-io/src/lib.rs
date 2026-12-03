@@ -55,8 +55,8 @@ pub use windows::{
     fill_random, is_raw_device_namespace, open_child_directory, open_child_file, open_credential,
     open_existing_directory, open_movable_child, open_raw_device, open_regular,
     open_regular_beneath, publish_regular_file, rename_child_new, replacement_state, scratch_file,
-    visit_directory_entries, EntryReplacement, FileDestination, FileIdentity, PublishMode,
-    RawDevice, RawDeviceIdentity, Replacement,
+    scratch_file_in, visit_directory_entries, EntryReplacement, FileDestination, FileIdentity,
+    PublishMode, RawDevice, RawDeviceIdentity, Replacement,
 };
 
 #[cfg(windows)]

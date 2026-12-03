@@ -7,7 +7,7 @@ mod publication;
 mod raw_device;
 
 pub use enumeration::{open_regular_beneath, visit_directory_entries};
-pub use private_file::scratch_file;
+pub use private_file::{scratch_file, scratch_file_in};
 pub use publication::{
     close_file, create_private_directory, create_private_file, delete_by_handle, file_identity,
     open_child_directory, open_child_file, open_credential, open_existing_directory,

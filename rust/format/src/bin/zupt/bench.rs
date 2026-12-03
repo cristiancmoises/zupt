@@ -109,22 +109,7 @@ fn scratch_file(workspace: &Workspace) -> io::Result<File> {
     }
     #[cfg(windows)]
     {
-        loop {
-            let mut nonce = [0u8; 16];
-            zupt_linux_io::fill_random(&mut nonce)?;
-            let name = OsString::from(format!(
-                ".zupt-bench-scratch-{:032x}.tmp",
-                u128::from_ne_bytes(nonce)
-            ));
-            match zupt_linux_io::create_private_file(workspace.directory(), &name) {
-                Ok(file) => {
-                    zupt_linux_io::delete_by_handle(&file)?;
-                    return Ok(file);
-                }
-                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
-                Err(error) => return Err(error),
-            }
-        }
+        zupt_linux_io::scratch_file_in(workspace.directory())
     }
 }
 
@@ -580,15 +565,20 @@ mod windows_tests {
 
     #[test]
     fn scratch_file_remains_usable_until_last_handle_closes_then_disappears() -> io::Result<()> {
-        let workspace = Workspace::new()?;
-        let mut file = scratch_file(&workspace)?;
-        file.write_all(b"temporary benchmark bytes")?;
-        let mut duplicate = file.try_clone()?;
+        let workspace = Workspace::new().expect("create and pin private benchmark workspace");
+        let mut file = scratch_file(&workspace).expect("create delete-on-close benchmark scratch");
+        file.write_all(b"temporary benchmark bytes")
+            .expect("write benchmark scratch");
+        let mut duplicate = file.try_clone().expect("duplicate scratch handle");
         drop(file);
 
-        duplicate.rewind()?;
+        duplicate
+            .rewind()
+            .expect("rewind duplicated scratch handle");
         let mut bytes = Vec::new();
-        duplicate.read_to_end(&mut bytes)?;
+        duplicate
+            .read_to_end(&mut bytes)
+            .expect("read duplicated scratch handle");
         assert_eq!(bytes, b"temporary benchmark bytes");
         drop(duplicate);
 
@@ -596,29 +586,39 @@ mod windows_tests {
         zupt_linux_io::visit_directory_entries(workspace.directory(), |name| {
             names.push(name);
             Ok(())
-        })?;
+        })
+        .expect("enumerate pinned workspace after scratch close");
         assert!(
             names.is_empty(),
             "closed scratch file remained in workspace"
         );
-        workspace.finish()
+        workspace
+            .finish()
+            .expect("clean and remove pinned benchmark workspace");
+        Ok(())
     }
 
     #[test]
     fn generated_corpus_is_readable_while_workspace_denies_rename() -> io::Result<()> {
-        let workspace = Workspace::new()?;
+        let workspace = Workspace::new().expect("create and pin private benchmark workspace");
         let other = workspace.path().with_extension("moved");
         assert!(!other.try_exists()?);
         assert!(std::fs::rename(workspace.path(), &other).is_err());
         assert!(!other.try_exists()?);
-        let (inputs, metadata) = benchmark_inputs(&workspace, Vec::new())?;
+        let (inputs, metadata) = benchmark_inputs(&workspace, Vec::new())
+            .expect("create and pin generated benchmark corpus");
         assert_eq!(inputs.len(), 4);
         let (mut archive, _, _) =
-            compress_archive(&workspace, &inputs, &metadata, options(1, Some("--store"))?)?;
-        let restored = restore_with_policy(&mut archive, |_| Ok(io::sink()), 1, false)?;
+            compress_archive(&workspace, &inputs, &metadata, options(1, Some("--store"))?)
+                .expect("write benchmark archive to a new scratch handle");
+        let restored = restore_with_policy(&mut archive, |_| Ok(io::sink()), 1, false)
+            .expect("read and verify benchmark archive from scratch");
         assert_eq!(restored.files, 4);
         drop(archive);
         drop(inputs);
-        workspace.finish()
+        workspace
+            .finish()
+            .expect("clean and remove pinned benchmark workspace");
+        Ok(())
     }
 }

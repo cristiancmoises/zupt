@@ -52,7 +52,8 @@ class LibraryDiscoveryTests(unittest.TestCase):
         self.assertEqual(calls, ["libzuptsdk.so.1"])
 
     def test_macos_finds_the_make_development_dylib(self):
-        expected = (BINDING.parents[2] / "build/libzuptsdk.1.dylib").resolve()
+        # Match the SONAME path even when make has created its versioned symlink.
+        expected = BINDING.parents[2] / "build/libzuptsdk.1.dylib"
         calls, result = self.load("darwin", lambda name: Path(name) == expected)
         self.assertNotIsInstance(result, OSError)
         self.assertEqual(Path(calls[-1]), expected)
