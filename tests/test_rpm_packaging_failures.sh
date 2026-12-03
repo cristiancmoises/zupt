@@ -13,7 +13,8 @@ mkdir -p -- "$evidence" "$work/source" "$work/bin"
 source=$work/source
 for name in include/zupt.h packaging/build-rpm.sh packaging/build-gui-rpm.sh \
     packaging/opensuse/zupt.spec scripts/check-installed-docs.py scripts/publish-package.py \
-    gui/src/zupt_gui.py gui/assets/zupt-icon.png gui/packaging/zupt-gui.desktop \
+    scripts/gui-source-files.py gui/install.sh gui/src/zupt_gui.py \
+    gui/assets/zupt-icon.png gui/packaging/zupt-gui.desktop \
     doc/zupt-gui.1 gui/README.md README.pt-BR.md DOCUMENTACAO.pt-BR.md \
     LICENSE LICENSE-AGPL-3.0 gui/LICENSE-GUI gui/assets/README.md \
     docs/USER_GUIDE.md docs/GUIA_USUARIO.pt-BR.md SECURITY.md DISTRIBUTION.md \
@@ -21,10 +22,41 @@ for name in include/zupt.h packaging/build-rpm.sh packaging/build-gui-rpm.sh \
     mkdir -p -- "$source/$(dirname -- "$name")"
     cp -- "$root/$name" "$source/$name"
 done
+mkdir -p "$source/rust/gui/src" "$source/rust/gui/vendor/cc-1.12.0/src/target" \
+    "$source/scripts"
+printf '[package]\nname = "zupt-gui"\nversion = "1.0.0"\n' > "$source/rust/gui/Cargo.toml"
+printf 'fn main() {}\n' > "$source/rust/gui/src/main.rs"
+printf 'upstream target source fixture\n' > \
+    "$source/rust/gui/vendor/cc-1.12.0/src/target/apple.rs"
+cat > "$source/scripts/gui-source-files.py" <<'STUB'
+from pathlib import Path
+print("rust/gui/Cargo.toml")
+print("rust/gui/src/main.rs")
+print("rust/gui/vendor/cc-1.12.0/src/target/apple.rs")
+STUB
+cat > "$source/scripts/install-rust-licenses.sh" <<'STUB'
+#!/usr/bin/env bash
+set -eu
+destination=${@: -1}
+mkdir -p -- "$destination/test-crate"
+printf 'test bundled notice\n' > "$destination/test-crate/LICENSE-MIT"
+STUB
 printf '1\n' > "$source/.source-date-epoch"
 cat > "$work/cli" <<'STUB'
 #!/usr/bin/env bash
 printf 'zupt %s\n' "$RPM_TEST_VERSION"
+# Keep the match line separate so grep -q regressions deterministically close
+# the pipe before the producer finishes writing its version banner.
+sleep 0.05
+printf 'Implementation: Rust\n'
+STUB
+cat > "$work/gui" <<'STUB'
+#!/usr/bin/env bash
+case ${1:-} in
+    --version) printf 'zupt-gui %s\n' "$RPM_TEST_VERSION" ;;
+    --selftest) exit 0 ;;
+    *) exit 2 ;;
+esac
 STUB
 cat > "$source/scripts/test-installed-zupt.sh" <<'STUB'
 #!/usr/bin/env bash
@@ -56,13 +88,34 @@ case $name in
             mkdir -p -- "$tree/include"
             cp -- include/zupt.h "$tree/include/"
             tar -czf "$archive" -C "$RPM_TEST_CASE" "zupt-$RPM_TEST_VERSION"
-        elif [[ $* != *clean* ]]; then
-            install -m0755 "$RPM_TEST_CLI" ./zupt
+        else
+            case ${*: -1} in
+                rust) install -Dm0755 "$RPM_TEST_CLI" build/rust/release/zupt ;;
+                gui) install -Dm0755 "$RPM_TEST_GUI" build/rust/release/zupt-gui ;;
+                clean|check) ;;
+                *) install -m0755 "$RPM_TEST_CLI" ./zupt ;;
+            esac
         fi ;;
     rpmbuild)
         top=${2#_topdir }
-        mkdir -p -- "$top/RPMS/noarch" "$top/SRPMS"
-        printf 'DOUBLE RPM\n' > "$top/RPMS/noarch/$RPM_TEST_PACKAGE-$RPM_TEST_VERSION-$RPM_TEST_RELEASE.noarch.rpm"
+        arch=noarch
+        if [[ $RPM_TEST_PACKAGE == zupt-gui ]]; then
+            arch=x86_64
+            spec=$top/SPECS/zupt-gui.spec
+            source_tar=$top/SOURCES/zupt-gui-$RPM_TEST_VERSION.tar.gz
+            grep -Fq "Version:        $RPM_TEST_VERSION" "$spec"
+            if grep -Fq -e '@VERSION@' -e '$(rustc --version' -e 'RUSTUP_TOOLCHAIN=1.93.0' "$spec"; then
+                exit 96
+            fi
+            grep -Fq 'qmltestrunner -input rust/gui/tests/qml' "$spec"
+            grep -Fq 'QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software' "$spec"
+            tar -tzf "$source_tar" >"$RPM_TEST_CASE/source-members"
+            grep -Fxq "zupt-gui-$RPM_TEST_VERSION/rust/gui/vendor/cc-1.12.0/src/target/apple.rs" \
+                "$RPM_TEST_CASE/source-members"
+            printf 'RPM-GUI-SPEC-CHECK: source and spec accepted\n' >> "$RPM_TEST_TRACE"
+        fi
+        mkdir -p -- "$top/RPMS/$arch" "$top/SRPMS"
+        printf 'DOUBLE RPM\n' > "$top/RPMS/$arch/$RPM_TEST_PACKAGE-$RPM_TEST_VERSION-$RPM_TEST_RELEASE.$arch.rpm"
         printf 'DOUBLE SRPM\n' > "$top/SRPMS/$RPM_TEST_PACKAGE-$RPM_TEST_VERSION-$RPM_TEST_RELEASE.src.rpm" ;;
     find)
         role=main
@@ -94,6 +147,7 @@ case $name in
                     '%{SOURCERPM}')
                         value='(none)'
                         [[ $role != main ]] || value=$RPM_TEST_PACKAGE-$RPM_TEST_VERSION-$RPM_TEST_RELEASE.src.rpm ;;
+                    '%{ARCH}') value=noarch; [[ $RPM_TEST_PACKAGE != zupt-gui ]] || value=x86_64 ;;
                     *) exit 92 ;;
                 esac
                 printf '%s' "$value"
@@ -108,13 +162,14 @@ case $name in
                     printf '/usr/bin/%s\n' "$RPM_TEST_PACKAGE"
                 fi ;;
             -qpi) [[ $RPM_TEST_PHASE != metadata ]] || checkpoint ;;
+            --eval) printf 'x86_64\n' ;;
             *) exit 93 ;;
         esac ;;
     rpm2cpio) printf 'DOUBLE CPIO\n' ;;
     cpio)
         cat >/dev/null
         if [[ $RPM_TEST_PACKAGE == zupt-gui ]]; then
-            install -Dm0644 "$RPM_TEST_SOURCE/gui/src/zupt_gui.py" usr/share/zupt-gui/zupt_gui.py
+            install -Dm0755 "$RPM_TEST_GUI" usr/bin/zupt-gui
         else
             install -Dm0755 "$RPM_TEST_CLI" usr/bin/zupt
         fi
@@ -142,7 +197,7 @@ case $name in
     *) exit 95 ;;
 esac
 STUB
-chmod 0755 "$work/bin/tool" "$work/cli"
+chmod 0755 "$work/bin/tool" "$work/cli" "$work/gui" "$source/scripts/install-rust-licenses.sh"
 real_find=$(command -v find)
 real_sort=$(command -v sort)
 for name in make rpmbuild find sort rpm rpm2cpio cpio readelf; do
@@ -165,7 +220,9 @@ run_case() (
     if [[ $helper == gui ]]; then
         package=zupt-gui release=1 script=$source/packaging/build-gui-rpm.sh
     fi
-    main_output=$case_dir/dist/$package-$version-$release.noarch.rpm
+    arch=noarch
+    [[ $helper != gui ]] || arch=x86_64
+    main_output=$case_dir/dist/$package-$version-$release.$arch.rpm
     source_output=$case_dir/dist/$package-$version-$release.src.rpm
     case $mode in
         existing-source) printf 'foreign source bytes\n' > "$source_output" ;;
@@ -176,7 +233,8 @@ run_case() (
         JOBS=2 SOURCE_DATE_EPOCH=1 RPM_TEST_MODE="$mode" RPM_TEST_PHASE="$phase" \
         RPM_TEST_PACKAGE="$package" RPM_TEST_RELEASE="$release" RPM_TEST_VERSION="$version" \
         RPM_TEST_TRACE="$case_dir/trace" RPM_TEST_SOURCE="$source" RPM_TEST_CASE="$case_dir" \
-        RPM_TEST_CLI="$work/cli" RPM_TEST_FIND="$real_find" RPM_TEST_SORT="$real_sort" \
+        RPM_TEST_CLI="$work/cli" RPM_TEST_GUI="$work/gui" \
+        RPM_TEST_FIND="$real_find" RPM_TEST_SORT="$real_sort" \
         timeout 15 bash "$script" > "$evidence/$helper-$mode-$phase.log" 2>&1; then
         status=0
     else

@@ -98,7 +98,7 @@ Nesta árvore, `make sdk` compila a biblioteca Rust com ABI C e
 `make c-reference` compila a referência C independente.
 `make IMPLEMENTATION=c` seleciona a implementação C mantida para compatibilidade.
 Seus provedores externos opcionais SDK/PQBOX devem ser fornecidos pelo sistema.
-A interface Python/Qt continua usando a CLI selecionada.
+A interface Rust/Qt continua usando a CLI selecionada.
 
 Para instalar em um diretório de staging:
 
@@ -244,12 +244,13 @@ A comparação verifica conteúdos, não permissões executáveis. Restaure some
 modos conhecidos e verificados da fonte antes de executar helpers de build.
 ## Interface gráfica
 
-A GUI é uma interface Python/Qt para o executável local `zupt`. Instale a CLI
-primeiro e depois PyQt6 ou PySide6 pelo sistema operacional. No checkout:
+A interface gráfica Rust/Qt executa a CLI local. Instale Rust 1.93 ou
+posterior, um compilador C++ e os arquivos de desenvolvimento do Qt 6 com
+Quick Controls, Dialogs e Layouts. No checkout:
 
 ```sh
-export ZUPT_BIN="$(command -v zupt)"
-python3 gui/src/zupt_gui.py
+make gui
+ZUPT_BIN="$PWD/zupt" gui/zupt-gui
 ```
 
 A GUI não ignora as verificações da CLI. Use um diretório novo para cada
@@ -345,14 +346,14 @@ env ZUPT_BIN="$PWD/zupt" DIST_DIR="$release_dir" bash packaging/build-portable-g
 ```
 
 O helper confere a CLI correspondente, solicita VaptVupt nível 9 sem
-criptografia, testa o contêiner e verifica o inventário exato de 20 arquivos. Os
+criptografia, testa o contêiner e confere todos os membros com o inventário de dependências travadas, fontes e documentação. Os
 dois guias ficam sob `docs/`; SECURITY, DISTRIBUTION, AUDIT, INSTALL e
 THREAT_MODEL ficam na raiz do pacote. Ele examina as duas árvores de fontes e
 compara todos os bytes extraídos. Ele grava o `.zupt`, seu arquivo SHA-256 e um
 diretório `.extracted`. Recusa destinos já existentes. Uma falha na publicação
 local pode deixar saídas parciais verificadas para inspeção; o helper não apaga
 caminhos finais que outro processo possa ter substituído. Esse ensaio não é uma
-release assinada nem aprovação de pacote nativo. Python, Qt e a CLI testada
+release assinada nem aprovação de pacote nativo. Rust 1.93+, Qt 6 e a CLI testada
 separadamente continuam sendo dependências externas. Execute o launcher extraído
 por `bash`, sem presumir que a extração restaurou permissões executáveis. Links
 para headers e scripts de teste ainda exigem o checkout; esse pacote não é uma
@@ -479,7 +480,7 @@ para os requisitos e as verificações que ficam fora desse perfil.
   aos argumentos.
 - `zupt test` falhou: preserve o arquivo e o log originais e restaure de uma
   cópia conhecida. Não desative a integridade para um novo backup.
-- Erro ao iniciar a GUI: confirme `python3`, um binding Qt suportado e
+- Erro ao iniciar a GUI: confirme o runtime Qt 6, seus módulos QML e
   `ZUPT_BIN`; execute a CLI diretamente para separar problema da GUI de
   problema do arquivo.
 - Erro de dependência ou assinatura no openSUSE: atualize os metadados e revise

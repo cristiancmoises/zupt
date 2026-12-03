@@ -136,7 +136,7 @@ def fixture_gui_inputs(stage):
     application = runpy.run_path(str(ROOT / "scripts/gui-source-files.py"))[
         "APPLICATION"
     ]
-    payload = {}
+    payload = {"gui/assets/zupt-icon.png": "gui/assets/zupt-icon.png"}
     for name in application:
         path = Path("rust/gui") / name
         target = stage / path

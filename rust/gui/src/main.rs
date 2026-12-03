@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // cpp! parses native Qt declarations one token at a time.
 #![recursion_limit = "512"]
+#![cfg_attr(windows, windows_subsystem = "windows")]
 // qmetaobject's QObject derive emits reference-to-void-pointer signal casts.
 #[expect(
     clippy::useless_transmute,
@@ -68,6 +69,8 @@ fn try_xcb_reexec(arguments: &[OsString]) -> std::io::Result<()> {
 qrc!(ui_resources, "ui" as "/zupt" {
     "Main.qml",
     "PathPicker.qml",
+}, "../../gui/assets" as "/zupt/icons" {
+    "zupt-icon.png",
 });
 
 fn main() -> ExitCode {
@@ -101,6 +104,10 @@ fn main() -> ExitCode {
     ));
     ui_resources();
     let mut engine = QmlEngine::new();
+    if !qt_platform::set_application_icon() {
+        eprintln!("Could not load the embedded ZUPT icon.");
+        return ExitCode::FAILURE;
+    }
     engine.set_object_property("zuptBackend".into(), backend.pinned());
     engine.load_url(QUrl::from(QString::from("qrc:/zupt/Main.qml")));
     if !qt_platform::loaded(&engine) {

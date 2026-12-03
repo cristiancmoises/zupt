@@ -148,8 +148,8 @@ private-library RPATH.
 | openSUSE / OBS | `packaging/opensuse/` | source and binary RPM through OBS |
 | Debian / Ubuntu | `packaging/debian/`, `packaging/build-deb.sh` | Debian metadata and binary DEB after the target gate |
 | RPM release artifact | `packaging/opensuse/zupt.spec`, `packaging/build-rpm.sh` | source and binary RPM after the target gate |
-| GUI DEB | `packaging/build-gui-deb.sh` | `zupt-gui_5.2.10_all.deb` after payload/dependency and installed integration gates |
-| GUI RPM | `packaging/build-gui-rpm.sh` | `zupt-gui-5.2.10-1.noarch.rpm` and matching `.src.rpm` after package and installed integration gates |
+| GUI DEB | `packaging/build-gui-deb.sh` | `zupt-gui_5.2.10_<arch>.deb` after payload/dependency and installed integration gates |
+| GUI RPM | `packaging/build-gui-rpm.sh` | `zupt-gui-5.2.10-1.<arch>.rpm` and matching `.src.rpm` after package and installed integration gates |
 | Linux CLI archive | validated CLI and complete runtime notices | `zupt-5.2.10-linux-x86_64.zupt`; tar.xz CI intermediates are not public uploads |
 | Portable GUI source | `packaging/portable/`, `.github/workflows/ci.yml` | `zupt-gui-5.2.10-portable.zupt`; ZIP is an internal CI artifact |
 | Fedora / RPM-based systems | `packaging/rpm/zupt.spec` | downstream RPM starting point |
@@ -199,7 +199,7 @@ DIST_DIR="$release_dir" RUN_CHECKS=1 packaging/build-deb.sh
 # Source and binary RPM using the openSUSE spec
 DIST_DIR="$release_dir" packaging/build-rpm.sh
 
-# Architecture-independent GUI DEB and noarch/source GUI RPM
+# Native Rust GUI DEB and matching binary/source GUI RPM
 DIST_DIR="$release_dir" packaging/build-gui-deb.sh
 DIST_DIR="$release_dir" packaging/build-gui-rpm.sh
 ```
@@ -221,12 +221,12 @@ Run the target's metadata and lint tools in addition to the script gates. A
 package built for one distribution release or architecture is not evidence for
 another.
 
-The GUI helpers package Python/Qt source rather than compiled application code.
-They check package contents and metadata, extract the payload, and compile the
-Python source for syntax. They do not install the package or run Qt. The separate
-native CI jobs install the GUI and matching `zupt` CLI, run the off-screen
-workflow tests, and remove both packages. Both stages must pass on the target
-distribution; a successful GUI DEB gate does not imply an RPM gate, or vice versa.
+The GUI helpers build native Rust executables, verify package metadata and
+extract the payload for an integration check against the matching CLI. The
+source RPM carries the checksummed offline GUI dependency closure. The
+portable source bundle uses that closure with its desktop launchers. Run
+the installed CLI and GUI off-screen on each target distribution and verify
+the license inventory before publication.
 
 ### Portable and native release artifacts
 
@@ -243,13 +243,13 @@ version, help and round-trip checks. `.zupt` stores file contents,
 not execute modes: after verifying the inventory and extracting, apply
 `chmod u+x` only to the selected `zupt` executable before running it.
 
-The `zupt-gui-5.2.10-portable.zupt` bundle is frontend source: it contains the GUI
-Python source, shell/macOS/Windows launchers, icons, provenance, changelog, and
-licenses, but no Python, Qt, CLI, or compiled runtime. The gate scans both the
-assembled and extracted trees, verifies an exact safe member allowlist, and
-runs the extracted launcher off-screen against the tested CLI.
-Invoke a verified shell launcher through `bash zupt-gui.sh`; do not assume
-extraction preserved its executable bit. This is not a self-contained binary.
+The portable source bundle built from this checkout contains the Rust GUI,
+QML, locked dependencies, launchers, artwork and notices. The gate scans the
+assembled and extracted trees, verifies their exact member inventories and
+compares extracted bytes with source. Build the verified extracted sources
+with Cargo offline and run the headless GUI/CLI check on the target host.
+Use `bash zupt-gui.sh` after building, since extraction restores file content
+without executable modes.
 
 The portable gate is implemented by `packaging/build-portable-gui.sh`, with
 `make test-portable-gui` regression controls and the `gui-portable` CI job.

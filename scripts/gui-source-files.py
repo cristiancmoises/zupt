@@ -41,6 +41,7 @@ def regular(root, name):
 def gui_sources(root):
     gui = Path("rust/gui")
     sources = {str(gui / name) for name in APPLICATION}
+    sources.add("gui/assets/zupt-icon.png")
     lock = tomllib.loads(regular(root, gui / "Cargo.lock").read_text(encoding="utf-8"))
     dependencies = set()
     for package in lock["package"]:

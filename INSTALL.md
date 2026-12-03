@@ -6,7 +6,7 @@ Platform and release qualification remain in progress. Release
 downloads and pinned recipe checksums below describe the published 5.2.10
 artifacts; they do not identify a published Rust migration release.
 
-This guide covers the ZUPT 5.2.10 CLI and optional Python GUI, using desktop
+This guide covers the ZUPT 5.2.10 CLI and optional desktop GUI, using desktop
 archive format 1.6. The canonical source is [GitHub](https://github.com/cristiancmoises/zupt).
 Obtain signed tags, official packages and `SHA256SUMS` from the
 [release page](https://github.com/cristiancmoises/zupt/releases), and select the
@@ -295,39 +295,31 @@ actually built and passed its tests.
 
 ## GUI
 
-The GUI invokes the `zupt` CLI; it does not replace the CLI or implement
-archive cryptography in Python. Install and verify the CLI first:
+This checkout builds a Rust/Qt desktop frontend and the matching Rust CLI.
+Use Rust 1.93 or newer, a C++ compiler, qmake and Qt 6 with Qt Quick Controls,
+Dialogs, Layouts and the platform plugin for your desktop. On Apple Silicon
+with Apple Clang 21, use Qt 6.11.1 or a later release containing the
+[Qt ARM yield intrinsic fix](https://github.com/qt/qtbase/blob/v6.11.1/src/corelib/thread/qyieldcpu.h).
 
 ```sh
-zupt --version
-python3 -m venv ~/.local/share/zupt-gui-venv
-~/.local/share/zupt-gui-venv/bin/pip install PySide6
-~/.local/share/zupt-gui-venv/bin/python gui/src/zupt_gui.py
+make gui
+ZUPT_BIN="$PWD/zupt" gui/zupt-gui --version
+QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software ZUPT_BIN="$PWD/zupt" gui/zupt-gui --selftest
+make check-gui
 ```
 
-The GUI can use PySide6 or PyQt6. Prefer a distribution-managed Qt binding when
-available. A package-specific installer may provide launchers and desktop
-integration; consult its release notes instead of assuming a particular GUI
-package version or filename.
+`make install-gui` installs the desktop executable, file-manager entry and
+notices into the selected prefix. For a private staged installation use
+`make DESTDIR=/absolute/path/to/staging PREFIX=/usr install-gui`. Install
+the matching CLI with `make install`.
 
-For the verified portable `.zupt` frontend, extract into a new directory and
-invoke its launcher through `bash`, since execute modes are not preserved:
-
-```sh
-zupt test zupt-gui-5.2.10-portable.zupt
-zupt extract -o gui-check zupt-gui-5.2.10-portable.zupt
-ZUPT_BIN=/absolute/path/to/verified/zupt \
-  bash gui-check/zupt-gui-5.2.10-portable/zupt-gui.sh
-```
-
-Use your external Python/Qt environment; the portable bundle does not ship
-Python, Qt or the CLI.
-
-For a headless sanity check:
+The published 5.2.10 portable frontend has its own instructions. For a Rust
+portable source bundle built from this checkout, verify the archive and
+follow its README.txt. Build from the extracted directory:
 
 ```sh
-python3 gui/src/zupt_gui.py --version
-python3 gui/src/zupt_gui.py --selftest
+cargo build --locked --offline --manifest-path rust/gui/Cargo.toml --features desktop --bin zupt-gui --release --target-dir build/rust
+ZUPT_BIN=/absolute/path/to/verified/zupt bash zupt-gui.sh
 ```
 
 ## Troubleshooting
@@ -341,12 +333,8 @@ printf '%s\n' "$PATH"
 
 If the GUI cannot find it, install the CLI in a directory on `PATH` or set
 `ZUPT_BIN` to its absolute path. `VAPTVUPT_BIN` remains a compatibility
-fallback. For Qt import failures, verify the same
-Python interpreter that starts the GUI:
-
-```sh
-python3 -c 'import PySide6.QtWidgets'
-```
+fallback. For graphical startup errors, check the selected Qt 6 installation
+and its runtime module paths with `qmake -query` and run the headless test above.
 
 For build failures, rerun with `V=1` and include the compiler target, full build
 command, and first error in the issue report. Do not attach credentials,

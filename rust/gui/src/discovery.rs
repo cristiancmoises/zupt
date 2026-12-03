@@ -33,17 +33,43 @@ impl Cli {
     }
 
     fn discover_from(paths: Vec<PathBuf>, require_banner: bool) -> io::Result<Self> {
+        let debug = ["ZUPT_DEBUG", "VAPTVUPT_DEBUG"]
+            .iter()
+            .any(|name| env::var_os(name).is_some_and(|value| !value.is_empty()));
+        let report = |path: &Path, message: &str| {
+            if debug {
+                eprintln!("  [discovery] {path:?}: {message}");
+            }
+        };
         let mut seen = HashSet::new();
         for candidate in paths {
-            let Ok(path) = candidate.canonicalize() else {
-                continue;
+            let path = match candidate.canonicalize() {
+                Ok(path) => path,
+                Err(error) => {
+                    report(
+                        &candidate,
+                        &format!("cannot resolve executable ({})", error.kind()),
+                    );
+                    continue;
+                }
             };
-            if !path.is_file() || !seen.insert(path.clone()) {
+            if !seen.insert(path.clone()) {
                 continue;
             }
-            let Ok((0, version)) = probe(&path, vec!["version".into()], Duration::from_secs(3))
-            else {
+            if !path.is_file() {
+                report(&path, "not a regular file");
                 continue;
+            }
+            let version = match probe(&path, vec!["version".into()], Duration::from_secs(3)) {
+                Ok((0, version)) => version,
+                Ok((status, _)) => {
+                    report(&path, &format!("version exited with status {status}"));
+                    continue;
+                }
+                Err(error) => {
+                    report(&path, &format!("version probe failed ({})", error.kind()));
+                    continue;
+                }
             };
             let capabilities = Capabilities::detect(&version, || {
                 probe(&path, vec!["help".into()], Duration::from_secs(5))
@@ -56,8 +82,10 @@ impl Cli {
                 capabilities,
             };
             if !require_banner || candidate.version_number() != "?" {
+                report(&candidate.executable, "selected CLI");
                 return Ok(candidate);
             }
+            report(&candidate.executable, "missing ZUPT version banner");
         }
         Err(io::Error::new(
             io::ErrorKind::NotFound,

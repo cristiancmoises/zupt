@@ -64,7 +64,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          foreach ($script in @('scripts/build-rust-windows.ps1', 'tests/test_windows_rust_products.ps1')) {
+          foreach ($script in @('scripts/build-rust-windows.ps1', 'scripts/build-rust-gui-windows.ps1', 'tests/inspect_windows_gui_runtime.ps1', 'tests/test_windows_rust_products.ps1')) {
             $tokens = $null
             $errors = $null
             [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD $script), [ref]$tokens, [ref]$errors) | Out-Null
@@ -737,6 +737,7 @@ jobs:
           $installation = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
           if ($LASTEXITCODE -ne 0 -or -not $installation) { throw 'MSVC installation not found' }
           & "$installation\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+          & ./tests/inspect_windows_gui_runtime.ps1
           $work = Join-Path $env:RUNNER_TEMP ("zupt-gui-" + [guid]::NewGuid().ToString('N'))
           New-Item -ItemType Directory -Path $work | Out-Null
           $env:CARGO_TARGET_DIR = Join-Path $work 'target'
@@ -760,13 +761,31 @@ jobs:
           & cargo build --locked --offline --manifest-path rust/gui/Cargo.toml --features desktop --bin zupt-gui
           if ($LASTEXITCODE -ne 0) { throw 'Rust GUI build failed' }
           $gui = Join-Path $env:CARGO_TARGET_DIR 'debug/zupt-gui.exe'
-          & $gui --version
-          if ($LASTEXITCODE -ne 0) { throw 'Rust GUI version check failed' }
-          & $gui --selftest
-          if ($LASTEXITCODE -ne 0) { throw 'Rust GUI event-loop self-test failed' }
-          $env:ZUPT_BIN = Join-Path $work 'missing-cli.exe'
-          & $gui --selftest
-          if ($LASTEXITCODE -ne 1) { throw 'Missing selected CLI was not rejected' }
+          # GUI subsystem executables need explicit redirected handles and exit waits.
+          foreach ($case in @(
+            @{ Name = 'version'; Argument = '--version'; ExitCode = 0; Pattern = '^zupt-gui ' },
+            @{ Name = 'selftest'; Argument = '--selftest'; ExitCode = 0; Pattern = 'selftest OK' },
+            @{ Name = 'missing-cli'; Argument = '--selftest'; ExitCode = 1; Pattern = 'GUI self-test failed' }
+          )) {
+            if ($case.Name -eq 'missing-cli') { $env:ZUPT_BIN = Join-Path $work 'missing-cli.exe' }
+            $stdout = Join-Path $work ($case.Name + '.stdout.txt')
+            $stderr = Join-Path $work ($case.Name + '.stderr.txt')
+            $process = Start-Process -FilePath $gui -ArgumentList $case.Argument -PassThru `
+              -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+            try {
+              if (-not $process.WaitForExit(60000)) {
+                $process.Kill($true)
+                $null = $process.WaitForExit(5000)
+                throw "GUI $($case.Name) timed out"
+              }
+              $process.Refresh()
+              $output = [IO.File]::ReadAllText($stdout) + [IO.File]::ReadAllText($stderr)
+              Write-Output $output
+              if ($process.ExitCode -ne $case.ExitCode -or $output -notmatch $case.Pattern) {
+                throw "GUI $($case.Name) returned an unexpected exit code or output"
+              }
+            } finally { $process.Dispose() }
+          }
           exit 0
       - name: Build and verify the full portable Rust GUI source on Linux
         if: runner.os == 'Linux'

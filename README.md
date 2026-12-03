@@ -4,7 +4,7 @@
 
 ZUPT is a backup archiver with VaptVupt compression and optional
 authenticated encryption. It archives files and directories in `.zupt`
-containers, supports multithreaded operation and provides a Python/Qt desktop
+containers, supports multithreaded operation and provides a Rust/Qt desktop
 interface.
 
 This development checkout builds the Rust CLI and C ABI SDK by default on
@@ -64,12 +64,12 @@ and additional options.
 
 ## Desktop interface
 
-Run `zupt-gui` after installing the desktop package. The GUI uses the local
-CLI and requires Python 3 with PySide6 or PyQt6. From a source checkout with
-those dependencies installed:
+The desktop application in this checkout uses Rust and Qt Quick. Install Rust
+1.93 or newer, a C++ compiler and Qt 6 development files, then run:
 
 ```sh
-ZUPT_BIN="$PWD/zupt" python3 gui/src/zupt_gui.py
+make gui
+ZUPT_BIN="$PWD/zupt" gui/zupt-gui
 ```
 
 See the [GUI guide](gui/README.md) for setup and desktop workflows.
@@ -96,7 +96,7 @@ These Make commands apply to Linux and macOS. For native Windows builds, see
 [the MSVC instructions](INSTALL.md#native-windows-development-build).
 Build artifacts use `build/rust`; set `RUST_TARGET_DIR` to use another location.
 `make c-reference` builds the independent C oracle in `build/c-reference/zupt`.
-`make IMPLEMENTATION=c` explicitly selects the C CLI and SDK. The Python/Qt
+`make IMPLEMENTATION=c` explicitly selects the C CLI and SDK. The Rust/Qt
 frontend continues to use the selected CLI.
 
 See [INSTALL.md](INSTALL.md#build-requirements) for requirements and installation.

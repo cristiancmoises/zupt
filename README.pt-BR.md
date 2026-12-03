@@ -6,7 +6,7 @@
 O ZUPT é um arquivador de backups com compressão VaptVupt e
 criptografia autenticada opcional. Reúne arquivos e diretórios em contêineres
 `.zupt`, oferece processamento com múltiplas threads e conta com uma interface
-de desktop em Python/Qt.
+de desktop em Rust/Qt.
 
 Esta árvore de desenvolvimento compila a CLI e a SDK com ABI C em Rust por
 padrão no Linux e no macOS. O Windows tem um script de compilação nativa com
@@ -65,12 +65,13 @@ pós-quântica e outras opções.
 
 ## Interface de desktop
 
-Execute `zupt-gui` após instalar o pacote da interface gráfica. A GUI usa a
-CLI local e precisa de Python 3 com PySide6 ou PyQt6. Em uma cópia do código-fonte
-com essas dependências instaladas:
+A interface deste checkout usa Rust e Qt Quick. Instale Rust 1.93 ou
+posterior, um compilador C++ e os arquivos de desenvolvimento do Qt 6.
+Compile e abra a interface com:
 
 ```sh
-ZUPT_BIN="$PWD/zupt" python3 gui/src/zupt_gui.py
+make gui
+ZUPT_BIN="$PWD/zupt" gui/zupt-gui
 ```
 
 Consulte o [guia da GUI](gui/README.md) para configuração e uso no desktop.
@@ -99,7 +100,7 @@ consulte as [instruções MSVC](INSTALL.md#native-windows-development-build).
 Os artefatos ficam em `build/rust`; `RUST_TARGET_DIR` seleciona outro local.
 `make c-reference` compila a referência C em `build/c-reference/zupt`.
 `make IMPLEMENTATION=c` seleciona explicitamente a CLI e a SDK em C.
-A interface Python/Qt continua usando a CLI selecionada.
+A interface Rust/Qt continua usando a CLI selecionada.
 
 Consulte os [requisitos de compilação](INSTALL.md#build-requirements).
 

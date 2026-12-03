@@ -99,6 +99,7 @@
            "gui/packaging/zupt-gui.desktop" "doc/zupt-gui.1" "gui/README.md"
            "gui/LICENSE-GUI" "gui/assets/README.md"
            "scripts/check-installed-docs.py" "scripts/publish-package.py"
+           "scripts/gui-source-files.py"
            "README.md" "README.pt-BR.md" "DOCUMENTACAO.pt-BR.md"
            "CHANGELOG.md" "SECURITY.md" "DISTRIBUTION.md" "AUDIT.md"
            "INSTALL.md" "THREAT_MODEL.md"

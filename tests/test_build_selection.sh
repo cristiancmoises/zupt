@@ -2,6 +2,14 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Exercise selection and publication without compiling either implementation.
 set -euo pipefail
+trap 'printf "Build-selection fixture failed at line %s\n" "$LINENO" >&2' ERR
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*)
+        # Keep the Linux/Darwin .so and .dylib link checks meaningful on MSYS2.
+        # Its default mode copies each link target into a new regular file.
+        export MSYS=winsymlinks:nativestrict CYGWIN=winsymlinks:nativestrict
+        ;;
+esac
 make_bin=${MAKE:-make}
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 work=$(mktemp -d "${TMPDIR:-/tmp}/zupt-build-selection.XXXXXXXX")
@@ -15,13 +23,17 @@ common=(--no-print-directory -s TARGET_MACHINE=x86_64-linux-gnu WITH_JASMIN=0
     WITH_SDK=0 WITH_PQBOX=0 CARGO=false CC=false RUST_TARGET=
     RUST_TARGET_DIR=rust/format/target SDK_BUILD_DIR=sdk/build)
 for name in zupt libzuptsdk.a libzuptsdk.so.1.0.0; do
-    printf 'rust %s\n' "$name" > "rust/format/target/release/$name"
+    rust_dir=rust/format/target/release
     if [[ $name == zupt ]]; then
         c_dir=build/c-reference
+        # MSYS2 uses a shebang when detecting executable text files.
+        printf '#!/bin/sh\n# rust CLI fixture\n' > "$rust_dir/$name"
+        printf '#!/bin/sh\n# C CLI fixture\n' > "$c_dir/$name"
     else
         c_dir=sdk/build/c-reference
+        printf 'rust %s\n' "$name" > "$rust_dir/$name"
+        printf 'c %s\n' "$name" > "$c_dir/$name"
     fi
-    printf 'c %s\n' "$name" > "$c_dir/$name"
     common+=(-o "$c_dir/$name")
 done
 common+=(-o rust -o rust-sdk -o rust-sdk-shared)
@@ -36,15 +48,24 @@ for impl in rust c rust; do
     if [[ $impl == c ]]; then args+=(IMPLEMENTATION=c); fi
     env -u IMPLEMENTATION MAKEFLAGS= "$make_bin" "${args[@]}" all sdk
     for name in zupt libzuptsdk.a libzuptsdk.so.1.0.0; do
-        out=sdk/build/$name
-        if [[ $name == zupt ]]; then out=zupt; fi
-        [[ $(cat "$out") == "$impl $name" ]]
+        if [[ $name == zupt ]]; then
+            out=zupt
+            c_dir=build/c-reference
+        else
+            out=sdk/build/$name
+            c_dir=sdk/build/c-reference
+        fi
+        expected=$rust_dir/$name
+        if [[ $impl == c ]]; then expected=$c_dir/$name; fi
+        cmp "$expected" "$out"
     done
-    [[ -x zupt && -L sdk/build/libzuptsdk.so && -L sdk/build/libzuptsdk.so.1 ]]
+    [[ -x zupt ]]
+    [[ -L sdk/build/libzuptsdk.so ]]
+    [[ -L sdk/build/libzuptsdk.so.1 ]]
     cmp sdk/build/libzuptsdk.so sdk/build/libzuptsdk.so.1.0.0
 done
 env -u IMPLEMENTATION MAKEFLAGS= "$make_bin" "${common[@]}" c-reference
-[[ $(cat zupt) == 'rust zupt' ]]
+cmp "$rust_dir/zupt" zupt
 if "$make_bin" -s IMPLEMENTATION=unknown all > invalid.log 2>&1; then exit 1; fi
 grep -q 'IMPLEMENTATION must be rust or c' invalid.log
 if "$make_bin" -s RUST_TARGET=x86_64-pc-windows-gnu rust-platform > target.log 2>&1; then exit 1; fi

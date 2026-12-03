@@ -97,7 +97,7 @@ In the current checkout, `make sdk` builds the Rust C ABI library and
 `make c-reference` builds an independent C compatibility oracle.
 `make IMPLEMENTATION=c` selects the retained C implementation. Its optional
 external SDK/PQBOX providers must be supplied by the operating system.
-The Python/Qt frontend continues to use the selected CLI.
+The Rust/Qt frontend uses the selected CLI.
 
 For an installation staging directory:
 
@@ -231,13 +231,13 @@ The comparison checks contents, not executable permissions. Restore only known,
 verified source modes before running build helpers.
 ## GUI workflow
 
-The GUI is a Python/Qt frontend around the local `zupt` executable. Install the
-CLI first, then install PyQt6 or PySide6 from the operating system. From a
-source checkout:
+The Rust desktop frontend runs the local `zupt` executable. Install Rust
+1.93 or later, a C++ compiler and Qt 6 development files with Quick Controls,
+Dialogs and Layouts. From a source checkout:
 
 ```sh
-export ZUPT_BIN="$(command -v zupt)"
-python3 gui/src/zupt_gui.py
+make gui
+ZUPT_BIN="$PWD/zupt" gui/zupt-gui
 ```
 
 The GUI does not bypass CLI verification. Use a new destination directory for
@@ -329,14 +329,14 @@ env ZUPT_BIN="$PWD/zupt" DIST_DIR="$release_dir" bash packaging/build-portable-g
 ```
 
 The helper checks the matching CLI, requests unencrypted VaptVupt level 9, tests
-the container and verifies the exact 20-file inventory. Both user guides remain
+the container and verifies every member against the locked GUI dependency inventory and selected application and documentation files. Both user guides remain
 under `docs/`; SECURITY, DISTRIBUTION, AUDIT, INSTALL and THREAT_MODEL remain in
 the bundle root. It scans both source trees and compares all extracted bytes. It
 writes the `.zupt`, its SHA-256 sidecar and a retained `.extracted` directory.
 Existing output targets are refused. A publication error can leave verified
 partial outputs for inspection; the helper does not delete final paths that
 another process may have replaced. This local rehearsal is not a signed release
-or native package approval. Python, Qt and the independently tested CLI remain
+or native package approval. Rust 1.93+, Qt 6 and the independently tested CLI remain
 external dependencies. Source-header and test-script links still require the
 checkout; this is not a complete offline copy of the repository documentation.
 Run an extracted shell launcher through `bash`, not by assuming executable
@@ -455,7 +455,7 @@ for prerequisites and checks outside that profile.
   never add the password to the command line.
 - A failed `zupt test`: preserve the original archive and log, then restore
   from a known-good copy. Do not disable integrity checks for a new backup.
-- A GUI startup error: verify `python3`, one supported Qt binding and
+- A GUI startup error: check the Qt 6 runtime, its QML modules and
   `ZUPT_BIN`; run the CLI directly to separate frontend issues from archive
   issues.
 - An openSUSE dependency or signature error: refresh repository metadata and

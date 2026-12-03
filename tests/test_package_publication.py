@@ -65,6 +65,50 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual(self.package.read_bytes(), b"package bytes\n")
         self.assert_no_staging()
 
+    def test_cli_can_publish_an_executable_artifact(self):
+        self.package.chmod(0o755)
+        result = subprocess.run(
+            [
+                sys.executable,
+                str(SCRIPT),
+                "--executable",
+                str(self.fd),
+                str(self.dist),
+                str(self.package),
+            ],
+            pass_fds=(self.fd,),
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        published = self.dist / self.package.name
+        self.assertEqual(stat.S_IMODE(published.stat().st_mode), 0o755)
+        self.assertEqual(published.read_bytes(), b"package bytes\n")
+        self.assert_no_staging()
+
+    def test_executable_option_is_rejected_for_directory_check(self):
+        result = subprocess.run(
+            [
+                sys.executable,
+                str(SCRIPT),
+                "--check-directory",
+                "--executable",
+                str(self.fd),
+                str(self.dist),
+            ],
+            pass_fds=(self.fd,),
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(
+            "directory check does not accept publication options", result.stderr
+        )
+
     def test_existing_entry_types_are_never_replaced(self):
         output = self.dist / "zupt.deb"
         sentinel = self.root / "sentinel"

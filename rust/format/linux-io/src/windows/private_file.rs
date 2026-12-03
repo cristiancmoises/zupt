@@ -693,6 +693,65 @@ fn make_unicode(wide: &mut [u16]) -> io::Result<UnicodeString> {
     })
 }
 
+pub(super) fn reopen_directory_for_enumeration(directory: &File) -> io::Result<File> {
+    // An empty name relative to the pinned directory opens that same directory
+    // as a new synchronous file object with an independent enumeration cursor.
+    let mut object_name = UnicodeString {
+        length: 0,
+        maximum_length: 0,
+        buffer: ptr::null_mut(),
+    };
+    let mut attributes = ObjectAttributes {
+        length: std::mem::size_of::<ObjectAttributes>() as u32,
+        root_directory: directory.as_raw_handle() as Handle,
+        object_name: &mut object_name,
+        attributes: OBJ_CASE_INSENSITIVE,
+        security_descriptor: ptr::null_mut(),
+        security_quality_of_service: ptr::null_mut(),
+    };
+    let mut io_status = IoStatusBlock {
+        status: IoStatusValue { status: 0 },
+        information: 0,
+    };
+    let mut handle = ptr::null_mut();
+    // SAFETY: all NT structures and the UTF-16 name remain live for the call;
+    // the pinned root handle scopes resolution and NtCreateFile returns an owned handle.
+    #[expect(
+        unsafe_code,
+        reason = "reopen a pinned directory relative to its handle"
+    )]
+    let status = unsafe {
+        nt_create_file(
+            &mut handle,
+            FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES | SYNCHRONIZE,
+            &mut attributes,
+            &mut io_status,
+            ptr::null_mut(),
+            0,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            FILE_OPEN,
+            FILE_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT | FILE_OPEN_REPARSE_POINT,
+            ptr::null_mut(),
+            0,
+        )
+    };
+    if status < 0 {
+        return Err(io::Error::other(format!(
+            "NtCreateFile relative directory reopen failed with NTSTATUS 0x{:08X}",
+            status as u32
+        )));
+    }
+    if handle.is_null() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "NtCreateFile relative directory reopen returned a null handle",
+        ));
+    }
+    // SAFETY: NtCreateFile returned a new owned handle, transferred to File.
+    #[expect(unsafe_code, reason = "take ownership of the reopened handle")]
+    Ok(unsafe { File::from_raw_handle(handle) })
+}
+
 fn open_relative(
     parent: &File,
     name: &std::ffi::OsStr,

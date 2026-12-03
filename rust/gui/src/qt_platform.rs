@@ -10,6 +10,8 @@ cpp! {{
     #include <QtCore/QObject>
     #include <QtCore/QVariant>
     #include <QtGui/QGuiApplication>
+    #include <QtGui/QIcon>
+    #include <QtGui/QPixmap>
     #include <QtGui/QScreen>
     #include <QtGui/QWindow>
     #include <QtQml/QQmlApplicationEngine>
@@ -39,6 +41,18 @@ pub fn local_path(url: QUrl) -> QString {
     unsafe {
         cpp!([url as "QUrl"] -> QString as "QString" {
             return url.isLocalFile() ? url.toLocalFile() : QString();
+        })
+    }
+}
+
+pub fn set_application_icon() -> bool {
+    // Called after QApplication exists and the icon resources are registered.
+    unsafe {
+        cpp!([] -> bool as "bool" {
+            const QPixmap pixmap(QStringLiteral(":/zupt/icons/zupt-icon.png"));
+            if (pixmap.isNull()) return false;
+            QGuiApplication::setWindowIcon(QIcon(pixmap));
+            return true;
         })
     }
 }

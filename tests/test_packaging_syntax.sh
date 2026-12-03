@@ -200,15 +200,19 @@ if [[ $version == 5.2.10 ]]; then
     fi
 fi
 
+# Runtime package versions are derived from the same source header.
+# shellcheck disable=SC2016
 if grep -Fqx "VERSION=\${VERSION:-$version}" install.sh && \
-   has_exact_line_crlf_safe \
-       "if not defined VERSION set \"VERSION=$version\"" \
-       gui/packaging/windows/build-windows.bat && \
-   grep -Fqx "Depends: python3 (>= 3.9), python3-pyqt6 | python3-pyside6.qtwidgets, zupt (= $version)" \
-       gui/packaging/deb/control; then
-    pass 'installer and static GUI package defaults match the upstream version'
+   grep -Fq 'scripts\build-rust-gui-windows.ps1' gui/packaging/windows/build-windows.bat && \
+   has_exact_line_crlf_safe 'if (-not $Version) { $Version = $sourceVersion }' scripts/build-rust-gui-windows.ps1 && \
+   grep -Fq 'Requested installer version differs from include/zupt.h' scripts/build-rust-gui-windows.ps1 && \
+   grep -Fqx "Version: $version" gui/packaging/deb/control && \
+   grep -Fqx 'Architecture: any' gui/packaging/deb/control && \
+   grep -Fq 'zupt (= ${binary:Version})' gui/packaging/deb/control && \
+   ! grep -Eq 'python3|pyside|pyqt' gui/packaging/deb/control; then
+    pass 'native GUI package versions derive from or match the source header'
 else
-    fail 'installer or static GUI package defaults do not match the upstream version'
+    fail 'native GUI package version or runtime metadata is inconsistent'
 fi
 
 if grep -En 'REPLACE_AFTER|REPLACE_WITH|sha256sums=\(.SKIP.|base32 .REPLACE' \
@@ -419,14 +423,18 @@ else
     fail 'openSUSE handoff omits or does not validate a public legal file'
 fi
 
-if grep -Fq 'PYTHON-NOTICE.txt' gui/packaging/windows/build-windows.bat && \
-   grep -Fq 'PYINSTALLER-NOTICE.txt' gui/packaging/windows/build-windows.bat && \
-   grep -Fq 'QT-NOTICE.txt' gui/packaging/windows/build-windows.bat && \
-   grep -Fq 'PYSIDE6-NOTICE.txt' gui/packaging/windows/build-windows.bat && \
-   grep -Fq 'PYQT6-NOTICE.txt' gui/packaging/windows/build-windows.bat; then
-    pass 'downstream Windows GUI helper requires every runtime notice class'
+# Compare the PowerShell variable references literally.
+# shellcheck disable=SC2016
+if grep -Fq 'QT-NOTICE.txt' scripts/build-rust-gui-windows.ps1 && \
+   grep -Fq 'MSVC-RUNTIME-NOTICE.txt' scripts/build-rust-gui-windows.ps1 && \
+   grep -Fq 'Assert-NonemptyFile (Join-Path $noticeInput $notice)' scripts/build-rust-gui-windows.ps1 && \
+   grep -Fq 'Qt 6.8 SBOM SPDX files are missing' scripts/build-rust-gui-windows.ps1 && \
+   grep -Fq 'Qt license texts are missing' scripts/build-rust-gui-windows.ps1 && \
+   grep -Fq 'Copy-RustDependencyLicenses' scripts/build-rust-gui-windows.ps1 && \
+   grep -Fq 'RUST-DEPENDENCY-NOTICE.txt' scripts/build-rust-gui-windows.ps1; then
+    pass 'native Windows GUI helper requires Qt, MSVC and Rust runtime provenance'
 else
-    fail 'downstream Windows GUI helper permits incomplete runtime notices'
+    fail 'native Windows GUI helper permits incomplete runtime provenance'
 fi
 
 if grep -Fqx '  macOS:    bash zupt-gui.command' packaging/portable/README.txt && \

@@ -292,9 +292,13 @@ fn plaintext_nested_unicode_options_names_info_extract_and_verify() -> io::Resul
     .command(&cli.capabilities, None)
     .expect("could not build compression command");
     let desktop = Desktop::new(Arc::clone(&cli));
-    assert_success(
-        finish_operation(&desktop, Slot::Compress, vec![compression]),
-        "plaintext compression",
+    let compression_result =
+        finish_operation_with_events(&desktop, Slot::Compress, vec![compression]);
+    assert_eq!(
+        (compression_result.0, compression_result.1),
+        (0, None),
+        "plaintext compression failed; synthetic fixture events: {:?}",
+        compression_result.2
     );
     assert!(regular_file(&archive));
 
@@ -427,8 +431,22 @@ fn password_stdin_roundtrip_never_appears_in_events() -> io::Result<()> {
         !events_contain(&result.2, PASSWORD),
         "password leaked in events"
     );
-    let restored = fs::read(output.join(input.file_name().unwrap()))?;
-    assert_eq!(restored, payload);
+    // Absolute inputs retain their normal path components in the archive.
+    // Extraction removes the root/drive prefix, rather than flattening to a leaf.
+    let expected_path: PathBuf = input
+        .components()
+        .filter_map(|component| match component {
+            std::path::Component::Normal(name) => Some(name),
+            _ => None,
+        })
+        .collect();
+    let mut restored = BTreeMap::new();
+    collect_files(&output, Path::new(""), &mut restored)?;
+    assert_eq!(
+        restored,
+        BTreeMap::from([(expected_path, payload.to_vec())]),
+        "password extraction changed the member path or contents"
+    );
     let _ = desktop.cancel_and_join_all(Duration::from_secs(3));
     Ok(())
 }

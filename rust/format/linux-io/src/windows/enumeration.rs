@@ -5,10 +5,7 @@ use std::{
     ffi::c_void,
     fs::File,
     io,
-    os::windows::{
-        ffi::OsStringExt,
-        io::{AsRawHandle, FromRawHandle},
-    },
+    os::windows::{ffi::OsStringExt, io::AsRawHandle},
     path::{Component, Path},
 };
 
@@ -18,16 +15,10 @@ const FILE_NAMES_INFORMATION_CLASS: i32 = 12;
 const STATUS_NO_MORE_FILES: i32 = 0x8000_0006u32 as i32;
 const STATUS_PENDING: i32 = 0x0000_0103;
 const DIRECTORY_BUFFER_BYTES: usize = 64 * 1024;
-const FILE_LIST_DIRECTORY: u32 = 0x0000_0001;
-const FILE_READ_ATTRIBUTES: u32 = 0x0000_0080;
-const SYNCHRONIZE: u32 = 0x0010_0000;
-const FILE_SHARE_READ: u32 = 0x0000_0001;
-const FILE_SHARE_WRITE: u32 = 0x0000_0002;
-const FILE_SHARE_DELETE: u32 = 0x0000_0004;
+#[cfg(test)]
 const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
 #[cfg(test)]
 const FILE_FLAG_OVERLAPPED: u32 = 0x4000_0000;
-const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
 const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x0000_0010;
 const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0000_0400;
 const FILE_ATTRIBUTE_TAG_INFO_CLASS: i32 = 9;
@@ -49,7 +40,7 @@ type ApcRoutine = unsafe extern "system" fn(*mut c_void, *mut IoStatusBlock, u32
 #[link(name = "ntdll")]
 #[expect(
     unsafe_code,
-    reason = "Windows directory iteration uses NtQueryDirectoryFile"
+    reason = "query directory entries from a synchronous pinned handle"
 )]
 unsafe extern "system" {
     #[link_name = "NtQueryDirectoryFile"]
@@ -69,18 +60,8 @@ unsafe extern "system" {
 }
 
 #[link(name = "kernel32")]
-#[expect(
-    unsafe_code,
-    reason = "reopen a pinned directory as a synchronous Windows handle"
-)]
+#[expect(unsafe_code, reason = "verify the reopened directory's type")]
 unsafe extern "system" {
-    #[link_name = "ReOpenFile"]
-    fn re_open_file(
-        original: Handle,
-        desired_access: u32,
-        share_mode: u32,
-        flags_and_attributes: u32,
-    ) -> Handle;
     #[link_name = "GetFileInformationByHandleEx"]
     fn get_file_information_by_handle_ex(
         handle: Handle,
@@ -91,24 +72,14 @@ unsafe extern "system" {
 }
 
 fn synchronous_directory(directory: &File) -> io::Result<File> {
-    // ReOpenFile creates a fresh synchronous file object, independent of the
-    // caller's cursor and any FILE_FLAG_OVERLAPPED mode on its handle.
-    #[expect(unsafe_code, reason = "reopen the existing directory handle")]
-    let handle = unsafe {
-        re_open_file(
-            directory.as_raw_handle() as Handle,
-            FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES | SYNCHRONIZE,
-            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-            FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
-        )
-    };
-    if handle.is_null() || handle == (-1isize as Handle) {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: ReOpenFile returned a new owned handle, transferred to File.
-    #[expect(unsafe_code, reason = "take ownership of the reopened handle")]
-    let reopened = unsafe { File::from_raw_handle(handle) };
-    if super::file_identity(&reopened)? != super::file_identity(directory)? {
+    let reopened = super::private_file::reopen_directory_for_enumeration(directory)?;
+    let expected_identity = super::file_identity(directory).map_err(|error| {
+        io::Error::new(error.kind(), format!("inspect pinned directory: {error}"))
+    })?;
+    let actual_identity = super::file_identity(&reopened).map_err(|error| {
+        io::Error::new(error.kind(), format!("inspect reopened directory: {error}"))
+    })?;
+    if actual_identity != expected_identity {
         return Err(io::Error::other(
             "directory identity changed while reopening",
         ));
@@ -128,7 +99,11 @@ fn synchronous_directory(directory: &File) -> io::Result<File> {
         )
     };
     if queried == 0 {
-        return Err(io::Error::last_os_error());
+        let error = io::Error::last_os_error();
+        return Err(io::Error::new(
+            error.kind(),
+            format!("inspect reopened directory type: {error}"),
+        ));
     }
     if tag.attributes & FILE_ATTRIBUTE_DIRECTORY == 0
         || tag.attributes & FILE_ATTRIBUTE_REPARSE_POINT != 0
@@ -378,6 +353,24 @@ mod tests {
         file.read_to_end(&mut bytes)?;
         assert_eq!(bytes, b"pinned Windows bytes");
         assert!(open_regular_beneath(&root, Path::new("../sibling")).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn enumerates_a_directory_created_with_ntcreatefile() -> io::Result<()> {
+        let fixture = Fixture::new()?;
+        let parent = super::super::open_existing_directory(&fixture.0)?;
+        let directory =
+            super::super::create_private_directory(&parent, std::ffi::OsStr::new("private"))?;
+        let _payload =
+            super::super::create_private_file(&directory, std::ffi::OsStr::new("payload"))?;
+
+        let mut names = Vec::new();
+        visit_directory_entries(&directory, |name| {
+            names.push(name);
+            Ok(())
+        })?;
+        assert_eq!(names, vec!["payload"]);
         Ok(())
     }
 
