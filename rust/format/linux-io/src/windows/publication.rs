@@ -6,7 +6,7 @@ use std::{
     ffi::{c_void, OsStr},
     fs::File,
     io,
-    os::windows::io::AsRawHandle,
+    os::windows::{ffi::OsStrExt, io::AsRawHandle},
     path::{Component, Path, PathBuf, Prefix},
 };
 
@@ -65,7 +65,7 @@ impl Drop for StagedFile {
 #[repr(C)]
 struct FileAttributeTagInfo {
     attributes: u32,
-    _reparse_tag: u32,
+    reparse_tag: u32,
 }
 
 #[repr(C)]
@@ -497,7 +497,7 @@ pub fn replacement_state(file: &File) -> io::Result<Replacement> {
 fn query_tag(file: &File) -> io::Result<FileAttributeTagInfo> {
     let mut tag = FileAttributeTagInfo {
         attributes: 0,
-        _reparse_tag: 0,
+        reparse_tag: 0,
     };
     // SAFETY: `tag` is the output structure for class 9.
     #[expect(
