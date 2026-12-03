@@ -294,6 +294,10 @@ TestCase {
 
     function test_restore_defaults_to_cancel_until_explicit_confirmation() {
         control("mainTabBar").currentIndex = 4;
+        compare(control("restoreTargetPath").label,
+                Qt.platform.os === "windows" ? "Restore image file" : "Restore image file or device");
+        compare(control("restoreTargetPath").placeholder,
+                Qt.platform.os === "windows" ? "output.img" : "output.img or a device path");
         control("restoreArchivePath").text = "/tmp/restore.zupt";
         control("restoreTargetPath").text = "/tmp/target.img";
         control("restorePassword").text = "restore secret";

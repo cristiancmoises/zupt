@@ -1003,7 +1003,9 @@ ApplicationWindow {
                     width: diskScroll.availableWidth
                     spacing: 14
                     Label {
-                        text: "Full-disk or partition backup and restore."
+                        text: Qt.platform.os === "windows"
+                              ? "Back up a disk or partition, or restore an image file."
+                              : "Full-disk or partition backup and restore."
                         color: "#a6bbc4"
                         Accessible.name: text
                     }
@@ -1018,7 +1020,7 @@ ApplicationWindow {
                                 Layout.fillWidth: true
                                 backend: root.backend
                                 label: "Backup source"
-                                placeholder: "/dev/sdX or disk.img"
+                                placeholder: "disk.img or a device path"
                                 mode: "open"
                             }
                             PathPicker {
@@ -1076,7 +1078,7 @@ ApplicationWindow {
                         }
                     }
                     GroupBox {
-                        title: "Restore — archive to device or file"
+                        title: Qt.platform.os === "windows" ? "Restore — archive to image file" : "Restore — archive to image or device"
                         Layout.fillWidth: true
                         ColumnLayout {
                             anchors.fill: parent
@@ -1095,8 +1097,8 @@ ApplicationWindow {
                                 objectName: "restoreTargetPath"
                                 Layout.fillWidth: true
                                 backend: root.backend
-                                label: "Restore target device or file"
-                                placeholder: "/dev/sdX or output.img"
+                                label: Qt.platform.os === "windows" ? "Restore image file" : "Restore image file or device"
+                                placeholder: Qt.platform.os === "windows" ? "output.img" : "output.img or a device path"
                                 mode: "save"
                             }
                             TextField {

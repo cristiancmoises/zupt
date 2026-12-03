@@ -267,6 +267,7 @@ all: $(TARGET)
 
 # Check both toolchains before building or publishing a native Rust product.
 # GCC and rustc may spell the vendor component differently (or omit it).
+# Fedora's x86_64 GCC abbreviates x86_64-redhat-linux-gnu to x86_64-redhat-linux.
 .PHONY: rust rust-platform c-reference force-selection audit-rust-format
 rust-platform:
 ifneq ($(filter 1,$(WITH_SDK) $(WITH_PQBOX) $(WITH_JASMIN)),)
@@ -276,7 +277,7 @@ endif
 		if [ -z "$$target" ]; then target=$$($(RUSTC) -vV | sed -n 's/^host: //p'); fi; \
 		case "$$target" in *-linux-gnu*|*-linux-musl*|*-apple-darwin) ;; \
 		  *) echo "Rust requires a supported Linux or macOS target (got '$$target')" >&2; exit 2 ;; esac; \
-		cc_tuple=$$(printf '%s\n' "$(TARGET_MACHINE)" | sed -e 's/-[^-]*-linux-/-linux-/' -e 's/^arm64-/aarch64-/' -e 's/-apple-darwin[0-9.]*$$/-apple-darwin/'); \
+		cc_tuple=$$(printf '%s\n' "$(TARGET_MACHINE)" | sed -e 's/^x86_64-redhat-linux$$/x86_64-linux-gnu/' -e 's/-[^-]*-linux-/-linux-/' -e 's/^arm64-/aarch64-/' -e 's/-apple-darwin[0-9.]*$$/-apple-darwin/'); \
 		rust_tuple=$$(printf '%s\n' "$$target" | sed -e 's/-[^-]*-linux-/-linux-/' -e 's/^arm64-/aarch64-/' -e 's/-apple-darwin[0-9.]*$$/-apple-darwin/'); \
 		test "$$cc_tuple" = "$$rust_tuple" || { \
 			echo "CC target $(TARGET_MACHINE) and Rust target $$target differ; set CC and RUST_TARGET for a matching native ABI" >&2; exit 2; }

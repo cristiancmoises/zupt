@@ -73,15 +73,23 @@ grep -q 'Rust requires a supported Linux' target.log
 if "$make_bin" -s RUST_TARGET=aarch64-unknown-linux-gnu \
     TARGET_MACHINE=x86_64-linux-gnu rust-platform > target.log 2>&1; then exit 1; fi
 grep -q 'CC target .* and Rust target .* differ' target.log
-# Native Apple clang and Rust spell ARM64 differently; OS and CPU must match.
-for pair in 'arm64-apple-darwin25.1 aarch64-apple-darwin' \
+# Fedora GCC abbreviates its native GNU/Linux target. Apple names ARM64 differently.
+for pair in 'x86_64-redhat-linux x86_64-unknown-linux-gnu' \
+    'x86_64-redhat-linux-gnu x86_64-unknown-linux-gnu' \
+    'x86_64-alpine-linux-musl x86_64-unknown-linux-musl' \
+    'arm64-apple-darwin25.1 aarch64-apple-darwin' \
     'aarch64-apple-darwin aarch64-apple-darwin' \
     'x86_64-apple-darwin24.6 x86_64-apple-darwin'; do
     read -r cc_target rust_target <<< "$pair"
     "$make_bin" -s CC=false TARGET_MACHINE="$cc_target" RUST_TARGET="$rust_target" \
         WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0 rust-platform
 done
-for pair in 'x86_64-apple-darwin25.1 aarch64-apple-darwin' \
+for pair in 'x86_64-redhat-linux x86_64-unknown-linux-musl' \
+    'x86_64-redhat-linux aarch64-unknown-linux-gnu' \
+    'x86_64-redhat-linux x86_64-unknown-linux-gnux32' \
+    'x86_64-alpine-linux-musl x86_64-unknown-linux-gnu' \
+    'x86_64-unknown-linux x86_64-unknown-linux-gnu' \
+    'x86_64-apple-darwin25.1 aarch64-apple-darwin' \
     'aarch64-linux-gnu aarch64-apple-darwin'; do
     read -r cc_target rust_target <<< "$pair"
     if "$make_bin" -s CC=false TARGET_MACHINE="$cc_target" RUST_TARGET="$rust_target" \
