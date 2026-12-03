@@ -27,6 +27,8 @@
       zupt = pkgs.stdenv.mkDerivation {
         pname = "zupt";
         inherit version src;
+        # Backport the benchmark workspace test to this pinned source.
+        patches = [ ./benchmark-temp-parent.patch ];
         nativeBuildInputs = tools ++ (with pkgs; [ git file gnutar rustfmt clippy ]);
         dontConfigure = true;
         doCheck = true;

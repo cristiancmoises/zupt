@@ -187,7 +187,7 @@ jobs:
             $name = [System.IO.Path]::GetFileNameWithoutExtension($source)
             $binary = Join-Path $work "$name.exe"
             $object = Join-Path $work "$name.obj"
-            & cl.exe /nologo /std:c11 /MD /W4 /D_CRT_SECURE_NO_WARNINGS /Isdk/include $source $library @nativeLibraries "/Fe$binary" "/Fo$object"
+            & cl.exe /nologo /std:c11 /MD /W4 /D_CRT_SECURE_NO_WARNINGS /Isdk/include $source $library "/Fe$binary" "/Fo$object" /link @nativeLibraries
             if ($LASTEXITCODE -ne 0) { throw "C caller $name build failed: $LASTEXITCODE" }
             & $binary
             if ($LASTEXITCODE -ne 0) { throw "C caller $name failed: $LASTEXITCODE" }

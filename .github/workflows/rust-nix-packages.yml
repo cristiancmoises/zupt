@@ -6,7 +6,7 @@ on:
     branches:
       - 'rust-migration/**'
     paths:
-      - 'packaging/nix/flake.nix'
+      - 'packaging/nix/**'
       - '.github/workflows/rust-nix-packages.yml'
   workflow_dispatch:
 

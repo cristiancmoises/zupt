@@ -54,7 +54,8 @@ try {
     if ($notes.Count -ne 1) { throw 'Expected one native library list from rustc' }
     $nativeLibraries = @($notes[0].Matches[0].Groups[1].Value -split '\s+')
     foreach ($library in $nativeLibraries) {
-        if ($library -notmatch '^[A-Za-z0-9_.-]+\.lib$') {
+        # Rust 1.93 selects its static CRT with this linker directive.
+        if ($library -notmatch '^[A-Za-z0-9_.-]+\.lib$' -and $library -cne '/defaultlib:libcmt') {
             throw 'Unexpected system library argument from rustc'
         }
     }
