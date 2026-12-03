@@ -142,6 +142,10 @@ jobs:
             -L"$stage/usr/local/lib" -lzuptsdk -Wl,-rpath,"$stage/usr/local/lib" -o "$stage/installed-sdk-abi"
           "$stage/installed-sdk-abi"
 
+      - name: Provision Python 3.13 for SDK callers
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
       - name: macOS Python callers against the Rust SDK
         if: runner.os == 'macOS'
         timeout-minutes: 5

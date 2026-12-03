@@ -31,9 +31,10 @@ for out in zupt sdk/build/libzuptsdk.a sdk/build/libzuptsdk.so.1.0.0; do
     printf 'stale\n' > "$out"
 done
 for impl in rust c rust; do
-    args=()
+    # Bash 3.2 treats an empty array as unset under nounset.
+    args=("${common[@]}")
     if [[ $impl == c ]]; then args+=(IMPLEMENTATION=c); fi
-    env -u IMPLEMENTATION MAKEFLAGS= "$make_bin" "${common[@]}" "${args[@]}" all sdk
+    env -u IMPLEMENTATION MAKEFLAGS= "$make_bin" "${args[@]}" all sdk
     for name in zupt libzuptsdk.a libzuptsdk.so.1.0.0; do
         out=sdk/build/$name
         if [[ $name == zupt ]]; then out=zupt; fi

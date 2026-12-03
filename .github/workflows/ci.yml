@@ -155,6 +155,22 @@ jobs:
         run: make CC=${{ matrix.cc }} V=1 WITH_SDK=0 WITH_PQBOX=0 test-all
       - name: In-tree SDK atomic key-save regression
         run: make CC=${{ matrix.cc }} V=1 sdk-test
+      - name: Provision Python 3.13 for SDK callers
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+      - name: Python callers against the Rust SDK
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d "${RUNNER_TEMP}/zupt-python.XXXXXX")
+          python3 -m venv "$work/venv"
+          "$work/venv/bin/python" -m pip --isolated install \
+            --disable-pip-version-check --only-binary=:all: --require-hashes \
+            -r sdk/tests/requirements.txt
+          "$work/venv/bin/python" -B sdk/tests/test_python_loader.py
+          ZUPTSDK_LIBRARY="$PWD/sdk/build/libzuptsdk.so.1" \
+            "$work/venv/bin/python" -B sdk/tests/test_python.py
       - name: Functional test of the built CLI
         run: bash scripts/test-installed-zupt.sh "$PWD/zupt"
 

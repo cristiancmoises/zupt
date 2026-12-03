@@ -379,13 +379,14 @@ pub fn open_raw_device(path: &Path) -> io::Result<RawDevice> {
     )]
     let file = unsafe { File::from_raw_handle(raw_handle as RawHandle) };
 
-    if volume {
-        allow_extended_dasd_io(&file)?;
-    }
-    set_position_zero(&file)?;
-    let identity = query_identity(&file)?;
-    let capacity = query_capacity(&file)?;
-    let geometry = query_geometry(&file, capacity)?;
+    let (identity, capacity, geometry) = configure_open_device(
+        volume,
+        || allow_extended_dasd_io(&file),
+        || set_position_zero(&file),
+        || query_identity(&file),
+        || query_capacity(&file),
+        |capacity| query_geometry(&file, capacity),
+    )?;
     let reader = AlignedReader::new(capacity, geometry)?;
     Ok(RawDevice {
         file,
@@ -394,6 +395,24 @@ pub fn open_raw_device(path: &Path) -> io::Result<RawDevice> {
         geometry,
         reader,
     })
+}
+
+fn configure_open_device(
+    volume: bool,
+    allow_extended_dasd_io: impl FnOnce() -> io::Result<()>,
+    set_position_zero: impl FnOnce() -> io::Result<()>,
+    query_identity: impl FnOnce() -> io::Result<RawDeviceIdentity>,
+    query_capacity: impl FnOnce() -> io::Result<u64>,
+    query_geometry: impl FnOnce(u64) -> io::Result<SectorGeometry>,
+) -> io::Result<(RawDeviceIdentity, u64, SectorGeometry)> {
+    if volume {
+        allow_extended_dasd_io()?;
+    }
+    set_position_zero()?;
+    let identity = query_identity()?;
+    let capacity = query_capacity()?;
+    let geometry = query_geometry(capacity)?;
+    Ok((identity, capacity, geometry))
 }
 
 fn parse_device_path(path: &[u16]) -> io::Result<DevicePath> {
@@ -837,11 +856,12 @@ fn invalid_data(message: &'static str) -> io::Error {
 #[cfg(test)]
 mod tests {
     use super::{
-        capacity_from_result, drive_letter, identity_from_result, is_local_drive_type,
-        normalized_volume_root, parse_device_path, validate_geometry, AlignedReader, DevicePath,
-        LengthInformation, SectorGeometry, StorageDeviceNumber, ALIGNED_READ_SIZE, DRIVE_FIXED,
+        capacity_from_result, configure_open_device, drive_letter, identity_from_result,
+        is_local_drive_type, normalized_volume_root, parse_device_path, validate_geometry,
+        AlignedReader, DevicePath, LengthInformation, RawDeviceIdentity, SectorGeometry,
+        StorageDeviceNumber, ALIGNED_READ_SIZE, DRIVE_FIXED,
     };
-    use std::io;
+    use std::{cell::RefCell, io};
 
     fn wide(value: &str) -> Vec<u16> {
         value.encode_utf16().collect()
@@ -1027,6 +1047,148 @@ mod tests {
         assert_eq!(drive_letter(b'Z').unwrap(), b'Z' as u16);
         assert!(drive_letter(b'1').is_err());
         assert!(drive_letter(0xe9).is_err());
+    }
+
+    #[test]
+    fn volume_setup_allows_extended_dasd_before_seek_and_metadata() -> io::Result<()> {
+        let calls = RefCell::new(Vec::new());
+        let expected_identity = RawDeviceIdentity {
+            device_type: super::FILE_DEVICE_DISK,
+            device_number: 7,
+            partition_number: 0,
+        };
+        let expected_geometry = SectorGeometry {
+            logical: 512,
+            physical: 4096,
+        };
+        let (identity, capacity, geometry) = configure_open_device(
+            true,
+            || {
+                calls.borrow_mut().push("extended-dasd");
+                Ok(())
+            },
+            || {
+                calls.borrow_mut().push("seek-zero");
+                Ok(())
+            },
+            || {
+                calls.borrow_mut().push("identity");
+                Ok(expected_identity)
+            },
+            || {
+                calls.borrow_mut().push("capacity");
+                Ok(8192)
+            },
+            |reported_capacity| {
+                calls.borrow_mut().push("geometry");
+                assert_eq!(reported_capacity, 8192);
+                Ok(expected_geometry)
+            },
+        )?;
+
+        assert_eq!(identity, expected_identity);
+        assert_eq!(capacity, 8192);
+        assert_eq!(geometry, expected_geometry);
+        assert_eq!(
+            calls.into_inner(),
+            [
+                "extended-dasd",
+                "seek-zero",
+                "identity",
+                "capacity",
+                "geometry"
+            ]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn volume_setup_stops_before_seek_or_queries_when_extended_dasd_fails() {
+        let calls = RefCell::new(Vec::new());
+        let result = configure_open_device(
+            true,
+            || {
+                calls.borrow_mut().push("extended-dasd");
+                Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "injected FSCTL failure",
+                ))
+            },
+            || {
+                calls.borrow_mut().push("seek-zero");
+                Ok(())
+            },
+            || {
+                calls.borrow_mut().push("identity");
+                Ok(RawDeviceIdentity {
+                    device_type: super::FILE_DEVICE_DISK,
+                    device_number: 7,
+                    partition_number: 0,
+                })
+            },
+            || {
+                calls.borrow_mut().push("capacity");
+                Ok(8192)
+            },
+            |_| {
+                calls.borrow_mut().push("geometry");
+                Ok(SectorGeometry {
+                    logical: 512,
+                    physical: 4096,
+                })
+            },
+        );
+
+        assert_eq!(
+            result
+                .err()
+                .expect("injected FSCTL error must propagate")
+                .kind(),
+            io::ErrorKind::PermissionDenied
+        );
+        assert_eq!(calls.into_inner(), ["extended-dasd"]);
+    }
+
+    #[test]
+    fn physical_device_setup_skips_volume_only_extended_dasd() -> io::Result<()> {
+        let calls = RefCell::new(Vec::new());
+        let (identity, capacity, geometry) = configure_open_device(
+            false,
+            || panic!("physical devices must not issue the volume FSCTL"),
+            || {
+                calls.borrow_mut().push("seek-zero");
+                Ok(())
+            },
+            || {
+                calls.borrow_mut().push("identity");
+                Ok(RawDeviceIdentity {
+                    device_type: super::FILE_DEVICE_DISK,
+                    device_number: 7,
+                    partition_number: u32::MAX,
+                })
+            },
+            || {
+                calls.borrow_mut().push("capacity");
+                Ok(8192)
+            },
+            |reported_capacity| {
+                calls.borrow_mut().push("geometry");
+                assert_eq!(reported_capacity, 8192);
+                Ok(SectorGeometry {
+                    logical: 512,
+                    physical: 4096,
+                })
+            },
+        )?;
+
+        assert_eq!(identity.device_number, 7);
+        assert_eq!(capacity, 8192);
+        assert_eq!(geometry.logical, 512);
+        assert_eq!(
+            calls.into_inner(),
+            ["seek-zero", "identity", "capacity", "geometry"]
+        );
+        Ok(())
     }
 
     #[test]

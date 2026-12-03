@@ -93,7 +93,9 @@ for candidate in "$physical_tmp"/zupt-bench-*; do
     fi
 done
 
-(cd "$tmp" && "$bin" bench injection-input >/dev/null 2>&1) &
+# Keep the observer and child on the same physical temporary root. macOS
+# supplies a per-user TMPDIR, which the Rust implementation otherwise honors.
+(cd "$tmp" && TMPDIR="$physical_tmp" "$bin" bench injection-input >/dev/null 2>&1) &
 bench_pid=$!
 injected=0
 injected_workspace=
