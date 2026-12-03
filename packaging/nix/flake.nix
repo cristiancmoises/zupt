@@ -91,10 +91,10 @@
         checkPhase = ''
           runHook preCheck
           export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QT_QPA_PLATFORMTHEME= ZUPT_BIN="${zupt}/bin/zupt"
-          export QT_PLUGIN_PATH="$("$QMAKE" -query QT_INSTALL_PLUGINS)" QML_IMPORT_PATH="$("$QMAKE" -query QT_INSTALL_QML)"
+          export QT_PLUGIN_PATH="${qt}/lib/qt-6/plugins" QML_IMPORT_PATH="${qt}/lib/qt-6/qml"
           cargo test --release --locked --offline --features desktop --manifest-path rust/gui/Cargo.toml --target-dir build/rust --all-targets
           cargo test --release --locked --offline --features desktop --manifest-path rust/gui/Cargo.toml --target-dir build/rust --test cli_workflows -- --ignored --test-threads=1
-          "$("$QMAKE" -query QT_INSTALL_BINS)/qmltestrunner" -input rust/gui/tests/qml
+          "${pkgs.qt6.qtdeclarative}/bin/qmltestrunner" -input rust/gui/tests/qml
           build/rust/release/zupt-gui --selftest
           runHook postCheck
         '';

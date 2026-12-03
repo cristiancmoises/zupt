@@ -71,17 +71,30 @@ static int hosted_runner_guard(wchar_t *runner_temp, size_t capacity) {
     return 1;
 }
 
+/* GetLastError reports API failures. Give data mismatches their own error and
+   report only the inspected field, never an identifier or payload bytes. */
+static int vhd_value_matches(const wchar_t *field, uint64_t actual, uint64_t expected) {
+    if (actual == expected) {
+        return 1;
+    }
+    fwprintf(stderr, L"unexpected %ls: got %llu, expected %llu\n", field,
+             (unsigned long long)actual, (unsigned long long)expected);
+    SetLastError(ERROR_INVALID_DATA);
+    return 0;
+}
+
 static int regular_file_identity(HANDLE file, FileIdentity *identity, ULONGLONG *size) {
     BY_HANDLE_FILE_INFORMATION info;
     FILE_ATTRIBUTE_TAG_INFO tag;
-    if (GetFileType(file) != FILE_TYPE_DISK ||
+    if (!vhd_value_matches(L"file type", GetFileType(file), FILE_TYPE_DISK) ||
         !GetFileInformationByHandle(file, &info) ||
         !GetFileInformationByHandleEx(file, FileAttributeTagInfo, &tag, sizeof(tag))) {
         return 0;
     }
-    if ((info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) != 0 ||
-        (tag.FileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) != 0 ||
-        info.nNumberOfLinks != 1) {
+    const DWORD unsafe_attributes = FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT;
+    if (!vhd_value_matches(L"directory/reparse attribute bits",
+                           (info.dwFileAttributes | tag.FileAttributes) & unsafe_attributes, 0) ||
+        !vhd_value_matches(L"file link count", info.nNumberOfLinks, 1)) {
         return 0;
     }
     identity->volume_serial = info.dwVolumeSerialNumber;
@@ -112,18 +125,6 @@ static uint64_t read_be64(const BYTE *bytes) {
     return ((uint64_t)read_be32(bytes) << 32) | read_be32(bytes + 4);
 }
 
-static void guid_to_rfc4122_bytes(const GUID *guid, BYTE bytes[16]) {
-    bytes[0] = (BYTE)(guid->Data1 >> 24);
-    bytes[1] = (BYTE)(guid->Data1 >> 16);
-    bytes[2] = (BYTE)(guid->Data1 >> 8);
-    bytes[3] = (BYTE)guid->Data1;
-    bytes[4] = (BYTE)(guid->Data2 >> 8);
-    bytes[5] = (BYTE)guid->Data2;
-    bytes[6] = (BYTE)(guid->Data3 >> 8);
-    bytes[7] = (BYTE)guid->Data3;
-    memcpy(bytes + 8, guid->Data4, 8);
-}
-
 static uint8_t pattern_byte(uint64_t offset) {
     if (offset < 512 || offset >= IMAGE_BYTES - 512) {
         return 0;
@@ -150,7 +151,8 @@ static int seek_to(HANDLE file, uint64_t offset) {
 
 static int read_exact(HANDLE file, BYTE *buffer, DWORD length) {
     DWORD received = 0;
-    return ReadFile(file, buffer, length, &received, NULL) && received == length;
+    return ReadFile(file, buffer, length, &received, NULL) &&
+           vhd_value_matches(L"bytes read from fixture file", received, length);
 }
 
 static int write_exact(HANDLE file, const BYTE *buffer, DWORD length) {
@@ -160,18 +162,10 @@ static int write_exact(HANDLE file, const BYTE *buffer, DWORD length) {
 
 static int verify_footer(HANDLE file, const GUID *expected_id) {
     BYTE footer[VHD_FOOTER_BYTES];
-    BYTE expected_uuid[16];
     uint32_t sum = 0;
-    uint32_t checksum;
     size_t index;
+    _Static_assert(sizeof(GUID) == 16, "VHD identifier must be 16 bytes");
     if (!seek_to(file, IMAGE_BYTES) || !read_exact(file, footer, sizeof(footer))) {
-        return 0;
-    }
-    guid_to_rfc4122_bytes(expected_id, expected_uuid);
-    if (memcmp(footer, "conectix", 8) != 0 || read_be32(footer + 12) != 0x00010000UL ||
-        read_be64(footer + 16) != UINT64_MAX || read_be64(footer + 40) != IMAGE_BYTES ||
-        read_be64(footer + 48) != IMAGE_BYTES || read_be32(footer + 60) != 2 ||
-        memcmp(footer + 68, expected_uuid, sizeof(expected_uuid)) != 0) {
         return 0;
     }
     for (index = 0; index < sizeof(footer); ++index) {
@@ -179,11 +173,17 @@ static int verify_footer(HANDLE file, const GUID *expected_id) {
             sum += footer[index];
         }
     }
-    checksum = read_be32(footer + 64);
-    if (checksum != ~sum) {
-        return 0;
-    }
-    return 1;
+    /* The Microsoft fixed-VHD provider stores this field in Windows GUID
+       layout, while the adjacent numeric footer fields are big-endian. */
+    return vhd_value_matches(L"VHD footer cookie match", memcmp(footer, "conectix", 8) == 0, 1) &&
+           vhd_value_matches(L"VHD format version", read_be32(footer + 12), 0x00010000UL) &&
+           vhd_value_matches(L"fixed VHD data offset", read_be64(footer + 16), UINT64_MAX) &&
+           vhd_value_matches(L"VHD original size", read_be64(footer + 40), IMAGE_BYTES) &&
+           vhd_value_matches(L"VHD current size", read_be64(footer + 48), IMAGE_BYTES) &&
+           vhd_value_matches(L"VHD disk type", read_be32(footer + 60), 2) &&
+           vhd_value_matches(L"VHD identifier match",
+                             memcmp(footer + 68, expected_id, sizeof(*expected_id)) == 0, 1) &&
+           vhd_value_matches(L"VHD footer checksum", read_be32(footer + 64), ~sum);
 }
 
 static DWORD virtual_disk_identifier(HANDLE disk, GUID *identifier) {
@@ -512,14 +512,17 @@ int wmain(int argc, wchar_t **argv) {
                            NULL);
     if (vhd_file == INVALID_HANDLE_VALUE ||
         !regular_file_identity(vhd_file, &initial_file_id, &file_size) ||
-        file_size != IMAGE_BYTES + VHD_FOOTER_BYTES || !verify_footer(vhd_file, &identifier)) {
+        !vhd_value_matches(L"fixed VHD file size", file_size, IMAGE_BYTES + VHD_FOOTER_BYTES) ||
+        !verify_footer(vhd_file, &identifier)) {
         fail(L"verify newly created VHD file identity and footer", GetLastError());
         goto done;
     }
     if (!write_vhd_payload(vhd_file) ||
         !regular_file_identity(vhd_file, &current_file_id, &file_size) ||
-        !same_file(initial_file_id, current_file_id) ||
-        file_size != IMAGE_BYTES + VHD_FOOTER_BYTES || !verify_footer(vhd_file, &identifier)) {
+        !vhd_value_matches(L"seeded VHD file identity match",
+                           same_file(initial_file_id, current_file_id), 1) ||
+        !vhd_value_matches(L"fixed VHD file size", file_size, IMAGE_BYTES + VHD_FOOTER_BYTES) ||
+        !verify_footer(vhd_file, &identifier)) {
         fail(L"seed fixed VHD payload without changing footer", GetLastError());
         goto done;
     }
@@ -554,8 +557,10 @@ int wmain(int argc, wchar_t **argv) {
                                FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, NULL);
         if (vhd_file == INVALID_HANDLE_VALUE ||
             !regular_file_identity(vhd_file, &reopened_file_id, &reopened_size) ||
-            !same_file(initial_file_id, reopened_file_id) ||
-            reopened_size != IMAGE_BYTES + VHD_FOOTER_BYTES ||
+            !vhd_value_matches(L"reopened VHD file identity match",
+                               same_file(initial_file_id, reopened_file_id), 1) ||
+            !vhd_value_matches(L"reopened VHD file size", reopened_size,
+                               IMAGE_BYTES + VHD_FOOTER_BYTES) ||
             !verify_footer(vhd_file, &identifier)) {
             fail(L"recheck VHD file identity before attach", GetLastError());
             goto done;
