@@ -46,7 +46,7 @@
     (format (current-error-port) "Channel history fetched; starting Guix authentication.~%")))
 
 (seed-channel-cache upstream
-                    "https://https.git.savannah.gnu.org/git/guix.git"
+                    (channel-url upstream)
                     "a3a7f6008bf681f2a5ea0f4d4ab1d4914171e19b")
 (with-store store
   ;; Resolving the channel may realize bootstrap dependencies. Permit signed
