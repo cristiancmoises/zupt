@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+#[cfg(target_os = "linux")]
+use std::fs::Metadata;
 use std::{
     ffi::{OsStr, OsString},
-    fs::{File, Metadata},
+    fs::File,
     io::{self, Read},
 };
 use zeroize::Zeroizing;
@@ -74,6 +76,7 @@ pub(super) enum Source {
 
 pub(super) struct Resolved {
     pub(super) password: Zeroizing<Vec<u8>>,
+    #[cfg(target_os = "linux")]
     pub(super) identity: Option<Metadata>,
 }
 
@@ -130,6 +133,7 @@ impl Source {
                 let password = validate_argument(value)?;
                 return Ok(Resolved {
                     password,
+                    #[cfg(target_os = "linux")]
                     identity: None,
                 });
             }
@@ -138,14 +142,17 @@ impl Source {
             Self::Prompt => {
                 return Ok(Resolved {
                     password: prompt(confirm)?,
+                    #[cfg(target_os = "linux")]
                     identity: None,
                 })
             }
         };
+        #[cfg(target_os = "linux")]
         let identity = file.metadata()?;
         let password = read_line(file, false)?;
         Ok(Resolved {
             password,
+            #[cfg(target_os = "linux")]
             identity: Some(identity),
         })
     }
@@ -289,6 +296,7 @@ mod tests {
             .resolve(true)
             .unwrap();
         assert_eq!(&*resolved.password, b"secret");
+        #[cfg(target_os = "linux")]
         assert!(resolved.identity.is_none());
     }
 
