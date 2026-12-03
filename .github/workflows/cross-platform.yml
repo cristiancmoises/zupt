@@ -4,9 +4,16 @@
 name: target release packages
 
 on:
+  push:
+    branches:
+      - 'rust-migration/**'
   workflow_call:
   workflow_dispatch:
     inputs:
+      rust_checks_only:
+        description: Run Rust native library and SDK development checks without release artifacts
+        type: boolean
+        default: false
       paths_only:
         description: Run Windows argument and extraction-path diagnostics only
         type: boolean
@@ -20,9 +27,50 @@ permissions:
   contents: read
 
 jobs:
+  rust-native-checks:
+    name: Rust library and SDK development (${{ matrix.os }})
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/rust-migration/')) || (github.event_name == 'workflow_dispatch' && inputs.rust_checks_only)
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    env:
+      RUSTUP_TOOLCHAIN: 1.93.0
+      CARGO_BUILD_JOBS: 2
+    steps:
+      - name: Check out the reviewed source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Provision the pinned Rust toolchain
+        run: |
+          rustup toolchain install 1.93.0 --profile minimal --component rustfmt --component clippy
+          rustc --version --verbose
+          cargo --version
+      - name: Audit source before building
+        run: bash scripts/check-source-only.sh
+      - name: Rust library and command tests
+        run: cargo test --locked --offline --manifest-path rust/format/Cargo.toml --all-targets
+      - name: Windows native entropy API tests
+        if: runner.os == 'Windows'
+        run: cargo test --locked --offline --manifest-path rust/format/Cargo.toml -p zupt-linux-io --lib
+      - name: Rust library formatting and warnings
+        run: |
+          cargo fmt --manifest-path rust/format/Cargo.toml --check
+          cargo clippy --locked --offline --manifest-path rust/format/Cargo.toml --all-targets -- -D warnings
+      - name: Rust SDK platform compilation
+        run: cargo check --locked --offline --manifest-path rust/sdk/Cargo.toml --all-targets
+
   macos-checks:
     name: macOS source-check diagnostics
-    if: github.event_name == 'workflow_dispatch' && inputs.macos_checks_only
+    if: github.event_name == 'workflow_dispatch' && inputs.macos_checks_only && !inputs.rust_checks_only
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
@@ -43,7 +91,7 @@ jobs:
 
   windows-paths:
     name: Windows argument and extraction-path diagnostics
-    if: github.event_name == 'workflow_dispatch' && inputs.paths_only
+    if: github.event_name == 'workflow_dispatch' && inputs.paths_only && !inputs.rust_checks_only
     runs-on: windows-latest
     timeout-minutes: 20
     defaults:
@@ -96,7 +144,7 @@ jobs:
           CC=gcc bash tests/test_path_traversal.sh "$binary"
 
   windows-x86_64:
-    if: github.event_name != 'workflow_dispatch' || (!inputs.paths_only && !inputs.macos_checks_only)
+    if: (github.event_name != 'push' || !startsWith(github.ref, 'refs/heads/rust-migration/')) && (github.event_name != 'workflow_dispatch' || (!inputs.paths_only && !inputs.macos_checks_only && !inputs.rust_checks_only))
     name: Windows x86_64 package and smoke test
     runs-on: windows-latest
     defaults:
@@ -299,7 +347,7 @@ jobs:
           retention-days: 7
 
   macos-native:
-    if: github.event_name != 'workflow_dispatch' || (!inputs.paths_only && !inputs.macos_checks_only)
+    if: (github.event_name != 'push' || !startsWith(github.ref, 'refs/heads/rust-migration/')) && (github.event_name != 'workflow_dispatch' || (!inputs.paths_only && !inputs.macos_checks_only && !inputs.rust_checks_only))
     name: macOS native DMG and installed-image test
     runs-on: macos-latest
     steps:

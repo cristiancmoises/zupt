@@ -145,10 +145,12 @@ if "$binary" test -p incorrect archive.zupt >/dev/null 2>&1; then
     exit 1
 fi
 
-if "$binary" --version | grep -q 'libvuptsdk=disabled'; then
+# Current releases advertise capabilities; older C CLIs reported the default KDF.
+version=$("$binary" --version)
+if ! grep -Eq '^Capabilities: .*argon2id=enabled([,[:space:]]|$)|^KDF:[[:space:]]+Argon2id \(default\)' <<<"$version"; then
     if "$binary" compress -p secret --kdf argon2id downgrade.zupt \
         'entrada ação.txt' >/dev/null 2>&1; then
-        printf '%s\n' 'FAIL: source-only build silently accepted unavailable Argon2id' >&2
+        printf '%s\n' 'FAIL: build accepted an unavailable Argon2id profile' >&2
         exit 1
     fi
 fi

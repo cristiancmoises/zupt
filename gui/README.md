@@ -92,11 +92,17 @@ The version and selftest commands do not prove that a full desktop session works
 actual windows and archive operations on every platform for which a GUI package
 is published.
 
-The GUI replaces values following `-p` and `--password` with `[redacted]` in
-its command log. The real subprocess arguments are unchanged: the password
-still appears in the child process arguments. This change does not protect
-against local process inspection; the CLI's `--pass-file`, `--pass-fd` and
-`--password-prompt` interfaces avoid that exposure outside the GUI.
+The GUI sends passwords through an anonymous pipe using `--pass-fd 0`.
+Passwords are absent from child command arguments and the GUI command log;
+no password file is created. This requires a CLI supporting `--pass-fd`.
+Passwords must be 1–255 UTF-8 bytes without NUL, CR, or LF. The worker closes
+the pipe on success or failure and clears its password reference. Python and
+Qt strings cannot guarantee memory erasure, and the password field retains
+its value for repeated operations.
+
+The GUI honors explicit CLI capabilities, including fixed VaptVupt levels.
+When level selection is unavailable for AUTO/VaptVupt, select LZHP to choose
+a compression level. Older C banners retain their existing level controls.
 
 ## Functions
 

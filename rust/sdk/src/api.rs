@@ -1,0 +1,248 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+use super::*;
+pub(super) type Progress = Option<unsafe extern "C" fn(*mut c_void, u64, u64) -> i32>;
+type Log = Option<unsafe extern "C" fn(*mut c_void, i32, *const c_char)>;
+#[derive(Default)]
+pub(super) struct Ctx {
+    pub threads: usize,
+    pub progress: Progress,
+    pub progress_ud: *mut c_void,
+    log: Log,
+    log_ud: *mut c_void,
+    level: i32,
+}
+#[no_mangle]
+pub unsafe extern "C" fn zuptsdk_ctx_create(out: *mut *mut Ctx) -> i32 {
+    guard(|| out_handle(out, || Ok(Ctx::default())))
+}
+#[no_mangle]
+pub unsafe extern "C" fn zuptsdk_ctx_destroy(p: *mut Ctx) {
+    destroy(p)
+}
+#[no_mangle]
+pub unsafe extern "C" fn zuptsdk_ctx_set_threads(ctx: *mut Ctx, n: i32) -> i32 {
+    guard(|| {
+        let ctx = required_mut(ctx)?;
+        if !(0..=256).contains(&n) {
+            return Err(invalid("threads must be 0..256"));
+        }
+        ctx.threads = n as usize;
+        Ok(())
+    })
+}
+#[no_mangle]
+pub unsafe extern "C" fn zuptsdk_ctx_set_progress_callback(
+    ctx: *mut Ctx,
+    cb: Progress,
+    ud: *mut c_void,
+) -> i32 {
+    guard(|| {
+        let ctx = required_mut(ctx)?;
+        ctx.progress = cb;
+        ctx.progress_ud = ud;
+        Ok(())
+    })
+}
+#[no_mangle]
+pub unsafe extern "C" fn zuptsdk_ctx_set_log_callback(
+    ctx: *mut Ctx,
+    cb: Log,
+    level: i32,
+    ud: *mut c_void,
+) -> i32 {
+    guard(|| {
+        let ctx = required_mut(ctx)?;
+        if !(0..=3).contains(&level) {
+            return Err(invalid("bad log level"));
+        }
+        ctx.log = cb;
+        ctx.level = level;
+        ctx.log_ud = ud;
+        Ok(())
+    })
+}
+pub(super) unsafe fn operation(ctx: *const Ctx, call: impl FnOnce() -> Result<()>) -> i32 {
+    let rc = guard(call);
+    if rc != 0 {
+        if let Some(Ctx {
+            log: Some(log),
+            log_ud,
+            ..
+        }) = ctx.as_ref()
+        {
+            // A reentrant callback may set its own last error. Keep the outer
+            // operation's diagnostic and supply a stable copy to the logger.
+            let detail = DETAIL.with(|d| *d.get());
+            log(*log_ud, 0, detail.as_ptr().cast());
+            DETAIL.with(|d| *d.get() = detail);
+        }
+    }
+    rc
+}
+#[derive(Clone, Copy)]
+pub(super) struct Options {
+    pub codec: i32,
+    pub level: u8,
+    pub block: usize,
+    pub dedup: bool,
+    pub solid: bool,
+    pub max_decompressed: u64,
+}
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            codec: 0,
+            level: 7,
+            block: 0,
+            dedup: false,
+            solid: false,
+            max_decompressed: 16 << 30,
+        }
+    }
+}
+#[no_mangle]
+pub unsafe extern "C" fn zuptsdk_options_create(out: *mut *mut Options) -> i32 {
+    guard(|| out_handle(out, || Ok(Options::default())))
+}
+#[no_mangle]
+pub unsafe extern "C" fn zuptsdk_options_destroy(p: *mut Options) {
+    destroy(p)
+}
+#[no_mangle]
+pub unsafe extern "C" fn zuptsdk_options_set_codec(opts: *mut Options, codec: i32) -> i32 {
+    guard(|| {
+        let opts = required_mut(opts)?;
+        if !(0..=5).contains(&codec) {
+            return Err(invalid("unknown codec"));
+        }
+        opts.codec = codec;
+        Ok(())
+    })
+}
+#[no_mangle]
+pub unsafe extern "C" fn zuptsdk_options_set_level(opts: *mut Options, level: i32) -> i32 {
+    guard(|| {
+        let opts = required_mut(opts)?;
+        if !(1..=9).contains(&level) {
+            return Err(invalid("level must be 1..9"));
+        }
+        opts.level = level as u8;
+        Ok(())
+    })
+}
+#[no_mangle]
+pub unsafe extern "C" fn zuptsdk_options_set_dedup(opts: *mut Options, v: i32) -> i32 {
+    guard(|| {
+        required_mut(opts)?.dedup = v != 0;
+        Ok(())
+    })
+}
+#[no_mangle]
+pub unsafe extern "C" fn zuptsdk_options_set_solid(opts: *mut Options, v: i32) -> i32 {
+    guard(|| {
+        required_mut(opts)?.solid = v != 0;
+        Ok(())
+    })
+}
+#[no_mangle]
+pub unsafe extern "C" fn zuptsdk_options_set_max_decompressed(opts: *mut Options, n: u64) -> i32 {
+    guard(|| {
+        required_mut(opts)?.max_decompressed = n;
+        Ok(())
+    })
+}
+#[no_mangle]
+pub unsafe extern "C" fn zuptsdk_options_set_block_size(opts: *mut Options, n: usize) -> i32 {
+    guard(|| {
+        let opts = required_mut(opts)?;
+        if n != 0 && !(65536..=268435456).contains(&n) {
+            return Err(invalid("invalid block size"));
+        }
+        opts.block = n;
+        Ok(())
+    })
+}
+pub(super) struct Info {
+    major: i32,
+    minor: i32,
+    uuid: [u8; 37],
+    created: i64,
+    size: u64,
+    blocks: u32,
+    flags: u32,
+}
+#[no_mangle]
+pub unsafe extern "C" fn zuptsdk_archive_info_read(
+    ctx: *mut Ctx,
+    data: *const u8,
+    n: usize,
+    out: *mut *mut Info,
+) -> i32 {
+    operation(ctx, || {
+        out_handle(out, || {
+            let data = bytes(data, n)?;
+            if !data.starts_with(b"ZUPT\x1a\0") {
+                return Err(Error::new(-4, "bad archive magic"));
+            }
+            let info = zupt_format::info::read_info(&mut io::Cursor::new(data))?;
+            let h = &info.header;
+            let mut uuid = [0; 37];
+            {
+                let mut output = DetailWriter(&mut uuid, 0);
+                for (i, byte) in h.archive_id.iter().enumerate() {
+                    if matches!(i, 4 | 6 | 8 | 10) {
+                        let _ = output.write_char('-');
+                    }
+                    let _ = write!(output, "{byte:02x}");
+                }
+            }
+            Ok(Info {
+                major: h.major_version.into(),
+                minor: h.minor_version.into(),
+                uuid,
+                created: (h.creation_time / 1_000_000_000) as i64,
+                size: info.size,
+                blocks: info
+                    .blocks
+                    .unwrap_or(0)
+                    .try_into()
+                    .map_err(|_| Error::new(-17, "block count exceeds ABI capacity"))?,
+                flags: h.flags,
+            })
+        })
+    })
+}
+#[no_mangle]
+pub unsafe extern "C" fn zuptsdk_archive_info_destroy(p: *mut Info) {
+    destroy(p)
+}
+macro_rules! getter {
+    ($name:ident,$ty:ty,$field:ident) => {
+        #[no_mangle]
+        pub unsafe extern "C" fn $name(p: *const Info) -> $ty {
+            p.as_ref().map_or(0, |i| i.$field)
+        }
+    };
+}
+getter!(zuptsdk_archive_info_format_major, i32, major);
+getter!(zuptsdk_archive_info_format_minor, i32, minor);
+getter!(zuptsdk_archive_info_created_unix, i64, created);
+getter!(zuptsdk_archive_info_size, u64, size);
+getter!(zuptsdk_archive_info_block_count, u32, blocks);
+macro_rules! flag {
+    ($name:ident,$mask:expr) => {
+        #[no_mangle]
+        pub unsafe extern "C" fn $name(p: *const Info) -> i32 {
+            i32::from(p.as_ref().is_some_and(|i| i.flags & $mask != 0))
+        }
+    };
+}
+flag!(zuptsdk_archive_info_is_encrypted, 1);
+flag!(zuptsdk_archive_info_is_pq_hybrid, 8);
+flag!(zuptsdk_archive_info_is_solid, 2);
+flag!(zuptsdk_archive_info_is_dedup, 128);
+flag!(zuptsdk_archive_info_is_disk_image, 64);
+#[no_mangle]
+pub unsafe extern "C" fn zuptsdk_archive_info_uuid(p: *const Info) -> *const c_char {
+    p.as_ref().map_or(c"".as_ptr(), |i| i.uuid.as_ptr().cast())
+}

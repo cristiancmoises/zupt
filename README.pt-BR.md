@@ -3,10 +3,15 @@
 
 [English](README.md) | [Português do Brasil](README.pt-BR.md)
 
-O ZUPT é um arquivador de backups em C11 com compressão VaptVupt e
+O ZUPT é um arquivador de backups com compressão VaptVupt e
 criptografia autenticada opcional. Reúne arquivos e diretórios em contêineres
 `.zupt`, oferece processamento com múltiplas threads e conta com uma interface
 de desktop em Python/Qt.
+
+Esta árvore de desenvolvimento compila a CLI e a SDK com ABI C em Rust por
+padrão no Linux. A migração continua em andamento: o suporte Rust para Windows
+e macOS e as verificações restantes de lançamento ainda não estão completos.
+Pacotes publicados e receitas fixadas mantêm sua implementação e validação originais.
 
 [Downloads](https://github.com/cristiancmoises/zupt/releases/latest) ·
 [Instalação](INSTALL.md) · [Guia de usuário](docs/GUIA_USUARIO.pt-BR.md) ·
@@ -78,18 +83,22 @@ a interface de desktop local.
 
 ## Compilação a partir da fonte
 
-A CLI precisa de compilador C11 e GNU Make. Os testes também usam Bash e Python 3.
+Nesta árvore, use Rust e Cargo 1.93 ou posterior, uma toolchain C para a
+ligação e os testes de compatibilidade, GNU Make, Bash e Python 3. As dependências
+são distribuídas como código-fonte; Cargo usa `--locked --offline`.
 
 ```sh
-git clone https://github.com/cristiancmoises/zupt.git
-cd zupt
-git switch 5.2.10
-make -j2 WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0
-make WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0 check
+make -j2
+make check
+make sdk
 ```
 
-Consulte o [guia de compilação](docs/GUIA_USUARIO.pt-BR.md#compilação-a-partir-do-código-fonte)
-para requisitos de plataforma, instalação e integrações opcionais.
+Os artefatos ficam em `build/rust`; `RUST_TARGET_DIR` seleciona outro local.
+`make c-reference` compila a referência C em `build/c-reference/zupt`.
+`make IMPLEMENTATION=c` seleciona explicitamente a CLI e a SDK em C.
+A interface Python/Qt continua usando a CLI selecionada.
+
+Consulte os [requisitos de compilação](INSTALL.md#build-requirements).
 
 ## Documentação
 

@@ -4,6 +4,7 @@
 
 """Exercise the Qt worker and archive actions against the selected CLI."""
 
+import hashlib
 import importlib.machinery
 import importlib.util
 import io
@@ -145,7 +146,8 @@ class CapabilityLabelTests(unittest.TestCase):
             label = next(
                 label for label, token in GUI.pq_mode_options() if token == "sdk"
             )
-        self.assertIn("system libvuptsdk", label)
+        self.assertIn("SDK v2", label)
+        self.assertNotIn("system lib", label)
 
         detected_labels = []
         for spelling in ("SDK v2", "SDK-v2"):
@@ -292,6 +294,58 @@ class CliProbeTests(unittest.TestCase):
                     "archive detail\ninfo warning\n",
                 )
 
+    def test_explicit_capabilities_override_legacy_hints_in_any_order(self):
+        self.write_cli(["help"], stderr="--pq-only\n", mark_call=True)
+        for value in ("enabled", "disabled", "enabled-extra", "unknown"):
+            explicit = (
+                f"Capabilities: pq-sdk={value}, pq-box={value}, pq-only={value}\n"
+            )
+            legacy = (
+                "Build integrations: libvuptsdk=enabled libpqvaptvupt=enabled\n"
+                "KDF: Argon2id (default)\n--pq-only\n"
+            )
+            for banner in (explicit + legacy, legacy + explicit):
+                with (
+                    self.subTest(value=value, banner=banner),
+                    patch.object(GUI, "ZUPT_VER_FULL", banner),
+                ):
+                    flag = value == "enabled"
+                    self.assertEqual(GUI._get_caps(), (flag, flag, flag, "Argon2id"))
+        self.assertFalse(self.marker.exists())
+
+    def test_malformed_and_duplicate_capabilities_fail_closed(self):
+        self.write_cli(["help"], stderr="--pq-only\n", mark_call=True)
+        for tokens in (
+            "pq-only",
+            "pq-only=",
+            "pq-only=enabled=extra",
+            "pq-only=enabled pq-only=disabled",
+            "pq-only=disabled\nCapabilities: pq-only=enabled",
+        ):
+            with (
+                self.subTest(tokens=tokens),
+                patch.object(
+                    GUI, "ZUPT_VER_FULL", f"Capabilities: {tokens}\n--pq-only"
+                ),
+            ):
+                self.assertFalse(GUI._get_caps()[2])
+        self.assertFalse(self.marker.exists())
+
+    def test_native_capabilities_do_not_require_linked_c_libraries(self):
+        banner = (
+            "zupt 5.2.10 (Rust migration)\n"
+            "Capabilities: pq-sdk=enabled, pq-box=enabled, pq-only=enabled\n"
+            "Build integrations: libvuptsdk=disabled, libpqvaptvupt=disabled\n"
+            "KDF: Argon2id (default), PBKDF2-SHA256\n"
+        )
+        with patch.object(GUI, "ZUPT_VER_FULL", banner):
+            self.assertEqual(GUI._get_caps(), (True, True, True, "Argon2id"))
+
+    def test_unknown_capabilities_preserve_legacy_fallback(self):
+        self.write_cli(["help"], stderr="--pq-only\n")
+        with patch.object(GUI, "ZUPT_VER_FULL", "Capabilities: future=enabled\n"):
+            self.assertEqual(GUI._get_caps(), (False, False, True, "PBKDF2-SHA256"))
+
     def test_run_zupt_preserves_status_streams_and_arguments(self):
         for status in (0, 7):
             with self.subTest(status=status):
@@ -360,6 +414,202 @@ class CliQueryFailureTests(unittest.TestCase):
                             query()
                         self.assertIs(raised.exception, failure)
                         run.assert_called_once()
+
+
+class PasswordTransportTests(unittest.TestCase):
+    def worker(self, password, args=None):
+        worker = GUI.Worker(args or ["test", "fixture.zupt"], password=password)
+        logs, done = [], []
+        worker.log.connect(logs.append)
+        worker.done.connect(lambda *result: done.append(result))
+        return worker, logs, done
+
+    def test_password_reaches_child_stdin_without_entering_argv_or_logs(self):
+        original_spawn = subprocess.Popen
+        for password in ("fixture with spaces", "密碼-ação", "x" * 255, "密" * 85):
+            with self.subTest(length=len(password)):
+                worker, logs, done = self.worker(password)
+                launched = []
+
+                def launch(args, launched=launched, **kwargs):
+                    launched.append((args, kwargs["stdin"]))
+                    return original_spawn(
+                        [
+                            sys.executable,
+                            "-c",
+                            (
+                                "import hashlib,sys; "
+                                "print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())"
+                            ),
+                        ],
+                        **kwargs,
+                    )
+
+                with patch.object(GUI.subprocess, "Popen", side_effect=launch):
+                    worker.run()
+                self.assertEqual(
+                    launched[0][0], [str(CLI), "test", "--pass-fd", "0", "fixture.zupt"]
+                )
+                self.assertEqual(
+                    done,
+                    [(0, "", hashlib.sha256(password.encode() + b"\n").hexdigest())],
+                )
+                self.assertNotIn(password, str(logs))
+                self.assertNotIn(password, str(worker.args))
+                self.assertIsNone(worker._password)
+                with self.assertRaises(OSError):
+                    os.fstat(launched[0][1])
+
+    def test_invalid_password_never_launches_child_or_echoes_value(self):
+        for password in (
+            "",
+            "x" * 256,
+            "密" * 85 + "a",
+            "a\nb",
+            "a\rb",
+            "a\0b",
+            "\ud800",
+        ):
+            with self.subTest(length=len(password)):
+                worker, logs, done = self.worker(password)
+                with patch.object(GUI.subprocess, "Popen") as spawn:
+                    worker.run()
+                spawn.assert_not_called()
+                self.assertEqual(len(done), 1)
+                self.assertEqual(done[0][0], -1)
+                self.assertTrue(any("Password" in line for line in logs), logs)
+                self.assertIsNone(worker._password)
+                if password:
+                    self.assertNotIn(password, str(logs) + str(done))
+
+    def test_launch_failure_closes_both_password_pipe_descriptors(self):
+        original_pipe = os.pipe
+        opened = []
+
+        def pipe():
+            pair = original_pipe()
+            opened.extend(pair)
+            return pair
+
+        worker, _, done = self.worker("fixture only")
+        with (
+            patch.object(GUI.os, "pipe", side_effect=pipe),
+            patch.object(GUI.subprocess, "Popen", side_effect=FileNotFoundError),
+        ):
+            worker.run()
+        self.assertEqual(done[0][0], -1)
+        self.assertEqual(len(opened), 2)
+        for fd in opened:
+            with self.assertRaises(OSError):
+                os.fstat(fd)
+
+    def test_failed_or_short_pipe_write_closes_descriptors_without_launch(self):
+        for result in (OSError("fixture pipe write"), 0):
+            with self.subTest(result=type(result).__name__):
+                opened = os.pipe()
+                worker, _, done = self.worker("fixture only")
+                with (
+                    patch.object(GUI.os, "pipe", return_value=opened),
+                    patch.object(
+                        GUI.os,
+                        "write",
+                        side_effect=result if isinstance(result, Exception) else None,
+                        return_value=result,
+                    ),
+                    patch.object(GUI.subprocess, "Popen") as spawn,
+                ):
+                    worker.run()
+                spawn.assert_not_called()
+                self.assertEqual(done[0][0], -1)
+                for fd in opened:
+                    with self.assertRaises(OSError):
+                        os.fstat(fd)
+
+    def test_password_input_does_not_block_when_child_never_reads(self):
+        original_spawn = subprocess.Popen
+        worker, _, done = self.worker("x" * 255)
+        worker._TIMEOUT_SECONDS = 0.1
+        with patch.object(
+            GUI.subprocess,
+            "Popen",
+            side_effect=lambda args, **kwargs: original_spawn(
+                [sys.executable, "-c", "import time; time.sleep(10)"], **kwargs
+            ),
+        ):
+            worker.run()
+        self.assertEqual(done[0][0], -1)
+        self.assertIn("Timed out", done[0][2])
+        self.assertIsNotNone(worker.proc.returncode)
+
+    def test_cancellation_during_spawn_closes_pipe_and_reaps_child(self):
+        original_spawn = subprocess.Popen
+        worker, _, done = self.worker("fixture only")
+        inputs = []
+
+        def launch(args, **kwargs):
+            inputs.append(kwargs["stdin"])
+            child = original_spawn(
+                [sys.executable, "-c", "import time; time.sleep(10)"], **kwargs
+            )
+            worker.cancel()
+            return child
+
+        with patch.object(GUI.subprocess, "Popen", side_effect=launch):
+            worker.run()
+        self.assertEqual(len(done), 1)
+        self.assertNotEqual(done[0][0], 0)
+        self.assertIsNone(worker._password)
+        self.assertIsNotNone(worker.proc.returncode)
+        with self.assertRaises(OSError):
+            os.fstat(inputs[0])
+
+    def test_setup_failures_clear_password_without_launching(self):
+        for target, name in ((GUI.os, "pipe"), (GUI.threading, "Timer")):
+            worker, _, done = self.worker("fixture only")
+            with (
+                patch.object(
+                    target, name, side_effect=OSError("fixture setup failure")
+                ),
+                patch.object(GUI.subprocess, "Popen") as spawn,
+            ):
+                worker.run()
+            spawn.assert_not_called()
+            self.assertEqual(done[0][0], -1)
+            self.assertIsNone(worker._password)
+
+    def test_conflicting_credentials_never_launch(self):
+        for option in (
+            "--pq",
+            "--pq-only",
+            "--pq-sdk",
+            "--pq-box",
+            "--pass-file",
+            "--pass-fd",
+            "--password-prompt",
+            "-p",
+            "--password",
+        ):
+            worker, _, done = self.worker("fixture only", ["test", option, "fixture"])
+            with patch.object(GUI.subprocess, "Popen") as spawn:
+                worker.run()
+            spawn.assert_not_called()
+            self.assertEqual(done[0][0], -1)
+            self.assertIsNone(worker._password)
+
+    def test_disk_password_option_follows_subcommand(self):
+        for operation in ("backup", "restore"):
+            args = ["disk", operation, "fixture-output", "fixture-input"]
+            worker, logs, done = self.worker("fixture only", args)
+            child = Mock(stdout=io.BytesIO(), returncode=0)
+            with patch.object(GUI.subprocess, "Popen", return_value=child) as spawn:
+                worker.run()
+            self.assertEqual(
+                spawn.call_args.args[0],
+                [str(CLI), "disk", operation, "--pass-fd", "0", *args[2:]],
+            )
+            self.assertEqual(worker.args, args)
+            self.assertNotIn("fixture only", str(logs))
+            self.assertEqual(done, [(0, "", "")])
 
 
 class WorkerLogTests(unittest.TestCase):
@@ -1661,10 +1911,13 @@ class GuiWorkflowTests(unittest.TestCase):
             self.compress, self.compress.btn, self.compress.log, self.compress.progress
         )
         self.assertIn("Done.", log)
-        self.assertRegex(log, r"Codec:\s+VaptVupt \(level 9\)")
+        if GUI.VV_LEVEL_AVAILABLE:
+            self.assertRegex(log, r"Codec:\s+VaptVupt \(level 9\)")
+        else:
+            self.assertNotIn("-l 9", log)
         self.assertTrue(self.archive.is_file())
         if encrypted:
-            self.assertIn("-p [redacted]", log)
+            self.assertIn("--pass-fd 0", log)
         self.verify.varc.edit.setText(str(self.archive))
         self.verify.iarc.edit.setText(str(self.archive))
         self.verify.ibtn.click()
@@ -1737,6 +1990,104 @@ class GuiWorkflowTests(unittest.TestCase):
 
     def test_password_vaptvupt_archive_actions(self):
         self.roundtrip(encrypted=True)
+
+    def disk_roundtrip(self, encrypted):
+        tab = self.window.tabs.widget(4)
+        source = self.root / "disk-source.img"
+        content = bytes(range(256)) * 257 + bytes(65536) + b"disk tail"
+        source.write_bytes(content)
+        archive = self.root / "disk-backup.zupt"
+        restored = self.root / "disk-restored.img"
+        tab.bsrc.edit.setText(str(source))
+        tab.bout.edit.setText(str(archive))
+        tab.bpw.setText(self.password if encrypted else "")
+        tab.rarc.edit.setText(str(archive))
+        tab.rtgt.edit.setText(str(restored))
+        tab.rpw.setText(self.password if encrypted else "")
+        for button, log in ((tab.bbtn, tab.blog), (tab.rbtn, tab.rlog)):
+            with patch.object(
+                GUI.QMessageBox,
+                "warning",
+                return_value=GUI.QMessageBox.StandardButton.Yes,
+            ):
+                button.click()
+            self.assertFalse(button.isEnabled())
+            self.assertEqual(len(tab._jobs), 1)
+            worker = tab._jobs[0].worker
+            self.wait_until(lambda: not tab._jobs)
+            self.assertIsNotNone(worker.proc)
+            self.assertEqual(worker.proc.returncode, 0, log.toPlainText())
+            self.assertTrue(button.isEnabled())
+            self.assertNotIn(self.password, log.toPlainText())
+            self.assertNotIn(self.password, worker.proc.args)
+            if encrypted:
+                self.assertIn("--pass-fd 0", log.toPlainText())
+        self.assertEqual(restored.read_bytes(), content)
+        self.assertEqual(source.read_bytes(), content)
+
+    def test_plain_disk_file_image_actions(self):
+        self.disk_roundtrip(encrypted=False)
+
+    def test_password_disk_file_image_actions(self):
+        self.disk_roundtrip(encrypted=True)
+
+    def test_fixed_vaptvupt_level_preserves_lzhp_controls(self):
+        tab = self.compress
+        self.prepare_compress(encrypted=True)
+        with patch.object(GUI, "VV_LEVEL_AVAILABLE", False, create=True):
+            for codec, enabled in (
+                ("LZHP", True),
+                ("AUTO", False),
+                ("VaptVupt", False),
+            ):
+                with self.subTest(codec=codec):
+                    tab.codec.setCurrentText(codec)
+                    self.assertEqual(tab.level.isEnabled(), enabled)
+                    with patch.object(GUI, "run_async") as run:
+                        tab._run()
+                    args = run.call_args.args[1]
+                    self.assertEqual("-l" in args, enabled)
+                    self.assertNotIn(self.password, args)
+                    self.assertEqual(run.call_args.kwargs["password"], self.password)
+
+    def test_disk_actions_keep_passwords_separate_from_arguments(self):
+        tab = self.window.tabs.widget(4)
+        tab.bsrc.edit.setText("fixture-source")
+        tab.bout.edit.setText("fixture-backup.zupt")
+        tab.bpw.setText(self.password)
+        tab.rarc.edit.setText("fixture-backup.zupt")
+        tab.rtgt.edit.setText("fixture-target")
+        tab.rpw.setText(self.password)
+        with (
+            patch.object(GUI, "run_async") as run,
+            patch.object(
+                GUI.QMessageBox,
+                "warning",
+                return_value=GUI.QMessageBox.StandardButton.Yes,
+            ),
+        ):
+            tab._backup()
+            tab._restore()
+        self.assertEqual(run.call_count, 2)
+        for launched in run.call_args_list:
+            self.assertNotIn(self.password, launched.args[1])
+            self.assertNotIn("-p", launched.args[1])
+            self.assertEqual(launched.kwargs["password"], self.password)
+
+    def test_unknown_archive_verify_keeps_password_separate(self):
+        tab = self.verify
+        self.archive.write_bytes(b"invalid fixture")
+        tab.varc.edit.setText(str(self.archive))
+        tab.vpw.setText(self.password)
+        with (
+            patch.object(GUI, "run_async") as run,
+            patch.object(
+                GUI, "_detect_archive_enc", return_value=("unknown", "unknown")
+            ),
+        ):
+            tab._verify()
+        self.assertNotIn(self.password, run.call_args.args[1])
+        self.assertEqual(run.call_args.kwargs["password"], self.password)
 
     def test_job_preserves_qobject_thread_affinity_method(self):
         tab = self.compress

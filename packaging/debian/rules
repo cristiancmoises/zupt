@@ -14,8 +14,8 @@ export DEB_LDFLAGS_MAINT_APPEND = -Wl,--as-needed
 	dh $@
 
 override_dh_auto_build:
-	# Source-only build: no vendored libraries, native crypto only.
-	$(MAKE) WITH_SDK=0 WITH_PQBOX=0 -j$$(nproc)
+	# Cargo uses the locked, bundled source dependencies without network access.
+	$(MAKE) IMPLEMENTATION=rust WITH_SDK=0 WITH_PQBOX=0 -j$$(nproc)
 
 override_dh_auto_test:
 	# Distro-safe quick, traversal, integrity, codec and NIST/RFC checks.

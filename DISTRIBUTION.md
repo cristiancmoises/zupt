@@ -23,6 +23,20 @@ https://github.com/cristiancmoises/zupt
 GitHub is the canonical source and release host. Packaging must never fetch
 `zupt-web` or substitute an asset from another project.
 
+## Rust migration checkout
+
+The working source defaults to the Rust CLI and C ABI SDK on Linux and needs
+Rust/Cargo 1.93 or newer. Dependencies are bundled source and builds run offline
+with the committed lockfiles. The dependency license installer must accompany
+Rust CLI and SDK packages. `IMPLEMENTATION=c` retains the C reference for
+archive interoperability and regression checks.
+
+This migration has not qualified new release artifacts. Windows/macOS Rust
+support and CI/package validation remain incomplete. Historical signed tags
+and pinned release recipes retain their original implementation and evidence;
+do not describe those C artifacts as Rust builds. The release requirements
+below still apply to any newly proposed artifacts.
+
 ## Historical validation (not 5.2.10 evidence)
 
 Historical releases retain their immutable tags, original formats, signatures
@@ -47,7 +61,7 @@ make -j"$(getconf _NPROCESSORS_ONLN 2>/dev/null || printf 1)" \
 make WITH_SDK=0 WITH_PQBOX=0 check
 ```
 
-`WITH_SDK=1` and `WITH_PQBOX=1` use separately installed system development
+With `IMPLEMENTATION=c`, `WITH_SDK=1` and `WITH_PQBOX=1` use separately installed system development
 libraries. They never load a library committed under `vendor/`, never download
 a dependency during build or test, and fail explicitly when their development
 metadata is unavailable. Distribution builds should keep both options at `0`

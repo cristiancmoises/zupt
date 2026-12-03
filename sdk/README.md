@@ -2,17 +2,32 @@
 
 Public C ABI for the [ZUPT](https://github.com/cristiancmoises/zupt) backup compression library.
 
-Provides post-quantum encrypted compression as a stable, embeddable shared library, independent of the `zupt` CLI and of any external compression library — everything is built from ZUPT's own implementations.
+Provides post-quantum encrypted compression as a stable, embeddable shared library, independent of the `zupt` CLI. The default Linux implementation uses the Rust archive engine and bundled, pinned Rust cryptography dependencies; it does not invoke the C CLI.
 
 - **Version:** 1.0.0
-- **License of the built library:** AGPL-3.0-or-later AND GPL-3.0-or-later AND BSD-2-Clause AND BSD-3-Clause AND CC0-1.0
+- **Licenses:** see [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md), the source headers, and installed dependency notices. The Rust and C implementations use different dependency sets.
 - **ABI:** Stable across 1.x via versioned symbols (`ZUPTSDK_1.0`)
-- **C standard:** Public header is C99; C11 implementation; works in C++17
+- **Public header:** C99, usable from C++17; Rust implementation on Linux, retained C11 reference implementation
 
 This in-tree compatibility SDK is named **libzuptsdk**. It is not the separately
 packaged **libvuptsdk** dependency used by the CLI's optional `WITH_SDK=1`
 integration. Running `make sdk` builds `libzuptsdk` from this repository; it does
-not enable `--pq-sdk` or the libvuptsdk-backed Argon2id path in `zupt`.
+not enable an external provider. The Rust CLI implements its supported recipient formats and Argon2id directly; the retained C CLI needs `IMPLEMENTATION=c WITH_SDK=1` for libvuptsdk-backed features.
+
+## Rust implementation scope
+
+The Rust SDK preserves the `ZUPTSDK_1.0` symbol set and public structures.
+`make sdk-verify-symbols` checks the exported ABI; `make test-rust-sdk` tests
+callbacks, buffer ownership, errors, disk images, progress and secure buffers.
+Builds use `--locked --offline`; `make sdk-install` includes the original
+bundled-crate license files. No provider library is downloaded during a build.
+
+The current Rust SDK is Linux-only. Its callback interface stages data rather
+than implementing an incremental decoder. The v1 extraction calls do not take
+an options argument, so their Rust implementation enforces a 16 GiB default
+maximum decompressed size. Password writes retain the SDK's PBKDF2 format;
+the Rust CLI's default Argon2id choice does not change that ABI behavior.
+Native Windows/macOS support and release qualification remain unfinished.
 
 ## Features
 
@@ -21,7 +36,7 @@ not enable `--pq-sdk` or the libvuptsdk-backed Argon2id path in `zupt`.
 - **Hardware-adaptive compression** — VaptVupt on AVX2/NEON, LZHP elsewhere
 - **Streaming I/O** — read/write callbacks for sockets, pipes, encrypted volumes
 - **Secure memory** — mlock-backed buffers for passwords and keys, zeroed on destroy
-- **Optional assembly path** — textual Jasmin sources on supported x86_64 builds
+- **Reference implementation** — `IMPLEMENTATION=c` retains the optional Jasmin path for C regression checks
 - **Per-context operations** — concurrent calls use distinct contexts; allocator hooks are process-wide
 - **Custom allocator hooks** — supply your own malloc/free
 
@@ -94,7 +109,7 @@ with zuptsdk.Context() as ctx:
 ```sh
 git clone https://github.com/cristiancmoises/zupt
 cd zupt
-make            # builds the portable CLI (WITH_JASMIN=0 by default)
+make            # builds the Rust CLI on Linux (Rust/Cargo >= 1.93)
 make sdk        # builds libzuptsdk.so.1.0.0 + libzuptsdk.a + zuptsdk.pc
 make sdk-test   # SDK runtime tests and focused regression groups
 sudo make sdk-install PREFIX=/usr/local
@@ -105,7 +120,14 @@ This SDK is built from source via `make sdk`; the previously vendored prebuilt
 written below the ignored `sdk/build/` directory and is never part of Git or an
 upstream source archive.
 
-The in-tree SDK shares the CLI's `WITH_JASMIN` selection: on supported x86_64
+### Retained C implementation checks
+
+The remaining C-specific build and fault-injection checks exercise the retained
+reference implementation. They do not establish Rust implementation behavior.
+Use `make test-rust-sdk` for the native Rust ABI suite, or `make sdk-test` for
+both the selected implementation's public roundtrip and the C fault regressions.
+
+With `IMPLEMENTATION=c`, the in-tree SDK shares the CLI's `WITH_JASMIN` selection: on supported x86_64
 targets, `WITH_JASMIN=1` enables the checked-in assembly and its C call sites in
 both builds. The SDK receives only the assembly-selection macro, without the
 CLI's external SDK/PQBOX provider definitions or libraries. The public ABI and
@@ -134,10 +156,10 @@ object dependencies:
 
 ```sh
 make clean
-make CC=gcc WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0 \
+make IMPLEMENTATION=c CC=gcc WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0 \
   SDK_BUILD_DIR=build/sdk-gcc-c CFLAGS='-O2 -g -Werror' sdk-test sdk-verify-symbols
 make clean
-make CC=gcc WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=1 \
+make IMPLEMENTATION=c CC=gcc WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=1 \
   SDK_BUILD_DIR=build/sdk-gcc-jasmin CFLAGS='-O2 -g -Werror' sdk-test sdk-verify-symbols
 ```
 
@@ -215,8 +237,8 @@ These tests exercise POSIX cleanup, not native Windows deletion or DACLs.
 Use separate build directories to compare compilers and sanitizers:
 
 ```sh
-make CC=gcc SDK_BUILD_DIR=build/sdk-gcc CFLAGS='-O2 -g -Werror' sdk-test sdk-verify-symbols
-make CC=clang SDK_BUILD_DIR=build/sdk-ubsan \
+make IMPLEMENTATION=c CC=gcc SDK_BUILD_DIR=build/sdk-gcc CFLAGS='-O2 -g -Werror' sdk-test sdk-verify-symbols
+make IMPLEMENTATION=c CC=clang SDK_BUILD_DIR=build/sdk-ubsan \
   CFLAGS='-O1 -g -Werror -fsanitize=undefined -fno-sanitize-recover=all' \
   sdk-test sdk-verify-symbols
 ```

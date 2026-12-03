@@ -1,0 +1,309 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// C API and error descriptions from libzuptsdk, copyright 2026 Cristian Cezar Moisés.
+//! Native implementation of sdk/include/zuptsdk.h. The caller supplies live,
+//! appropriately aligned, disjoint buffers and opaque handles as specified there.
+//! Null and oversized inputs are checked before constructing Rust references.
+#![allow(clippy::missing_safety_doc)]
+use std::{
+    cell::UnsafeCell,
+    ffi::{c_char, c_void, CStr, OsStr},
+    fmt,
+    fmt::Write as _,
+    io::{self, Read, Seek},
+    os::unix::ffi::OsStrExt,
+    path::Path,
+    ptr, slice,
+};
+use zupt_format::{
+    password::{KdfLimits, PasswordKdf, PasswordKeyring},
+    pq::RecipientKey,
+    writer::{Compression, DiskEncryption, Layout, WriteOptions},
+};
+
+mod api;
+mod archive;
+mod files;
+mod keys;
+mod memory;
+mod stage;
+use api::{Ctx, Options};
+use keys::Key;
+use memory::{destroy, out_handle, Secure};
+
+type Result<T> = std::result::Result<T, Error>;
+#[derive(Debug)]
+struct Error {
+    code: i32,
+    detail: String,
+    location: &'static std::panic::Location<'static>,
+}
+impl Error {
+    #[track_caller]
+    fn new(code: i32, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            detail: message.into(),
+            location: std::panic::Location::caller(),
+        }
+    }
+}
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.detail)
+    }
+}
+impl std::error::Error for Error {}
+impl From<io::Error> for Error {
+    #[track_caller]
+    fn from(err: io::Error) -> Self {
+        let err = match err.downcast::<Self>() {
+            Ok(sdk_error) => return sdk_error,
+            Err(err) => err,
+        };
+        let detail = err.to_string();
+        // The format crate reports wire-format failures through io::Error. Map
+        // its specific integrity diagnostics to the stable public error codes.
+        let code = match err.kind() {
+            io::ErrorKind::InvalidData if detail == "metadata authentication failed" => -5,
+            io::ErrorKind::InvalidData if detail == "block authentication failed" => -7,
+            io::ErrorKind::InvalidData
+                if detail.ends_with("checksum mismatch")
+                    || detail.ends_with("content hash mismatch") =>
+            {
+                -9
+            }
+            io::ErrorKind::InvalidData if detail == "unsafe archive member name" => -16,
+            io::ErrorKind::FileTooLarge => -17,
+            io::ErrorKind::InvalidData | io::ErrorKind::UnexpectedEof => -4,
+            io::ErrorKind::InvalidInput => -1,
+            io::ErrorKind::Unsupported => -14,
+            io::ErrorKind::OutOfMemory => -2,
+            _ => -3,
+        };
+        Self::new(code, detail)
+    }
+}
+thread_local! { static DETAIL: UnsafeCell<[u8;512]> = const { UnsafeCell::new([0;512]) }; }
+struct DetailWriter<'a>(&'a mut [u8], usize);
+impl fmt::Write for DetailWriter<'_> {
+    fn write_str(&mut self, text: &str) -> fmt::Result {
+        let count = text.len().min(self.0.len() - 1 - self.1);
+        self.0[self.1..self.1 + count].copy_from_slice(&text.as_bytes()[..count]);
+        self.1 += count;
+        self.0[self.1] = 0;
+        Ok(())
+    }
+}
+fn record(err: &Error) -> i32 {
+    DETAIL.with(|d| {
+        // Each thread owns its buffer. The ABI invalidates borrowed data on failure.
+        let mut detail = DetailWriter(unsafe { &mut *d.get() }, 0);
+        let source = err.location.file().rsplit('/').next().unwrap_or("sdk");
+        let _ = write!(
+            detail,
+            "[{}] {}:{}: {}",
+            description(err.code).to_string_lossy(),
+            source,
+            err.location.line(),
+            err.detail
+        );
+    });
+    err.code
+}
+fn guard(call: impl FnOnce() -> Result<()>) -> i32 {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(call)) {
+        Ok(Ok(())) => 0,
+        Ok(Err(err)) => record(&err),
+        Err(_) => record(&Error::new(-99, "unexpected SDK failure")),
+    }
+}
+fn description(code: i32) -> &'static CStr {
+    match code {
+        0 => c"Success",
+        -1 => c"Invalid argument",
+        -2 => c"Out of memory",
+        -3 => c"I/O error",
+        -4 => c"Malformed archive",
+        -5 => c"Wrong password",
+        -6 => c"Invalid key file",
+        -7 => c"MAC verification failed (corrupted or tampered)",
+        -8 => c"Unsupported archive format version",
+        -9 => c"Block checksum mismatch",
+        -10 => c"Output buffer too small",
+        -11 => c"Archive is not encrypted",
+        -12 => c"Password required",
+        -13 => c"PQ private key required",
+        -14 => c"Feature not supported on this platform",
+        -15 => c"Library version too old",
+        -16 => c"Path traversal attempt blocked",
+        -17 => c"Decompressed size exceeds limit",
+        -18 => c"Cryptographic operation failed",
+        -19 => c"Operation cancelled by callback",
+        -99 => c"Internal library error (please report)",
+        _ => c"Unknown error",
+    }
+}
+#[no_mangle]
+pub extern "C" fn zuptsdk_strerror(code: i32) -> *const c_char {
+    description(code).as_ptr()
+}
+#[no_mangle]
+pub extern "C" fn zuptsdk_last_error_detail() -> *const c_char {
+    DETAIL.with(|d| d.get().cast())
+}
+#[no_mangle]
+pub extern "C" fn zuptsdk_version_string() -> *const c_char {
+    c"1.0.0".as_ptr()
+}
+#[no_mangle]
+pub extern "C" fn zuptsdk_version_check(major: i32, minor: i32, patch: i32) -> i32 {
+    guard(|| {
+        if (major, minor, patch) > (1, 0, 0) {
+            Err(Error::new(-15, "requested version exceeds 1.0.0"))
+        } else {
+            Ok(())
+        }
+    })
+}
+#[track_caller]
+fn invalid(message: &'static str) -> Error {
+    Error::new(-1, message)
+}
+#[track_caller]
+unsafe fn required<'a, T>(p: *const T) -> Result<&'a T> {
+    p.as_ref().ok_or_else(|| invalid("null input"))
+}
+#[track_caller]
+unsafe fn required_mut<'a, T>(p: *mut T) -> Result<&'a mut T> {
+    p.as_mut().ok_or_else(|| invalid("null output or handle"))
+}
+unsafe fn array<'a, T>(p: *const T, n: usize) -> Result<&'a [T]> {
+    if p.is_null() || n > isize::MAX as usize / std::mem::size_of::<T>() {
+        return Err(invalid("invalid pointer or length"));
+    }
+    Ok(slice::from_raw_parts(p, n))
+}
+unsafe fn bytes<'a>(p: *const u8, n: usize) -> Result<&'a [u8]> {
+    array(p, n)
+}
+unsafe fn path<'a>(p: *const c_char) -> Result<&'a Path> {
+    if p.is_null() {
+        return Err(invalid("null path"));
+    }
+    let s = CStr::from_ptr(p).to_bytes();
+    if s.is_empty() {
+        return Err(invalid("empty path"));
+    }
+    Ok(Path::new(OsStr::from_bytes(s)))
+}
+struct Ops<'a> {
+    ctx: Option<&'a Ctx>,
+    opts: Options,
+    pw: Option<&'a [u8]>,
+    key: Option<&'a RecipientKey>,
+    threads: usize,
+    staged_bytes: u64,
+}
+impl<'a> Ops<'a> {
+    unsafe fn new(
+        ctx: *const Ctx,
+        opts: *const Options,
+        pw: *const Secure,
+        key: *const Key,
+    ) -> Result<Self> {
+        let ctx = ctx.as_ref();
+        let pw = pw.as_ref().map(|p| p.as_slice());
+        if pw.is_some_and(|p| p.len() > 255 || p.contains(&0)) {
+            return Err(invalid("password must contain 1 to 255 non-NUL bytes"));
+        }
+        Ok(Self {
+            ctx,
+            opts: opts.as_ref().copied().unwrap_or_default(),
+            pw,
+            key: key.as_ref().map(|k| &k.0),
+            threads: ctx.map_or(0, |c| c.threads),
+            staged_bytes: 0,
+        })
+    }
+    fn write_options(&self) -> Result<WriteOptions> {
+        let opts = &self.opts;
+        let level = opts.level;
+        #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+        let vv = std::is_x86_feature_detected!("avx2");
+        #[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
+        let vv = cfg!(all(target_arch = "aarch64", target_feature = "neon"));
+        let compression = match opts.codec {
+            0 if vv => Compression::VaptVuptLevel { level },
+            0 | 2 => Compression::Lzhp { level },
+            1 => Compression::VaptVuptLevel { level },
+            3 => Compression::Lzh { level },
+            4 => Compression::Lz { level },
+            5 => Compression::Store,
+            _ => return Err(invalid("unknown codec")),
+        };
+        let layout = if opts.solid {
+            Layout::Solid
+        } else if opts.dedup {
+            Layout::Dedup
+        } else {
+            Layout::Flat
+        };
+        Ok(WriteOptions {
+            block_size: if opts.block == 0 {
+                4 * 1024 * 1024
+            } else {
+                opts.block
+            },
+            compression,
+            layout,
+            index_level: level,
+            comment: Default::default(),
+        })
+    }
+    fn disk_encryption(&self) -> DiskEncryption<'a> {
+        if let Some(key) = self.key {
+            DiskEncryption::Recipient(key)
+        } else if let Some(pw) = self.pw {
+            DiskEncryption::Password(pw, PasswordKdf::Pbkdf2)
+        } else {
+            DiskEncryption::Plain
+        }
+    }
+    fn authenticate(&self, input: &mut (impl Read + Seek)) -> Result<Option<PasswordKeyring>> {
+        let info = zupt_format::info::read_info(input)?;
+        if info.header.major_version != 1 {
+            return Err(Error::new(-8, "unsupported archive major version"));
+        }
+        if info.header.flags & 1 == 0 {
+            return Ok(None);
+        }
+        let key = if info.header.flags & 8 != 0 {
+            let key = self
+                .key
+                .ok_or_else(|| Error::new(-13, "recipient key required"))?;
+            zupt_format::password::authenticate_recipient(input, key)
+        } else {
+            let pw = self
+                .pw
+                .ok_or_else(|| Error::new(-12, "password required"))?;
+            zupt_format::password::authenticate_with_limits(input, pw, KdfLimits::STANDARD)
+        };
+        Ok(Some(key?))
+    }
+    fn progress(&self, done: u64, total: u64) -> Result<()> {
+        if let Some(c) = self.ctx {
+            if let Some(cb) = c.progress {
+                let done = self.staged_bytes.saturating_add(done);
+                let total = if total == 0 {
+                    0
+                } else {
+                    self.staged_bytes.saturating_add(total)
+                };
+                if unsafe { cb(c.progress_ud, done, total) } != 0 {
+                    return Err(Error::new(-19, "progress callback cancelled operation"));
+                }
+            }
+        }
+        Ok(())
+    }
+}

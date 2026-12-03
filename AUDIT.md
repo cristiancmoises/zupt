@@ -199,11 +199,12 @@ or compiler-double regression.
 
 ## Experimental Rust varint
 
-The gradual Rust work is limited to `rust/varint`, a separate experimental
-`no_std` canonical unsigned base-128 integer library. It has no external crates,
-allocation, FFI, build scripts or unsafe code. It is not an archive verifier and
-is not linked into the production C11 CLI or installed packages. Normal builds,
-`check` and installation do not require Rust.
+The `rust/varint` crate is a `no_std` canonical unsigned base-128 integer
+library used by the Rust CLI and SDK. It has no external crates, allocation,
+FFI, build scripts or unsafe code. Its scalar checks do not verify complete
+archives. The current development checkout builds Rust by default on Linux;
+Windows/macOS support and the remaining release gates are not yet complete.
+Published release evidence below retains its original scope.
 
 With Rust/Cargo 1.93 or newer, rustfmt, Clippy, Bash and a C compiler/linker with
 function/data-section garbage collection available, run:
@@ -344,3 +345,18 @@ artifact types and release conditions.
 Record exact commands, tool versions, target, exit status, and non-sensitive
 logs for every release gate. Never convert an unavailable or unexecuted check
 from `SKIP` to `PASS`.
+
+## Rust CLI and C ABI checks
+
+`make check` includes the Rust wire-format and C/Rust archive comparisons,
+public CLI regression checks and Rust SDK ABI tests. `make c-reference`
+builds an independent C executable without replacing the selected Rust CLI.
+`make sdk-verify-symbols` checks the selected shared SDK against the public
+versioned symbol map. `make audit-rust-format audit-rust-sdk` checks formatting
+and Clippy. These commands require the declared toolchains and test dependencies.
+
+The format library forbids unsafe Rust. The Linux syscall wrapper and the C ABI
+boundary contain unsafe code and require separate review. Fixtures do not replace
+live optional-provider interoperability or physical-device qualification; skipped
+checks remain outside the verified scope. Code, ABI and archive tests do not
+constitute a proof of the complete application.

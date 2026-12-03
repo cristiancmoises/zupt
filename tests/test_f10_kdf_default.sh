@@ -1,7 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (c) 2025-2026 Cristian Cezar Moisés
-# F-10: KDF defaults must reflect whether system libvuptsdk is enabled.
+# F-10: verify the advertised password KDF against the actual archive header.
 
 set -Eeuo pipefail
 
@@ -13,9 +13,10 @@ if [[ ! -x $zupt ]]; then
 fi
 
 version=$("$zupt" --version 2>&1)
-sdk_enabled=0
-if grep -Fq 'libvuptsdk=enabled' <<<"$version"; then
-    sdk_enabled=1
+# Current releases advertise capabilities; older C CLIs reported the default KDF.
+argon2_enabled=0
+if grep -Eq '^Capabilities: .*argon2id=enabled([,[:space:]]|$)|^KDF:[[:space:]]+Argon2id \(default\)' <<<"$version"; then
+    argon2_enabled=1
 fi
 
 passed=0
@@ -57,11 +58,11 @@ printf 'secret payload for KDF test\n' >input.txt
 
 default_stderr=$("$zupt" c -p secret default.zupt input.txt 2>&1)
 default_type=$(enc_type_of default.zupt)
-if ((sdk_enabled)); then
+if ((argon2_enabled)); then
     if [[ $default_type == 04 ]]; then
-        pass 'WITH_SDK=1 default uses Argon2id (enc_type 0x04)'
+        pass 'Argon2id-capable default uses Argon2id (enc_type 0x04)'
     else
-        fail "WITH_SDK=1 default enc_type is 0x$default_type, expected 0x04"
+        fail "Argon2id-capable default enc_type is 0x$default_type, expected 0x04"
     fi
     if grep -qi 'Argon2id' <<<"$default_stderr"; then
         pass 'default message names Argon2id'
@@ -70,16 +71,16 @@ if ((sdk_enabled)); then
     fi
 else
     if [[ $default_type == 01 ]]; then
-        pass 'source-only default uses PBKDF2 (enc_type 0x01)'
+        pass 'PBKDF2-only default uses PBKDF2 (enc_type 0x01)'
     else
-        fail "source-only default enc_type is 0x$default_type, expected 0x01"
+        fail "PBKDF2-only default enc_type is 0x$default_type, expected 0x01"
     fi
     if grep -qi 'PBKDF2' <<<"$default_stderr"; then
-        pass 'source-only default message names PBKDF2'
+        pass 'PBKDF2-only default message names PBKDF2'
     else
-        fail 'source-only default message does not name PBKDF2'
+        fail 'PBKDF2-only default message does not name PBKDF2'
     fi
-    echo '  SKIP: Argon2id default/explicit coverage needs system libvuptsdk (WITH_SDK=1)'
+    echo '  SKIP: this CLI does not advertise Argon2id'
 fi
 
 mkdir default-out
@@ -123,7 +124,7 @@ else
     pass 'PBKDF2 archive rejects a wrong password'
 fi
 
-if ((sdk_enabled)); then
+if ((argon2_enabled)); then
     "$zupt" c -p secret --kdf argon2id explicit.zupt input.txt >/dev/null 2>&1
     explicit_type=$(enc_type_of explicit.zupt)
     if [[ $explicit_type == 04 ]]; then

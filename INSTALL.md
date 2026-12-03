@@ -1,5 +1,10 @@
 # Installing ZUPT
 
+The current development checkout defaults to Rust on Linux and requires Rust/Cargo
+1.93 or later. The migration is not yet complete on Windows or macOS. Release
+downloads and pinned recipe checksums below describe the published 5.2.10
+artifacts; they do not identify a published Rust migration release.
+
 This guide covers the ZUPT 5.2.10 CLI and optional Python GUI, using desktop
 archive format 1.6. The canonical source is [GitHub](https://github.com/cristiancmoises/zupt).
 Obtain signed tags, official packages and `SHA256SUMS` from the
@@ -95,29 +100,33 @@ summarizes prior outcomes; they do not qualify a different release or package.
 
 The default CLI build requires:
 
-- a C11 compiler;
+- Rust and Cargo 1.93 or later;
+- a C toolchain for linking and the independent C compatibility tests;
 - GNU make;
 - the platform C library, math library, and threading support;
 - standard build utilities including `gzip` for installation and source export.
 
 It does not need a vendored binary, OpenSSL, libargon2, `libvuptsdk`, or
 `libpqvaptvupt`. Dependencies must be installed before the build; `make` does
-not download anything.
+not download anything. Cargo builds the bundled source dependencies with
+`--locked --offline`. The normal build cache is `build/rust`; use
+`RUST_TARGET_DIR` to place it elsewhere. Check `rustc --version` and
+`cargo --version`: older distribution releases may ship an insufficient toolchain.
 
 Typical package-manager commands are:
 
 ```sh
 # Debian / Ubuntu
-sudo apt install build-essential gzip
+sudo apt install build-essential cargo rustc gzip
 
 # Fedora / RHEL family
-sudo dnf install gcc make gzip
+sudo dnf install gcc make rust cargo gzip
 
 # openSUSE
-sudo zypper install gcc make gzip
+sudo zypper install gcc make rust cargo gzip
 
 # Arch Linux
-sudo pacman -S base-devel gzip
+sudo pacman -S base-devel rust gzip
 ```
 
 Package names can differ by distribution release. These commands are examples,
@@ -232,17 +241,22 @@ AUR/Homebrew/Nix installation support. Never disable checksum verification.
 
 ## Optional system integrations
 
-The SDK and PQBOX integrations are independent and disabled by default:
+Rust implements the supported archive formats directly, including Argon2id and
+SDK/PQBox recipient compatibility. It does not link the optional external
+providers. `make sdk` builds ZUPT's own Rust C ABI library.
+
+For the retained C implementation, the external SDK and PQBOX integrations are
+independent and disabled by default:
 
 ```sh
 # Requires a system libvuptsdk development package or explicit SDK_* flags
-make WITH_SDK=1 WITH_PQBOX=0
+make IMPLEMENTATION=c WITH_SDK=1 WITH_PQBOX=0
 
 # Requires a system libpqvaptvupt development package or explicit PQBOX_* flags
-make WITH_SDK=0 WITH_PQBOX=1
+make IMPLEMENTATION=c WITH_SDK=0 WITH_PQBOX=1
 
 # Enable both only when both system dependencies are installed
-make WITH_SDK=1 WITH_PQBOX=1
+make IMPLEMENTATION=c WITH_SDK=1 WITH_PQBOX=1
 ```
 
 The Makefile normally obtains flags from `pkg-config`. A packager may provide

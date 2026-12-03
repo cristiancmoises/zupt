@@ -177,6 +177,50 @@ tree=$(fresh_tree undeclared-bin)
 printf '\001\002\003fixture data\n' >"$tree/vector.bin"
 expect_fail_tree 'undeclared .bin data is rejected' "$tree" vector.bin
 
+tree=$(fresh_tree rust-codec-data)
+mkdir -p "$tree/rust/format/tests/fixtures"
+cp "$ROOT/rust/format/tests/fixtures/ctx-literals.bin" \
+    "$tree/rust/format/tests/fixtures/ctx-literals.bin"
+expect_pass_tree 'bundled Rust codec data has an explicit source declaration' "$tree"
+printf '\177ELF\002\001\001\000compiled' > \
+    "$tree/rust/format/tests/fixtures/ctx-literals.bin"
+expect_fail_tree 'Rust data declaration cannot exempt executable magic' "$tree" ctx-literals.bin
+
+tree=$(fresh_tree rust-source-prefix)
+mkdir -p "$tree/zupt-5.2.10/rust/format/tests/fixtures"
+cp "$ROOT/rust/format/tests/fixtures/ctx-literals.bin" \
+    "$tree/zupt-5.2.10/rust/format/tests/fixtures/ctx-literals.bin"
+expect_pass_tree 'Rust codec data declaration covers the source distribution prefix' "$tree"
+
+# Force the known libmagic ambiguity so these tests do not depend on its version.
+vector_file_tool=$(fresh_tree vector-file-tool)
+cat > "$vector_file_tool/file" <<'EOF'
+#!/usr/bin/env bash
+case "$*" in
+    *--mime-type*) printf 'application/x-object\n' ;;
+    *) printf '8086 relocatable (Microsoft), test classifier\n' ;;
+esac
+EOF
+chmod 0755 "$vector_file_tool/file"
+for hash in sha1 sha384 sha512; do
+    tree=$(fresh_tree "hmac-$hash-data")
+    vector_path=rust/vendor/hmac-0.13.0/tests/data/hmac_${hash}_wycheproof.blb
+    mkdir -p "$tree/$(dirname -- "$vector_path")"
+    cp "$ROOT/$vector_path" "$tree/$vector_path"
+    PATH="$vector_file_tool:$PATH" expect_pass_tree \
+        "pinned $hash vector survives libmagic OMF misclassification" "$tree"
+    printf '\201' | dd of="$tree/$vector_path" bs=1 count=1 conv=notrunc 2>/dev/null
+    PATH="$vector_file_tool:$PATH" expect_fail_tree \
+        "same-size $hash vector mutation cannot use the pinned exception" "$tree" "$vector_path"
+    printf '\177ELF\002\001\001\000compiled' > "$tree/$vector_path"
+    PATH="$vector_file_tool:$PATH" expect_fail_tree \
+        "ELF cannot use the $hash vector exception" "$tree" "$vector_path"
+done
+tree=$(fresh_tree unlisted-hmac-data)
+cp "$ROOT/$vector_path" "$tree/unlisted.blb"
+PATH="$vector_file_tool:$PATH" expect_fail_tree \
+    'pinned vector bytes at an unlisted path receive no object exemption' "$tree" unlisted.blb
+
 tree=$(fresh_tree declared-bin)
 mkdir -p "$tree/tests/data"
 printf '\001\002\003fixture data\n' >"$tree/tests/data/vector.bin"

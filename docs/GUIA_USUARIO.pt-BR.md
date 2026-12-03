@@ -67,8 +67,11 @@ ao [Cabelo](https://build.opensuse.org/users/cabelo) por essa manutenção.
 
 ## Compilação a partir do código-fonte
 
-O perfil padrão requer compilador C11, GNU Make, bibliotecas C e matemática e
-threads POSIX. A compilação não baixa dependências.
+Esta árvore de desenvolvimento usa Rust por padrão no Linux. Requer Rust e
+Cargo 1.93 ou posterior, toolchain C, GNU Make, Bash, Python 3 e bibliotecas C
+com suporte a threads. Cargo usa fontes incluídas com `--locked --offline`.
+O suporte Rust para Windows/macOS e as verificações restantes de lançamento
+não estão completos. Tags publicadas mantêm seus próprios requisitos.
 Escolha uma tag assinada na [página de releases](https://github.com/cristiancmoises/zupt/releases).
 Substitua `PUBLISHED_TAG` pela tag exata e verifique a assinatura com a chave
 confirmada por uma fonte independente, conforme [INSTALL.md](../INSTALL.md):
@@ -91,9 +94,11 @@ make -j"$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)" \
 make WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0 check
 ```
 
-O build padrão contém somente fontes e usa a implementação C portátil. As
-integrações opcionais SDK e PQBOX devem ser fornecidas pelo sistema; o Makefile
-nunca baixa nem carrega uma biblioteca do repositório.
+Nesta árvore, `make sdk` compila a biblioteca Rust com ABI C e
+`make c-reference` compila a referência C independente.
+`make IMPLEMENTATION=c` seleciona a implementação C mantida para compatibilidade.
+Seus provedores externos opcionais SDK/PQBOX devem ser fornecidos pelo sistema.
+A interface Python/Qt continua usando a CLI selecionada.
 
 Para instalar em um diretório de staging:
 
@@ -452,9 +457,9 @@ têm escopo menor que uma prova do programa inteiro. Os alvos `check` e
 
 ### Verificações opcionais do varint Rust
 
-A crate experimental `rust/varint` implementa separadamente os inteiros
-canônicos sem sinal em base 128, com `no_std`. Ela não é ligada à CLI C11 de
-produção nem verifica arquivos completos. Com Rust/Cargo 1.93 ou posterior,
+A crate `rust/varint` implementa os inteiros canônicos sem sinal em base 128,
+com `no_std`, e é usada pela CLI/SDK Rust. Essas verificações escalares não
+validam arquivos completos. Com Rust/Cargo 1.93 ou posterior,
 rustfmt, Clippy e o toolchain C necessário instalados, execute:
 
 ```sh

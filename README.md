@@ -2,10 +2,15 @@
 
 [English](README.md) | [Português do Brasil](README.pt-BR.md)
 
-ZUPT is a C11 backup archiver with VaptVupt compression and optional
+ZUPT is a backup archiver with VaptVupt compression and optional
 authenticated encryption. It archives files and directories in `.zupt`
 containers, supports multithreaded operation and provides a Python/Qt desktop
 interface.
+
+This development checkout builds the Rust CLI and C ABI SDK by default on
+Linux. The migration is still in progress: Rust Windows/macOS support and the
+remaining release gates are not complete. Published release packages and pinned
+downstream recipes retain their original implementation and verification scope.
 
 [Downloads](https://github.com/cristiancmoises/zupt/releases/latest) ·
 [Installation](INSTALL.md) · [User guide](docs/USER_GUIDE.md) ·
@@ -76,18 +81,22 @@ use the local CLI or desktop interface for confidential data.
 
 ## Build from source
 
-The CLI needs a C11 compiler and GNU Make. Tests also use Bash and Python 3.
+In this checkout, use Rust and Cargo 1.93 or later, a C toolchain for linking
+and compatibility checks, GNU Make, Bash, and Python 3. Dependencies are bundled
+as source; Cargo runs with `--locked --offline`.
 
 ```sh
-git clone https://github.com/cristiancmoises/zupt.git
-cd zupt
-git switch 5.2.10
-make -j2 WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0
-make WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0 check
+make -j2
+make check
+make sdk
 ```
 
-See the [source-build guide](docs/USER_GUIDE.md#build-from-source) for platform
-requirements, installation and optional integrations.
+Build artifacts use `build/rust`; set `RUST_TARGET_DIR` to use another location.
+`make c-reference` builds the independent C oracle in `build/c-reference/zupt`.
+`make IMPLEMENTATION=c` explicitly selects the C CLI and SDK. The Python/Qt
+frontend continues to use the selected CLI.
+
+See [INSTALL.md](INSTALL.md#build-requirements) for requirements and installation.
 
 ## Documentation
 

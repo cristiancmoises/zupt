@@ -1,0 +1,184 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+use super::*;
+use std::{mem, ptr::NonNull, sync::Mutex};
+use zeroize::Zeroize;
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Allocator {
+    malloc_fn: Option<unsafe extern "C" fn(*mut c_void, usize) -> *mut c_void>,
+    free_fn: Option<unsafe extern "C" fn(*mut c_void, *mut c_void)>,
+    realloc_fn: Option<unsafe extern "C" fn(*mut c_void, *mut c_void, usize) -> *mut c_void>,
+    userdata: *mut c_void,
+}
+// The install-before-use ABI makes the hooks process-wide; their target must
+// support calls on the distinct contexts that the SDK permits simultaneously.
+unsafe impl Send for Allocator {}
+static ALLOCATOR: Mutex<Option<Allocator>> = Mutex::new(None);
+fn hooks() -> Option<Allocator> {
+    *ALLOCATOR.lock().unwrap_or_else(|e| e.into_inner())
+}
+#[no_mangle]
+pub unsafe extern "C" fn zuptsdk_set_allocator(allocator: *const Allocator) -> i32 {
+    guard(|| {
+        let new = allocator.as_ref().copied();
+        if new
+            .is_some_and(|a| a.malloc_fn.is_none() || a.free_fn.is_none() || a.realloc_fn.is_none())
+        {
+            return Err(invalid("all allocator hooks required"));
+        }
+        *ALLOCATOR.lock().unwrap_or_else(|e| e.into_inner()) = new;
+        Ok(())
+    })
+}
+unsafe fn alloc(size: usize) -> Result<NonNull<u8>> {
+    let ptr = match hooks() {
+        Some(Allocator {
+            malloc_fn: Some(f),
+            userdata,
+            ..
+        }) => f(userdata, size.max(1)),
+        _ => libc::malloc(size.max(1)),
+    };
+    NonNull::new(ptr.cast()).ok_or_else(|| Error::new(-2, "SDK allocation failed"))
+}
+#[no_mangle]
+pub unsafe extern "C" fn zuptsdk_free(p: *mut c_void) {
+    if !p.is_null() {
+        match hooks() {
+            Some(Allocator {
+                free_fn: Some(f),
+                userdata,
+                ..
+            }) => f(userdata, p),
+            _ => libc::free(p),
+        }
+    }
+}
+pub(super) unsafe fn create_handle<T>(value: T) -> Result<*mut T> {
+    let place = alloc(mem::size_of::<T>())?.cast::<T>();
+    place.as_ptr().write(value);
+    Ok(place.as_ptr())
+}
+pub(super) unsafe fn out_handle<T>(
+    out: *mut *mut T,
+    value: impl FnOnce() -> Result<T>,
+) -> Result<()> {
+    if out.is_null() {
+        return Err(invalid("null output pointer"));
+    }
+    // Output storage from C need not contain an initialized pointer.
+    out.write(ptr::null_mut());
+    out.write(create_handle(value()?)?);
+    Ok(())
+}
+pub(super) unsafe fn destroy<T>(p: *mut T) {
+    if !p.is_null() {
+        ptr::drop_in_place(p);
+        zuptsdk_free(p.cast())
+    }
+}
+pub(super) unsafe fn return_data(data: &[u8], out: *mut *mut u8, len: *mut usize) -> Result<()> {
+    if out.is_null() || len.is_null() {
+        return Err(invalid("null output pointer or length"));
+    }
+    let p = alloc(data.len())?;
+    ptr::copy_nonoverlapping(data.as_ptr(), p.as_ptr(), data.len());
+    out.write(p.as_ptr());
+    len.write(data.len());
+    Ok(())
+}
+#[no_mangle]
+pub unsafe extern "C" fn zuptsdk_secure_zero(buf: *mut c_void, len: usize) {
+    if !buf.is_null() && len <= isize::MAX as usize {
+        slice::from_raw_parts_mut(buf.cast::<mem::MaybeUninit<u8>>(), len).zeroize();
+    }
+}
+pub(super) struct Secure {
+    allocation: NonNull<u8>,
+    data: NonNull<u8>,
+    len: usize,
+}
+impl Secure {
+    unsafe fn new(len: usize) -> Result<Self> {
+        if !(1..=65536).contains(&len) {
+            return Err(invalid("secure buffer must be 1..65536 bytes"));
+        }
+        let page = usize::try_from(libc::sysconf(libc::_SC_PAGESIZE))
+            .ok()
+            .filter(|x| x.is_power_of_two())
+            .ok_or_else(|| Error::new(-14, "could not determine VM page size"))?;
+        // Reserve complete, unshared pages: munlock on one SDK buffer must
+        // never unlock another allocation that malloc placed on the same page.
+        let span = len.next_multiple_of(page);
+        let raw = alloc(span + page - 1)?;
+        let offset = raw.as_ptr().align_offset(page);
+        let data = NonNull::new_unchecked(raw.as_ptr().add(offset));
+        data.as_ptr().write_bytes(0, len);
+        let locked = libc::mlock(data.as_ptr().cast(), len) == 0;
+        if !locked {
+            let error = io::Error::last_os_error();
+            zuptsdk_free(raw.as_ptr().cast());
+            return Err(Error::new(
+                -2,
+                format!("could not lock secure memory: {error}"),
+            ));
+        }
+        Ok(Self {
+            allocation: raw,
+            data,
+            len,
+        })
+    }
+    pub(super) fn as_slice(&self) -> &[u8] {
+        unsafe { slice::from_raw_parts(self.data.as_ptr(), self.len) }
+    }
+}
+impl Drop for Secure {
+    fn drop(&mut self) {
+        unsafe {
+            zuptsdk_secure_zero(self.data.as_ptr().cast(), self.len);
+            libc::munlock(self.data.as_ptr().cast(), self.len);
+            zuptsdk_free(self.allocation.as_ptr().cast());
+        }
+    }
+}
+#[no_mangle]
+pub unsafe extern "C" fn zuptsdk_secure_buf_create(len: usize, out: *mut *mut Secure) -> i32 {
+    guard(|| out_handle(out, || Secure::new(len)))
+}
+#[no_mangle]
+pub unsafe extern "C" fn zuptsdk_secure_buf_from_data(
+    data: *const u8,
+    len: usize,
+    out: *mut *mut Secure,
+) -> i32 {
+    guard(|| {
+        out_handle(out, || {
+            let data = bytes(data, len)?;
+            let value = Secure::new(len)?;
+            ptr::copy_nonoverlapping(data.as_ptr(), value.data.as_ptr(), len);
+            Ok(value)
+        })
+    })
+}
+#[no_mangle]
+pub unsafe extern "C" fn zuptsdk_secure_buf_get(
+    buf: *mut Secure,
+    out: *mut *mut u8,
+    len: *mut usize,
+) -> i32 {
+    guard(|| {
+        let buf = required(buf)?;
+        if out.is_null() || len.is_null() {
+            return Err(invalid("null output pointer or length"));
+        }
+        out.write(buf.data.as_ptr());
+        len.write(buf.len);
+        Ok(())
+    })
+}
+#[no_mangle]
+pub unsafe extern "C" fn zuptsdk_secure_buf_destroy(buf: *mut Secure) {
+    destroy(buf)
+}

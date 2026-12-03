@@ -127,7 +127,7 @@ Homepage: https://github.com/cristiancmoises/zupt
 Description: Backup compression with authenticated and post-quantum encryption
  ZUPT creates compressed backup archives with optional password encryption
  or ML-KEM-768 and X25519 hybrid key encapsulation. This package is built from
- source with the optional libvuptsdk and libpqvaptvupt integrations disabled.
+ Rust source and locked bundled dependencies, without network downloads.
 EOF
 
 package_tmp=$work/$(basename -- "$output")

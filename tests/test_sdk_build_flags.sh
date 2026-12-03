@@ -26,7 +26,7 @@ check() {
 }
 dry_run() {
     "${MAKE:-make}" --no-print-directory -B -n V=1 "CC=${CC:-cc}" \
-        TARGET_MACHINE=x86_64-linux-gnu WITH_SDK=0 WITH_PQBOX=0 \
+        IMPLEMENTATION=c TARGET_MACHINE=x86_64-linux-gnu WITH_SDK=0 WITH_PQBOX=0 \
         SDK_BUILD_DIR=sdk/build \
         "CPPFLAGS=${CPPFLAGS:-} -DZUPT_TEST_CALLER_CPPFLAGS" "$@" > "$work/recipes" 2>&1 || {
         cat "$work/recipes"; return 1;

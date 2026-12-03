@@ -66,8 +66,11 @@ The package is maintained downstream by the openSUSE community; thanks to
 
 ## Build from source
 
-The distribution profile requires a C11 compiler, GNU Make, the system C and
-math libraries, and POSIX threads. The build does not download dependencies.
+This development checkout builds Rust by default on Linux. It requires Rust
+and Cargo 1.93 or later, a C toolchain, GNU Make, Bash, Python 3 and the system
+C/threading libraries. Cargo uses bundled sources with `--locked --offline`.
+Windows/macOS Rust builds and the remaining release gates are not yet complete.
+Published tags retain their own implementation and build requirements.
 Choose a signed tag from the [release page](https://github.com/cristiancmoises/zupt/releases).
 Replace `PUBLISHED_TAG` below with that exact tag and verify its signature with
 the independently trusted key described in [INSTALL.md](../INSTALL.md):
@@ -90,9 +93,11 @@ make -j"$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)" \
 make WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0 check
 ```
 
-The default build is source-only and uses the portable C implementation. The
-optional SDK and PQBOX integrations must be supplied by the operating system;
-the Makefile never downloads or loads a library from the repository.
+In the current checkout, `make sdk` builds the Rust C ABI library and
+`make c-reference` builds an independent C compatibility oracle.
+`make IMPLEMENTATION=c` selects the retained C implementation. Its optional
+external SDK/PQBOX providers must be supplied by the operating system.
+The Python/Qt frontend continues to use the selected CLI.
 
 For an installation staging directory:
 
@@ -428,9 +433,9 @@ are narrower than a whole-program proof. Distribution-friendly `check` and
 
 ### Optional Rust varint checks
 
-The experimental `rust/varint` crate is a separate `no_std` implementation of
-canonical unsigned base-128 integers. It is not linked into the production C11
-CLI and does not verify complete archives. With Rust/Cargo 1.93 or newer,
+The `rust/varint` crate implements canonical unsigned base-128 integers with
+`no_std` and is used by the Rust CLI/SDK. These scalar checks do not verify
+complete archives. With Rust/Cargo 1.93 or newer,
 rustfmt, Clippy and the required C toolchain installed, run:
 
 ```sh

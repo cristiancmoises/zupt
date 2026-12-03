@@ -69,7 +69,7 @@ run_logged "$work/cli-build.log" "${MAKE:-make}" -C "$work/project" -j1 V=1 \
     CC="${CC:-cc}" CPPFLAGS="${CPPFLAGS-}" CFLAGS="${CFLAGS--O2 -g} -fno-lto" \
     LDFLAGS="${LDFLAGS-} -fno-lto" \
     LDLIBS="${LDLIBS-} \"$work/injector.o\" -Wl,--wrap=malloc,--wrap=pthread_create" \
-    WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0 all
+    IMPLEMENTATION=c WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0 all
 cli=$work/project/zupt
 [[ -x $cli ]] || fail 'private CLI was not built'
 cd -- "$work"

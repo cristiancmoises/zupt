@@ -120,6 +120,9 @@ jobs:
     name: Build and full tests (${{ matrix.cc }})
     needs: source-policy
     runs-on: ubuntu-24.04
+    env:
+      IMPLEMENTATION: rust
+      RUSTUP_TOOLCHAIN: 1.93.0
     strategy:
       fail-fast: false
       matrix:
@@ -131,6 +134,11 @@ jobs:
           fetch-depth: 0
           lfs: false
           submodules: false
+      - name: Provision the pinned Rust toolchain
+        run: |
+          rustup toolchain install 1.93.0 --profile minimal --component rustfmt --component clippy
+          rustc --version
+          cargo --version
       - name: Install build tools
         run: |
           sudo apt-get update
@@ -139,6 +147,8 @@ jobs:
         run: |
           make clean
           make -j"$(nproc)" CC=${{ matrix.cc }} V=1 WITH_SDK=0 WITH_PQBOX=0
+      - name: Rust formatting and warning checks
+        run: make audit-rust-format audit-rust-sdk
       - name: Distribution checks
         run: make CC=${{ matrix.cc }} V=1 WITH_SDK=0 WITH_PQBOX=0 check
       - name: Extended upstream tests
@@ -152,6 +162,8 @@ jobs:
     name: Strict warnings (${{ matrix.cc }})
     needs: source-policy
     runs-on: ubuntu-24.04
+    env:
+      IMPLEMENTATION: c
     strategy:
       fail-fast: false
       matrix:
@@ -184,6 +196,8 @@ jobs:
     name: ASan, LSan and UBSan
     needs: source-policy
     runs-on: ubuntu-24.04
+    env:
+      IMPLEMENTATION: c
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -207,6 +221,8 @@ jobs:
     name: GCC static analyzer
     needs: source-policy
     runs-on: ubuntu-24.04
+    env:
+      IMPLEMENTATION: c
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -359,11 +375,19 @@ jobs:
     name: Debian/Ubuntu source-built package
     needs: [source-policy, build-and-test]
     runs-on: ubuntu-24.04
+    env:
+      IMPLEMENTATION: rust
+      RUSTUP_TOOLCHAIN: 1.93.0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Provision the pinned Rust toolchain
+        run: |
+          rustup toolchain install 1.93.0 --profile minimal --component rustfmt --component clippy
+          rustc --version
+          cargo --version
       - name: Install Debian package tools
         run: |
           sudo apt-get update
@@ -441,9 +465,9 @@ jobs:
             zypper --non-interactive remove busybox-gawk
           fi
           zypper --non-interactive install --no-recommends \
-            bash binutils cpio coreutils diffutils file findutils gawk gcc git-core grep gzip \
+            bash binutils cargo cpio coreutils diffutils file findutils gawk gcc git-core grep gzip \
             libxml2-tools make osc obs-service-obs_scm obs-service-recompress \
-            obs-service-tar python3-base rpm-build rpmlint sed \
+            obs-service-tar python3-base rpm-build rpmlint rust sed \
             shadow spec-cleaner tar unzip util-linux
       - name: Confirm the Factory architecture gate
         run: test "$(uname -m)" = x86_64
@@ -540,8 +564,8 @@ jobs:
       - name: Install native build, package, audit and GUI runtime tools
         run: |
           dnf install -y \
-            binutils cpio file findutils gcc git-core gzip libarchive libubsan make \
-            python3 python3-pyside6 rpm-build rpmdevtools tar unzip
+            binutils cargo cpio file findutils gcc git-core gzip libarchive libubsan make \
+            python3 python3-pyside6 rpm-build rpmdevtools rust tar unzip
       - name: Build and content-test the GUI RPM and source RPM
         run: |
           version=$(sed -n 's/^#define ZUPT_VERSION_STRING "\([^"]*\)".*/\1/p' include/zupt.h)
@@ -600,6 +624,9 @@ jobs:
     name: Linux x86_64 notice-bearing CLI tar.xz gate
     needs: [source-policy, build-and-test]
     runs-on: ubuntu-24.04
+    env:
+      IMPLEMENTATION: rust
+      RUSTUP_TOOLCHAIN: 1.93.0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -607,6 +634,11 @@ jobs:
           fetch-depth: 0
           lfs: false
           submodules: false
+      - name: Provision the pinned Rust toolchain
+        run: |
+          rustup toolchain install 1.93.0 --profile minimal --component rustfmt --component clippy
+          rustc --version
+          cargo --version
       - name: Install build and archive tools
         run: |
           sudo apt-get update
@@ -626,7 +658,7 @@ jobs:
           ((${#needed[@]} > 0))
           for library in "${needed[@]}"; do
             case $library in
-              libc.so.6|libm.so.6|libpthread.so.0) ;;
+              libc.so.6|libm.so.6|libpthread.so.0|libgcc_s.so.1) ;;
               *) echo "unexpected Linux runtime dependency: $library" >&2; exit 1 ;;
             esac
           done
@@ -650,13 +682,17 @@ jobs:
             THIRD-PARTY-NOTICES.md "$root/"
           install -d "$root/docs"
           install -m 0644 docs/USER_GUIDE.md docs/GUIA_USUARIO.pt-BR.md "$root/docs/"
+          bash scripts/install-rust-licenses.sh "$root/licenses/rust"
+          rust_notice_count=$(find "$root/licenses/rust" -type f | wc -l)
+          test "$rust_notice_count" -gt 0
           tar --sort=name --mtime="@$epoch" --owner=0 --group=0 --numeric-owner \
             -C "$(dirname "$root")" -cJf "$output" "$(basename "$root")"
           extract=$(mktemp -d)
           tar -xJf "$output" -C "$extract"
           bash scripts/test-installed-zupt.sh \
             "$extract/$(basename "$root")/zupt"
-          test "$(find "$extract/$(basename "$root")" -type f | wc -l)" -eq 20
+          test "$(find "$extract/$(basename "$root")" -type f | wc -l)" -eq "$((20 + rust_notice_count))"
+          diff -r "$root/licenses/rust" "$extract/$(basename "$root")/licenses/rust"
           for document in docs/USER_GUIDE.md docs/GUIA_USUARIO.pt-BR.md \
             SECURITY.md DISTRIBUTION.md AUDIT.md INSTALL.md THREAT_MODEL.md; do
             cmp "$document" "$extract/$(basename "$root")/$document"
@@ -673,6 +709,9 @@ jobs:
     name: Source-only GUI portable Zupt gate
     needs: [source-policy, build-and-test]
     runs-on: ubuntu-24.04
+    env:
+      IMPLEMENTATION: rust
+      RUSTUP_TOOLCHAIN: 1.93.0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -680,6 +719,11 @@ jobs:
           fetch-depth: 0
           lfs: false
           submodules: false
+      - name: Provision the pinned Rust toolchain
+        run: |
+          rustup toolchain install 1.93.0 --profile minimal --component rustfmt --component clippy
+          rustc --version
+          cargo --version
       - name: Install GUI smoke-test and archive tools
         run: |
           sudo apt-get update

@@ -20,6 +20,7 @@
 *.pdb
 *.out
 *.bin
+!/rust/format/tests/fixtures/ctx-literals.bin
 *.elf
 *.ko
 *.mod
@@ -43,6 +44,9 @@ __pycache__/
 /out/
 /target/
 /rust/varint/target/
+/rust/format/target/
+/rust/format/linux-io/target/
+/rust/sdk/target/
 /sdk/build/
 /cmake-build-*/
 CMakeCache.txt
