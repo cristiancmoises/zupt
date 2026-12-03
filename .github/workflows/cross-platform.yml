@@ -70,7 +70,7 @@ jobs:
           make -j2 WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0 c-reference
           cargo build --locked --offline --manifest-path rust/format/Cargo.toml --bin zupt --examples
           python3 rust/format/tests/native.py rust/format/target/debug/examples/inspect \
-            --reference "$PWD/build/c-reference/zupt" --lister "$PWD/rust/format/target/debug/zupt"
+            --reference "$PWD/build/c-reference/zupt" --lister "$PWD/rust/format/target/debug/examples/list"
       - name: Rust SDK platform compilation and API tests
         run: |
           cargo check --locked --offline --manifest-path rust/sdk/Cargo.toml --all-targets
