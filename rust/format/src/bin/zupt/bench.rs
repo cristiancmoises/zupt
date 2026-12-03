@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Archive benchmarks in a pinned private workspace, with streaming codec I/O.
-use super::{compress, format_size};
+use super::{compress, format_size, writer_args::writer_args};
 use std::{
     ffi::{OsStr, OsString},
     fs::{self, File, Metadata},
@@ -25,7 +25,7 @@ fn options(level: u8, codec: Option<&str>) -> io::Result<WriteOptions> {
     if let Some(codec) = codec {
         args.push(OsString::from(codec));
     }
-    Ok(compress::writer_args(&mut args.into_iter().peekable(), false)?.options)
+    Ok(writer_args(&mut args.into_iter().peekable(), false)?.options)
 }
 
 fn corpus(directory: &Path) -> io::Result<()> {

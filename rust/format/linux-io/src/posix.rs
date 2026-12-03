@@ -89,8 +89,8 @@ pub fn set_directory_mode(parent: &File, name: &CStr, mode: libc::mode_t) -> io:
     syscall_result(rc)
 }
 
-/// Pin an existing child directory without following a symlink. Linux O_PATH
-/// does not require read permission; Darwin uses O_RDONLY and does.
+/// Pin an existing child directory without following a symlink. Where listing
+/// is denied, a search descriptor still permits operations on known children.
 pub fn pin_private_dir(parent: &File, name: &CStr) -> io::Result<File> {
     check_leaf(name)?;
     open_directory_at(parent, name)
@@ -107,7 +107,15 @@ fn open_directory_at(parent: &File, name: &CStr) -> io::Result<File> {
     let flags = libc::O_PATH | libc::O_DIRECTORY | libc::O_NOFOLLOW;
     #[cfg(target_os = "macos")]
     let flags = libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW;
-    open_existing_at(parent, name, flags)
+    let result = open_existing_at(parent, name, flags);
+    #[cfg(target_os = "macos")]
+    if result
+        .as_ref()
+        .is_err_and(|error| error.kind() == io::ErrorKind::PermissionDenied)
+    {
+        return open_existing_at(parent, name, libc::O_SEARCH | libc::O_NOFOLLOW);
+    }
+    result
 }
 
 fn open_existing_at(parent: &File, name: &CStr, flags: libc::c_int) -> io::Result<File> {

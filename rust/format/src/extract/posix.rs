@@ -44,9 +44,34 @@ fn descend(root: &File, path: &Path) -> io::Result<File> {
     Ok(dir)
 }
 
+enum Root {
+    Existing(PathBuf),
+    New(CString),
+}
+
+// The caller may have permission to create and traverse entries without
+// permission to enumerate them. The final dot requires a directory.
+fn open_selected_prefix(path: &Path) -> io::Result<File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let path = path.join(".");
+    match File::open(&path) {
+        Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+            #[cfg(target_os = "macos")]
+            let flags = libc::O_SEARCH;
+            #[cfg(target_os = "linux")]
+            let flags = libc::O_PATH | libc::O_DIRECTORY;
+            std::fs::OpenOptions::new()
+                .read(true)
+                .custom_flags(flags)
+                .open(path)
+        }
+        result => result,
+    }
+}
+
 struct Destination {
     parent: File,
-    missing: Option<CString>,
+    root: Root,
     suffix: PathBuf,
 }
 
@@ -75,7 +100,7 @@ impl Destination {
                     }
                     return Ok(Self {
                         parent,
-                        missing: Some(name),
+                        root: Root::New(name),
                         suffix: suffix.into(),
                     });
                 }
@@ -84,8 +109,55 @@ impl Destination {
         }
         Ok(Self {
             parent,
-            missing: None,
+            root: Root::Existing(path.to_owned()),
             suffix: PathBuf::new(),
+        })
+    }
+
+    fn selected(path: &Path) -> io::Result<Self> {
+        if path.as_os_str().is_empty() {
+            return Err(invalid("empty output directory"));
+        }
+        // Only this initial open follows the caller-selected links. Work from
+        // its descriptor thereafter; archive paths always use our strict walk.
+        let mut prefix = path;
+        let mut missing = Vec::new();
+        let directory = loop {
+            match open_selected_prefix(prefix) {
+                Ok(dir) => break dir,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                    match prefix.components().next_back() {
+                        Some(Component::Normal(name)) => missing.push(name),
+                        Some(Component::ParentDir) => {
+                            return Err(invalid("missing output path precedes a parent traversal"))
+                        }
+                        _ => return Err(error),
+                    }
+                    prefix = prefix
+                        .parent()
+                        .filter(|part| !part.as_os_str().is_empty())
+                        .unwrap_or(Path::new("."));
+                }
+                Err(error) => return Err(error),
+            }
+        };
+        let root = if let Some(first) = missing.pop() {
+            Root::New(CString::new(first.as_encoded_bytes())?)
+        } else {
+            // Retain a spelling for the later replacement check. It must
+            // identify the directory already pinned by the successful open.
+            let canonical = std::fs::canonicalize(prefix)?;
+            if identity(&open_directory(&canonical)?)? != identity(&directory)? {
+                return Err(io::Error::other(
+                    "output directory changed during resolution",
+                ));
+            }
+            Root::Existing(canonical)
+        };
+        Ok(Self {
+            parent: directory,
+            root,
+            suffix: missing.into_iter().rev().collect(),
         })
     }
 }
@@ -316,24 +388,61 @@ pub fn extract_to_dir_with_callbacks(
     on_member: impl FnMut(&crate::index::Entry) -> io::Result<()>,
     on_progress: impl FnMut(u64, u64) -> io::Result<()>,
 ) -> io::Result<crate::store::RestoreSummary> {
-    let destination = Destination::resolve(path)?;
-    let mut tree = Tree::new(&destination.parent, destination.missing.as_deref())?;
+    restore(
+        input,
+        Destination::resolve(path)?,
+        options,
+        on_member,
+        on_progress,
+    )
+}
+
+fn restore(
+    input: &mut (impl Read + Seek),
+    destination: Destination,
+    options: ExtractOptions<'_>,
+    on_member: impl FnMut(&crate::index::Entry) -> io::Result<()>,
+    on_progress: impl FnMut(u64, u64) -> io::Result<()>,
+) -> io::Result<crate::store::RestoreSummary> {
+    let reserved = match &destination.root {
+        Root::New(name) => Some(name.as_c_str()),
+        Root::Existing(_) => None,
+    };
+    let mut tree = Tree::new(&destination.parent, reserved)?;
     tree.mkdirs(&destination.suffix)?;
     let result =
         crate::extract_members::restore(input, options, on_member, on_progress, |entry| {
             tree.create_file(&destination.suffix.join(&entry.path))
         })?;
-    if let Some(name) = destination.missing {
-        tree.publish_root(&destination.parent, &name)?;
-    } else {
-        if identity(&open_directory(path)?)? != identity(&destination.parent)? {
-            return Err(io::Error::other(
-                "output directory changed during extraction",
-            ));
+    match destination.root {
+        Root::New(name) => tree.publish_root(&destination.parent, &name)?,
+        Root::Existing(path) => {
+            if identity(&open_directory(&path)?)? != identity(&destination.parent)? {
+                return Err(io::Error::other(
+                    "output directory changed during extraction",
+                ));
+            }
+            tree.merge(&destination.parent)?;
         }
-        tree.merge(&destination.parent)?;
     }
     Ok(result)
+}
+
+/// Follow links in the caller-selected output path before staging starts.
+/// Archive paths and existing entries inside the pinned destination stay strict.
+pub fn extract_to_selected_dir(
+    input: &mut (impl Read + Seek),
+    path: &Path,
+    options: ExtractOptions<'_>,
+    on_member: impl FnMut(&crate::index::Entry) -> io::Result<()>,
+) -> io::Result<crate::store::RestoreSummary> {
+    restore(
+        input,
+        Destination::selected(path)?,
+        options,
+        on_member,
+        |_, _| Ok(()),
+    )
 }
 
 #[cfg(test)]
@@ -541,6 +650,72 @@ mod tests {
         assert!(status.success(), "restrictive umask nested restore failed");
         fs::remove_file(root.join("input.zupt"))?;
         fs::remove_dir_all(root.join("output"))?;
+        Ok(())
+    }
+    #[test]
+    fn selected_output_alias_is_followed_only_before_staging() -> io::Result<()> {
+        let (_sandbox, root, archive) = fixture()?;
+        for leaf in ["existing", "new"] {
+            let first = root.join(format!("first-{leaf}"));
+            let other = root.join(format!("other-{leaf}"));
+            let alias = root.join(format!("alias-{leaf}"));
+            fs::create_dir(&first)?;
+            fs::create_dir(&other)?;
+            symlink(&first, &alias)?;
+            let suffix = if leaf == "new" { "new/output" } else { "" };
+            let selected = alias.join(suffix);
+            let mut retargeted = false;
+            extract_to_selected_dir(&mut Cursor::new(&archive), &selected, options(), |_| {
+                if !retargeted {
+                    fs::remove_file(&alias)?;
+                    symlink(&other, &alias)?;
+                    retargeted = true;
+                }
+                Ok(())
+            })?;
+            assert_eq!(
+                fs::read(first.join(suffix).join("folder/first"))?,
+                b"verified member"
+            );
+            assert_eq!(fs::read_dir(&other)?.count(), 0);
+            fs::remove_file(&alias)?;
+            fs::remove_dir_all(first)?;
+            fs::remove_dir(other)?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn selected_missing_component_before_parent_traversal_is_rejected() -> io::Result<()> {
+        let (_sandbox, root, archive) = fixture()?;
+        let destination = root.join("missing/../output");
+        assert!(extract_to_selected_dir(
+            &mut Cursor::new(&archive),
+            &destination,
+            options(),
+            |_| Ok(())
+        )
+        .is_err());
+        assert_eq!(fs::read_dir(root)?.count(), 0);
+        Ok(())
+    }
+    #[test]
+    fn selected_search_only_destination_remains_writable_without_read_permission() -> io::Result<()>
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let (_sandbox, root, archive) = fixture()?;
+        let output = root.join("write-search");
+        std::fs::create_dir(&output)?;
+        std::fs::set_permissions(&output, std::fs::Permissions::from_mode(0o300))?;
+        let result =
+            extract_to_selected_dir(&mut Cursor::new(&archive), &output, options(), |_| Ok(()));
+        std::fs::set_permissions(&output, std::fs::Permissions::from_mode(0o700))?;
+        result?;
+        assert_eq!(
+            std::fs::read(output.join("folder/first"))?,
+            b"verified member"
+        );
+        std::fs::remove_dir_all(output)?;
         Ok(())
     }
 }

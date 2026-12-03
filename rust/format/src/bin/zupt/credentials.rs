@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 use std::fs::Metadata;
 use std::{
     ffi::{OsStr, OsString},
@@ -14,19 +14,19 @@ mod terminal;
 
 /// Credential selection for an archive writer or disk operation. Parsing all
 /// options before resolving the selection avoids prompting on conflicting input.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) enum Selection {
     Password(Source),
     Recipient(OsString, zupt_format::pq::Mode),
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) enum Material {
     Password(Zeroizing<Vec<u8>>),
     Recipient(zupt_format::pq::RecipientKey),
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 impl Selection {
     pub(super) fn take_option(
         slot: &mut Option<Self>,
@@ -76,7 +76,7 @@ pub(super) enum Source {
 
 pub(super) struct Resolved {
     pub(super) password: Zeroizing<Vec<u8>>,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(super) identity: Option<Metadata>,
 }
 
@@ -133,7 +133,7 @@ impl Source {
                 let password = validate_argument(value)?;
                 return Ok(Resolved {
                     password,
-                    #[cfg(target_os = "linux")]
+                    #[cfg(any(target_os = "linux", target_os = "macos"))]
                     identity: None,
                 });
             }
@@ -142,17 +142,17 @@ impl Source {
             Self::Prompt => {
                 return Ok(Resolved {
                     password: prompt(confirm)?,
-                    #[cfg(target_os = "linux")]
+                    #[cfg(any(target_os = "linux", target_os = "macos"))]
                     identity: None,
-                })
+                });
             }
         };
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         let identity = file.metadata()?;
         let password = read_line(file, false)?;
         Ok(Resolved {
             password,
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
             identity: Some(identity),
         })
     }
@@ -296,7 +296,7 @@ mod tests {
             .resolve(true)
             .unwrap();
         assert_eq!(&*resolved.password, b"secret");
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         assert!(resolved.identity.is_none());
     }
 

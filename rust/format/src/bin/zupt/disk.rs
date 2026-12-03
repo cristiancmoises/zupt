@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! Linux disk CLI for the shared image/device backend.
+//! Disk image CLI for the platform's supported regular-file backend.
 use super::{
-    compress::writer_args,
     credentials::{Material, Selection},
+    writer_args::writer_args,
 };
 use std::{ffi::OsString, fs::Metadata, io, path::PathBuf};
 use zupt_format::{

@@ -5,10 +5,10 @@ mod bench;
 #[cfg(target_os = "linux")]
 #[path = "zupt/compress.rs"]
 mod compress;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[path = "zupt/disk.rs"]
 mod disk;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[path = "zupt/extract.rs"]
 mod extract;
 #[path = "zupt/info.rs"]
@@ -16,6 +16,9 @@ mod info;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[path = "zupt/keygen.rs"]
 mod keygen;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[path = "zupt/writer_args.rs"]
+mod writer_args;
 
 #[path = "zupt/credentials.rs"]
 mod credentials;
@@ -52,9 +55,9 @@ fn run() -> io::Result<bool> {
         Some("bench" | "b") => return bench::run(args).map(|()| true),
         #[cfg(target_os = "linux")]
         Some("compress" | "c") => return compress::run(args).map(|()| true),
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         Some("disk") => return disk::run(args).map(|()| true),
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         Some("extract" | "x") => return extract::run(args).map(|()| true),
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         Some("keygen") => return keygen::run(args).map(|()| true),

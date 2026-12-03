@@ -64,10 +64,64 @@ jobs:
         run: |
           cargo fmt --manifest-path rust/format/Cargo.toml --check
           cargo clippy --locked --offline --manifest-path rust/format/Cargo.toml --all-targets -- -D warnings
+      - name: macOS C and Rust archive compatibility
+        if: runner.os == 'macOS'
+        run: |
+          make -j2 WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0 c-reference
+          cargo build --locked --offline --manifest-path rust/format/Cargo.toml --bin zupt --examples
+          python3 rust/format/tests/native.py rust/format/target/debug/examples/inspect \
+            --reference "$PWD/build/c-reference/zupt" --lister "$PWD/rust/format/target/debug/zupt"
       - name: Rust SDK platform compilation and API tests
         run: |
           cargo check --locked --offline --manifest-path rust/sdk/Cargo.toml --all-targets
           cargo test --locked --offline --manifest-path rust/sdk/Cargo.toml --all-targets
+          cargo fmt --manifest-path rust/sdk/Cargo.toml --check
+          cargo clippy --locked --offline --manifest-path rust/sdk/Cargo.toml --all-targets -- -D warnings
+      - name: macOS C callers against the Rust SDK
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d "${RUNNER_TEMP}/zupt-sdk-c.XXXXXX")
+          export TMPDIR="$work"
+          # Ask rustc for this target's system libraries; never evaluate its output.
+          cargo rustc --locked --offline --manifest-path rust/sdk/Cargo.toml --lib \
+            -- --print native-static-libs 2>&1 | tee "$work/build.log"
+          libraries=$(sed -n 's/^note: native-static-libs: //p' "$work/build.log")
+          test -n "$libraries"
+          read -r -a native_libraries <<< "$libraries"
+          library="$PWD/rust/sdk/target/debug/libzuptsdk.a"
+          for source in rust/sdk/tests/abi.c rust/sdk/tests/files.c sdk/tests/test_sdk_roundtrip.c; do
+            binary="$work/$(basename "$source" .c)"
+            cc -std=c11 -D_DARWIN_C_SOURCE -Wall -Wextra -Isdk/include \
+              "$source" "$library" "${native_libraries[@]}" -o "$binary"
+            "$binary"
+          done
+
+      - name: Windows C caller against the Rust SDK
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $installation = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if ($LASTEXITCODE -ne 0 -or -not $installation) { throw 'MSVC installation not found' }
+          & "$installation\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+          $work = Join-Path $env:RUNNER_TEMP ("zupt-sdk-c-" + [guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $work | Out-Null
+          $buildOutput = & cargo rustc --locked --offline --manifest-path rust/sdk/Cargo.toml --lib -- --print native-static-libs 2>&1
+          $buildStatus = $LASTEXITCODE
+          $buildOutput | Tee-Object -FilePath (Join-Path $work 'build.log')
+          if ($buildStatus -ne 0) { throw "Rust SDK build failed: $buildStatus" }
+          $libraryNotes = @($buildOutput | ForEach-Object { $_.ToString() } | Select-String '^note: native-static-libs: (.+)$')
+          if ($libraryNotes.Count -ne 1) { throw 'Expected one native library list from rustc' }
+          $nativeLibraries = $libraryNotes[0].Matches[0].Groups[1].Value -split '\s+'
+          $library = Join-Path $PWD 'rust/sdk/target/debug/zuptsdk.lib'
+          $binary = Join-Path $work 'test_sdk_abi.exe'
+          $object = Join-Path $work 'test_sdk_abi.obj'
+          & cl.exe /nologo /std:c11 /MD /W4 /D_CRT_SECURE_NO_WARNINGS /Isdk/include rust/sdk/tests/abi.c $library @nativeLibraries "/Fe$binary" "/Fo$object"
+          if ($LASTEXITCODE -ne 0) { throw "C ABI test build failed: $LASTEXITCODE" }
+          & $binary
+          if ($LASTEXITCODE -ne 0) { throw "C ABI test failed: $LASTEXITCODE" }
 
   macos-checks:
     name: macOS source-check diagnostics
