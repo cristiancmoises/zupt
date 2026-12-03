@@ -14,6 +14,8 @@ use std::{
 // DKIOCGETBLOCKCOUNT _IOR('d', 25, uint64_t)
 const DKIOCGETBLOCKSIZE: libc::c_ulong = 0x4004_6418;
 const DKIOCGETBLOCKCOUNT: libc::c_ulong = 0x4008_6419;
+// DKIOCSYNCHRONIZECACHE is `_IO('d', 22)` in Apple's <sys/disk.h>.
+const DKIOCSYNCHRONIZECACHE: libc::c_ulong = 0x2000_6416;
 
 fn is_raw_device(mode: libc::mode_t) -> bool {
     matches!(mode & libc::S_IFMT, libc::S_IFBLK | libc::S_IFCHR)
@@ -191,6 +193,36 @@ pub fn disk_device_geometry(file: &File) -> io::Result<(u64, u32)> {
     checked_geometry(block_count, block_size)
 }
 
+fn synchronize_cache_with(
+    file: &File,
+    ioctl: impl FnOnce(libc::c_int, libc::c_ulong) -> io::Result<()>,
+) -> io::Result<()> {
+    ioctl(file.as_raw_fd(), DKIOCSYNCHRONIZECACHE)
+}
+
+/// Flush the storage cache for an already validated Darwin raw disk device.
+/// Unlike `File::sync_all`, this uses the disk-device synchronization request
+/// supported by Darwin block and character device nodes.
+pub fn disk_device_synchronize_cache(file: &File) -> io::Result<()> {
+    let metadata = file.metadata()?;
+    if !is_raw_device(metadata.mode() as libc::mode_t) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "cache synchronization requires a Darwin block or character device",
+        ));
+    }
+    synchronize_cache_with(file, |fd, request| {
+        // SAFETY: DKIOCSYNCHRONIZECACHE takes no argument and uses this live fd.
+        #[expect(unsafe_code, reason = "flush the validated Darwin disk device")]
+        let result = unsafe { libc::ioctl(fd, request) };
+        if result < 0 {
+            Err(io::Error::last_os_error())
+        } else {
+            Ok(())
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -303,7 +335,7 @@ mod tests {
 
     #[test]
     fn official_darwin_header_matches_the_rust_ioctl_requests() -> io::Result<()> {
-        let source = b"#include <stdint.h>\n#include <sys/disk.h>\n_Static_assert(DKIOCGETBLOCKSIZE == 0x40046418UL, \"block-size ioctl mismatch\");\n_Static_assert(DKIOCGETBLOCKCOUNT == 0x40086419UL, \"block-count ioctl mismatch\");\n_Static_assert(IOCPARM_LEN(DKIOCGETBLOCKSIZE) == sizeof(uint32_t), \"block-size ABI mismatch\");\n_Static_assert(IOCPARM_LEN(DKIOCGETBLOCKCOUNT) == sizeof(uint64_t), \"block-count ABI mismatch\");\n";
+        let source = b"#include <stdint.h>\n#include <sys/disk.h>\n_Static_assert(DKIOCGETBLOCKSIZE == 0x40046418UL, \"block-size ioctl mismatch\");\n_Static_assert(DKIOCGETBLOCKCOUNT == 0x40086419UL, \"block-count ioctl mismatch\");\n_Static_assert(DKIOCSYNCHRONIZECACHE == 0x20006416UL, \"cache-sync ioctl mismatch\");\n_Static_assert(IOCPARM_LEN(DKIOCGETBLOCKSIZE) == sizeof(uint32_t), \"block-size ABI mismatch\");\n_Static_assert(IOCPARM_LEN(DKIOCGETBLOCKCOUNT) == sizeof(uint64_t), \"block-count ABI mismatch\");\n";
         let mut child = Command::new("clang")
             .args(["-std=c11", "-Werror", "-fsyntax-only", "-x", "c", "-"])
             .stdin(Stdio::piped())
@@ -320,6 +352,36 @@ mod tests {
             "Darwin sys/disk.h compile check failed: {}",
             String::from_utf8_lossy(&output.stderr)
         );
+        Ok(())
+    }
+
+    #[test]
+    fn cache_sync_injection_checks_exact_request_and_propagates_failure() -> io::Result<()> {
+        let file = File::open(std::env::current_exe()?)?;
+        let mut calls = 0;
+        synchronize_cache_with(&file, |fd, request| {
+            assert_eq!(fd, file.as_raw_fd());
+            assert_eq!(request, DKIOCSYNCHRONIZECACHE);
+            calls += 1;
+            Ok(())
+        })?;
+        assert_eq!(calls, 1);
+
+        let error = synchronize_cache_with(&file, |_, request| {
+            assert_eq!(request, DKIOCSYNCHRONIZECACHE);
+            Err(io::Error::from_raw_os_error(libc::ENOTTY))
+        })
+        .expect_err("flush errors must not be discarded");
+        assert_eq!(error.raw_os_error(), Some(libc::ENOTTY));
+        Ok(())
+    }
+
+    #[test]
+    fn cache_sync_rejects_regular_files_before_ioctl() -> io::Result<()> {
+        let file = File::open(std::env::current_exe()?)?;
+        let error = disk_device_synchronize_cache(&file)
+            .expect_err("regular files must not reach the device ioctl");
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
         Ok(())
     }
 }

@@ -141,6 +141,17 @@ pub(crate) fn restore_device(
     before_publish: impl FnOnce(u64) -> io::Result<()>,
     open: impl FnOnce() -> io::Result<(File, u64, u32)>,
 ) -> io::Result<DiskImageSummary> {
+    restore_device_with_sync(input, allow_legacy, key, before_publish, open, sync_device)
+}
+
+fn restore_device_with_sync(
+    input: &mut File,
+    allow_legacy: bool,
+    key: Option<&PasswordKeyring>,
+    before_publish: impl FnOnce(u64) -> io::Result<()>,
+    open: impl FnOnce() -> io::Result<(File, u64, u32)>,
+    sync: impl FnOnce(&File) -> io::Result<()>,
+) -> io::Result<DiskImageSummary> {
     let verified = restore_disk_image(input, &mut io::sink(), allow_legacy, key)?;
     before_publish(verified.size)?;
     let (mut device, capacity, sector) = open()?;
@@ -156,19 +167,38 @@ pub(crate) fn restore_device(
     };
     // Both passes consume the same private snapshot. The target is touched
     // only after every block, reference, index and available hash is verified.
-    restore_disk_image(input, &mut output, allow_legacy, key)
-        .and_then(|result| {
-            device.sync_all()?;
-            Ok(result)
-        })
-        .map_err(|error| {
-            io::Error::new(error.kind(), format!("device restore did not finish; the device may contain a partial image: {error}"))
-        })
+    let result = restore_disk_image(input, &mut output, allow_legacy, key).map_err(|error| {
+        io::Error::new(
+            error.kind(),
+            format!(
+                "device restore did not finish; the device may contain a partial image: {error}"
+            ),
+        )
+    })?;
+    sync(&device).map_err(|error| {
+        io::Error::new(
+            error.kind(),
+            format!("device data write completed, but cache synchronization failed; durability is unconfirmed: {error}"),
+        )
+    })?;
+    Ok(result)
+}
+
+fn sync_device(file: &File) -> io::Result<()> {
+    #[cfg(target_os = "macos")]
+    {
+        zupt_linux_io::posix::disk_device_synchronize_cache(file)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        file.sync_all()
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::private_file::PrivateFile;
     use crate::writer::{
         write_disk_image_with_size, Compression, DiskEncryption, Layout, WriteOptions,
     };
@@ -236,6 +266,51 @@ mod tests {
         assert!(check_capacity(size - 1, size, 8).is_err());
         assert!(check_capacity(size, size - 1, 8).is_err());
         assert!(check_capacity(size, 0, 8).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn cache_sync_failure_is_distinct_after_the_complete_image_was_written() -> io::Result<()> {
+        let expected: Vec<_> = (0u8..=255).cycle().take(24).collect();
+        let directory = File::open(std::env::temp_dir())?;
+        let mut archive = PrivateFile::scratch(&directory)?;
+        write_disk_image_with_size(
+            &mut archive,
+            &mut Cursor::new(expected.clone()),
+            "raw",
+            expected.len() as u64,
+            options(),
+            DiskEncryption::Plain,
+            |_| Ok(()),
+        )?;
+        archive.rewind()?;
+
+        let file = PrivateFile::scratch(&directory)?;
+        let mut held = file.try_clone()?;
+        let mut sync_called = false;
+        let result = restore_device_with_sync(
+            &mut archive,
+            false,
+            None,
+            |_| Ok(()),
+            || Ok((file, expected.len() as u64, 1)),
+            |file| {
+                sync_called = true;
+                assert_eq!(file.metadata()?.len(), expected.len() as u64);
+                Err(io::Error::from_raw_os_error(libc::ENOTTY))
+            },
+        );
+        let error = match result {
+            Err(error) => error,
+            Ok(_) => panic!("injected cache synchronization failure must be returned"),
+        };
+        assert!(sync_called);
+        assert!(error.to_string().contains("cache synchronization failed"));
+        assert!(error.to_string().contains("durability is unconfirmed"));
+        held.rewind()?;
+        let mut actual = Vec::new();
+        held.read_to_end(&mut actual)?;
+        assert_eq!(actual, expected);
         Ok(())
     }
 

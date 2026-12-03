@@ -6,7 +6,7 @@ use std::ffi::c_void;
 #[cfg(target_os = "macos")]
 mod disk;
 #[cfg(target_os = "macos")]
-pub use disk::{disk_device_geometry, open_disk_device};
+pub use disk::{disk_device_geometry, disk_device_synchronize_cache, open_disk_device};
 use std::{
     ffi::CStr,
     fs::File,
