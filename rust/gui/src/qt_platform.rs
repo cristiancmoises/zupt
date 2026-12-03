@@ -6,8 +6,29 @@ cpp! {{
     #include <QtCore/QUrl>
     #include <QtCore/QCoreApplication>
     #include <QtCore/QTimer>
+    #include <QtCore/QEvent>
+    #include <QtCore/QObject>
+    #include <QtCore/QVariant>
+    #include <QtGui/QGuiApplication>
+    #include <QtGui/QScreen>
+    #include <QtGui/QWindow>
     #include <QtQml/QQmlApplicationEngine>
+    #include <QtQml/QQmlContext>
     #include <QtCore/QString>
+
+    class ZuptExposeLatch final : public QObject {
+    public:
+        explicit ZuptExposeLatch(QWindow *window) : QObject(window), window_(window) {}
+    protected:
+        bool eventFilter(QObject *watched, QEvent *event) override {
+            if (watched == window_ && event->type() == QEvent::Expose && window_->isExposed()) {
+                window_->setProperty("zupt_exposed_once", true);
+            }
+            return QObject::eventFilter(watched, event);
+        }
+    private:
+        QWindow *window_;
+    };
 }}
 
 /// Qt performs platform-specific conversion for drive letters, UNC, file URL
@@ -32,6 +53,95 @@ pub fn loaded(engine: &QmlEngine) -> bool {
     }
 }
 
+/// Return Qt's selected backend without guessing from the desktop environment.
+pub fn platform_name() -> QString {
+    unsafe {
+        cpp!([] -> QString as "QString" {
+            return QGuiApplication::platformName();
+        })
+    }
+}
+
+/// Apply placement and activation only where X11 permits client-side control.
+pub fn place_xcb_window(engine: &QmlEngine) {
+    let ptr = engine.cpp_ptr();
+    unsafe {
+        cpp!([ptr as "QQmlApplicationEngine *"] {
+            if (QGuiApplication::platformName() != QStringLiteral("xcb")) return;
+            const auto roots = ptr->rootObjects();
+            if (roots.isEmpty()) return;
+            auto *window = qobject_cast<QWindow *>(roots.first());
+            if (!window) return;
+            auto *screen = QGuiApplication::primaryScreen();
+            if (screen) {
+                auto frame = window->frameGeometry();
+                frame.moveCenter(screen->availableGeometry().center());
+                window->setPosition(frame.topLeft());
+            }
+            window->raise();
+            window->requestActivate();
+        });
+    }
+}
+
+/// Install a window-owned event filter so a later hidden/minimized state does
+/// not erase evidence that the compositor exposed the first frame.
+pub fn install_expose_latch(engine: &QmlEngine) -> bool {
+    let ptr = engine.cpp_ptr();
+    unsafe {
+        cpp!([ptr as "QQmlApplicationEngine *"] -> bool as "bool" {
+            const auto roots = ptr->rootObjects();
+            if (roots.isEmpty()) return false;
+            auto *window = qobject_cast<QWindow *>(roots.first());
+            if (!window) return false;
+            window->setProperty("zupt_exposed_once", window->isExposed());
+            auto *latch = new ZuptExposeLatch(window);
+            window->installEventFilter(latch);
+            return true;
+        })
+    }
+}
+
+pub fn window_exposed_once(engine: &QmlEngine) -> bool {
+    let ptr = engine.cpp_ptr();
+    unsafe {
+        cpp!([ptr as "QQmlApplicationEngine *"] -> bool as "bool" {
+            const auto roots = ptr->rootObjects();
+            if (roots.isEmpty()) return false;
+            auto *window = qobject_cast<QWindow *>(roots.first());
+            return window && (window->property("zupt_exposed_once").toBool() || window->isExposed());
+        })
+    }
+}
+
+pub fn backend_busy(engine: &QmlEngine) -> bool {
+    let ptr = engine.cpp_ptr();
+    unsafe {
+        cpp!([ptr as "QQmlApplicationEngine *"] -> bool as "bool" {
+            const auto backend = ptr->rootContext()->contextProperty("zuptBackend").value<QObject *>();
+            if (!backend) return true;
+            const auto busy = backend->property("busy");
+            return !busy.isValid() || busy.toBool();
+        })
+    }
+}
+
+pub fn fallback_allowed(
+    platform: &str,
+    exposed_once: bool,
+    display_available: bool,
+    opted_out: bool,
+    already_retried: bool,
+    busy: bool,
+) -> bool {
+    platform.starts_with("wayland")
+        && !exposed_once
+        && display_available
+        && !opted_out
+        && !already_retried
+        && !busy
+}
+
 /// An exposed frame can arrive while load_url is still constructing the window.
 /// Queue termination so it is delivered inside QApplication::exec.
 pub fn quit_after_frame() {
@@ -39,5 +149,41 @@ pub fn quit_after_frame() {
         cpp!([] {
             QTimer::singleShot(0, QCoreApplication::instance(), [] { QCoreApplication::quit(); });
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fallback_allowed;
+
+    #[test]
+    fn fallback_requires_unexposed_idle_wayland_and_available_x11() {
+        assert!(fallback_allowed(
+            "wayland", false, true, false, false, false
+        ));
+        assert!(fallback_allowed(
+            "wayland-egl",
+            false,
+            true,
+            false,
+            false,
+            false
+        ));
+        assert!(!fallback_allowed("xcb", false, true, false, false, false));
+        assert!(!fallback_allowed(
+            "wayland", true, true, false, false, false
+        ));
+        assert!(!fallback_allowed(
+            "wayland", false, false, false, false, false
+        ));
+        assert!(!fallback_allowed(
+            "wayland", false, true, true, false, false
+        ));
+        assert!(!fallback_allowed(
+            "wayland", false, true, false, true, false
+        ));
+        assert!(!fallback_allowed(
+            "wayland", false, true, false, false, true
+        ));
     }
 }

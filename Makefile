@@ -8,6 +8,8 @@
 #   make V=1            Verbose: show every command line
 #   make install        Install to /usr/local (override with PREFIX=/usr)
 #   make check          Run the source-only distribution test suite
+#   make gui            Build the Rust Qt GUI and CLI
+#   make install-gui    Install the native GUI, desktop entry, and notices
 #   make check-gui      Run Qt archive workflows with the built CLI
 #   make test-all       Run the extended upstream test suite
 #   make test-asan      Build with AddressSanitizer + UBSan
@@ -46,6 +48,8 @@ RUST_TARGET_FLAG = $(if $(RUST_TARGET),--target "$(RUST_TARGET)")
 RUST_RELEASE_DIR = $(RUST_TARGET_DIR)/$(if $(RUST_TARGET),$(RUST_TARGET)/)release
 RUST_TARGET_DIR ?= build/rust
 RUST_BUILD_JOBS ?= 2
+RUST_GUI_BINARY = $(RUST_RELEASE_DIR)/zupt-gui
+QMLTESTRUNNER  ?= qmltestrunner
 ASFLAGS        ?=
 
 # GNU make has a built-in ARFLAGS=rv. Use archive creation flags by default,
@@ -280,6 +284,24 @@ endif
 rust: rust-platform
 	$(CARGO) build --locked --offline --release $(RUST_TARGET_FLAG) --jobs $(RUST_BUILD_JOBS) \
 		--manifest-path rust/format/Cargo.toml --target-dir "$(RUST_TARGET_DIR)" --bin zupt
+
+.PHONY: gui install-gui audit-rust-gui test-rust-gui-install
+gui: rust-platform $(TARGET)
+	$(CARGO) build --locked --offline --release $(RUST_TARGET_FLAG) --jobs $(RUST_BUILD_JOBS) \
+		--manifest-path rust/gui/Cargo.toml --target-dir "$(RUST_TARGET_DIR)" --features desktop --bin zupt-gui
+
+install-gui: gui
+	$(Q)ZUPT_GUI_BINARY="$(abspath $(RUST_GUI_BINARY))" BINDIR="$(BINDIR)" DATADIR="$(DATADIR)" \
+		bash gui/install.sh --prefix "$(PREFIX)" --destdir "$(DESTDIR)" \
+		$(if $(filter 1,$(INSTALL_LEGACY_ALIAS)),--legacy-alias)
+
+audit-rust-gui:
+	$(CARGO) fmt --manifest-path rust/gui/Cargo.toml --check
+	$(CARGO) clippy --locked --offline --jobs $(RUST_BUILD_JOBS) \
+		--manifest-path rust/gui/Cargo.toml --target-dir "$(RUST_TARGET_DIR)" --features desktop --all-targets -- -D warnings
+
+test-rust-gui-install:
+	$(Q)bash tests/test_rust_gui_install.sh
 
 .PHONY: rust-sdk rust-sdk-shared test-rust-sdk audit-rust-sdk
 rust-sdk: rust-platform
@@ -695,8 +717,21 @@ clean:
 test: check
 
 # Qt is a separate dependency, not part of the distro-safe CLI check target.
-# Explicit GUI validation must fail if a binding or the workflow is broken.
-check-gui: $(TARGET)
+# Explicit GUI validation must fail if Qt or a real CLI workflow is broken.
+check-gui: gui
+	$(CARGO) test --locked --offline $(RUST_TARGET_FLAG) --jobs $(RUST_BUILD_JOBS) \
+		--manifest-path rust/gui/Cargo.toml --target-dir "$(RUST_TARGET_DIR)" --features desktop --all-targets
+	$(Q)ZUPT_BIN="$(CURDIR)/$(TARGET)" $(CARGO) test --locked --offline $(RUST_TARGET_FLAG) --jobs $(RUST_BUILD_JOBS) \
+		--manifest-path rust/gui/Cargo.toml --target-dir "$(RUST_TARGET_DIR)" --features desktop \
+		--test cli_workflows -- --ignored --test-threads=1
+	$(Q)QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QT_QPA_PLATFORMTHEME= \
+		$(QMLTESTRUNNER) -input rust/gui/tests/qml
+	$(Q)QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QT_QPA_PLATFORMTHEME= \
+		ZUPT_BIN="$(CURDIR)/$(TARGET)" "$(RUST_GUI_BINARY)" --selftest
+
+# Preserve the original GUI oracle for compatibility checks; it is not installed.
+.PHONY: check-gui-reference
+check-gui-reference: $(TARGET)
 	$(Q)QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1 \
 		ZUPT_BIN="$(CURDIR)/$(TARGET)" $(PYTHON) tests/test_gui_workflows.py
 
@@ -1266,6 +1301,9 @@ help:
 	@echo "  make V=1          Build with verbose output"
 	@echo "  make check        Distro-safe source-only test suite"
 	@echo "  make test-ci-credentials  CI credential gate failure-path regressions (Git/Bash/Python)"
+	@echo "  make gui               Build the native Rust Qt GUI"
+	@echo "  make install-gui       Install the GUI and dependency notices"
+	@echo "  make check-gui         Qt interaction and real CLI workflow tests"
 	@echo "  make test-portable-gui  Portable GUI .zupt packaging regressions (no Qt)"
 	@echo "  make test-packaging-failures  DEB/RPM tool-failure regressions (no native build)"
 	@echo "  make test-all     Complete runtime suite; unavailable integrations SKIP"

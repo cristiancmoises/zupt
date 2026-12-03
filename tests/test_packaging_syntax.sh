@@ -34,6 +34,9 @@ check_gui_installed_docs() (
     local work stage prefix share doc source_file installed fixture missing status
     work=$(mktemp -d "${TMPDIR:-/tmp}/zupt-gui-docs.XXXXXXXX") || exit 1
     trap 'rm -rf -- "$work"' EXIT
+    export ZUPT_GUI_BINARY=$work/zupt-gui
+    printf '#!/bin/sh\nexit 0\n' >"$ZUPT_GUI_BINARY"
+    chmod 0755 "$ZUPT_GUI_BINARY"
     stage=$work/stage
     prefix='/opt/zupt test'
     share=$prefix/custom-share
@@ -74,7 +77,7 @@ PY
 
     # Omitted source guides must fail before creating a partial installation.
     fixture=$work/source
-    for source_file in gui/install.sh gui/src/zupt_gui.py \
+    for source_file in gui/install.sh \
         gui/assets/zupt-icon.png gui/packaging/zupt-gui.desktop doc/zupt-gui.1 \
         LICENSE LICENSE-AGPL-3.0 gui/LICENSE-GUI gui/assets/README.md \
         docs/USER_GUIDE.md docs/GUIA_USUARIO.pt-BR.md SECURITY.md DISTRIBUTION.md \

@@ -7,6 +7,7 @@
 import hashlib
 import os
 import re
+import runpy
 import shutil
 import subprocess
 import sys
@@ -77,9 +78,11 @@ def proxy_cli():
     out = result.stdout
     if result.returncode == 0 and command == "list":
         if mode == "unsafe-member":
-            out = out.replace(b"/zupt_gui.py", b"/../outside.py")
+            out = out.replace(b"/rust/gui/src/main.rs", b"/../outside.rs")
         elif mode == "duplicate-member":
-            row = next(line for line in out.splitlines() if b"/zupt_gui.py" in line)
+            row = next(
+                line for line in out.splitlines() if b"/rust/gui/src/main.rs" in line
+            )
             out += row + b"\n"
     if result.returncode == 0 and command == "extract":
         root = Path(args[args.index("-o") + 1])
@@ -106,7 +109,6 @@ if os.environ.get("ZUPT_PORTABLE_PROXY_CHILD") == "1":
 
 ROOT = Path(__file__).resolve().parents[1]
 PAYLOAD = {
-    "zupt_gui.py": "gui/src/zupt_gui.py",
     "zupt-gui.sh": "packaging/portable/zupt-gui.sh",
     "zupt-gui.command": "packaging/portable/zupt-gui.command",
     "zupt-gui.bat": "packaging/portable/zupt-gui.bat",
@@ -127,6 +129,41 @@ PAYLOAD = {
     "INSTALL.md": "INSTALL.md",
     "THREAT_MODEL.md": "THREAT_MODEL.md",
 }
+
+
+def fixture_gui_inputs(stage):
+    """Exercise the publication fault matrix with a small, checksummed dependency."""
+    application = runpy.run_path(str(ROOT / "scripts/gui-source-files.py"))[
+        "APPLICATION"
+    ]
+    payload = {}
+    for name in application:
+        path = Path("rust/gui") / name
+        target = stage / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / path, target)
+        payload[str(path)] = str(path)
+    (stage / "rust/gui/Cargo.lock").write_text(
+        'version = 4\n[[package]]\nname = "zupt-gui"\nversion = "5.2.10"\n'
+        '[[package]]\nname = "fixture"\nversion = "1.0.0"\n'
+    )
+    for base in (Path("rust/vendor"), Path("rust/gui/vendor")):
+        (stage / base).mkdir(parents=True)
+        inventory = base / "SOURCE-SHA256SUMS"
+        upstream = base / "UPSTREAM-SHA256SUMS"
+        (stage / upstream).write_text("# Test archive digests\n")
+        lines = []
+        if base == Path("rust/gui/vendor"):
+            manifest = base / "fixture-1.0.0/Cargo.toml"
+            (stage / manifest).parent.mkdir()
+            data = b'[package]\nname = "fixture"\nversion = "1.0.0"\n'
+            (stage / manifest).write_bytes(data)
+            lines.append(f"{hashlib.sha256(data).hexdigest()}  {manifest}\n")
+            payload[str(manifest)] = str(manifest)
+        (stage / inventory).write_text("".join(lines))
+        payload[str(inventory)] = str(inventory)
+        payload[str(upstream)] = str(upstream)
+    return payload
 
 
 class PortableGuiTests(unittest.TestCase):
@@ -153,6 +190,7 @@ class PortableGuiTests(unittest.TestCase):
             *PAYLOAD.values(),
             "include/zupt.h",
             "scripts/check-source-only.sh",
+            "scripts/gui-source-files.py",
         ):
             target = self.source / relative
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -160,6 +198,7 @@ class PortableGuiTests(unittest.TestCase):
         helper = self.source / "packaging/build-portable-gui.sh"
         if (ROOT / "packaging/build-portable-gui.sh").exists():
             shutil.copyfile(ROOT / "packaging/build-portable-gui.sh", helper)
+        self.payload = {**PAYLOAD, **fixture_gui_inputs(self.source)}
         self.dist = self.work / "release output"
         self.archive = self.dist / f"{self.name}.zupt"
         self.extracted = self.dist / f"{self.name}.extracted"
@@ -268,8 +307,8 @@ class PortableGuiTests(unittest.TestCase):
         actual = {
             p.relative_to(bundle).as_posix() for p in bundle.rglob("*") if p.is_file()
         }
-        self.assertEqual(actual, set(PAYLOAD))
-        for relative, source in PAYLOAD.items():
+        self.assertEqual(actual, set(self.payload))
+        for relative, source in self.payload.items():
             self.assertEqual(
                 (bundle / relative).read_bytes(), (self.source / source).read_bytes()
             )
@@ -351,14 +390,18 @@ class PortableGuiTests(unittest.TestCase):
                     )
 
     def test_source_symlinks_and_compiled_content_are_rejected(self):
-        source = self.source / "gui/src/zupt_gui.py"
+        source = self.source / "rust/gui/src/main.rs"
         source.unlink()
-        source.symlink_to(ROOT / "gui/src/zupt_gui.py")
+        source.symlink_to(ROOT / "rust/gui/src/main.rs")
         self.rejected(None, "regular non-symlink file")
         source.unlink()
         source.write_bytes(b"\x7fELF" + bytes(128))
         result = self.rejected(None, "FAIL source-only:")
-        self.assertIn("zupt_gui.py (ELF executable or object)", result.stdout)
+        self.assertIn("main.rs (ELF executable or object)", result.stdout)
+
+    def test_altered_vendor_bytes_fail_before_publication(self):
+        (self.source / "rust/gui/vendor/fixture-1.0.0/Cargo.toml").write_text("altered")
+        self.rejected(None, "bundled input checksum mismatch")
 
     def test_missing_or_symlink_policy_sources_are_rejected(self):
         for name in (

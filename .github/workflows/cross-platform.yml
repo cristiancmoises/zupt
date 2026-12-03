@@ -635,16 +635,23 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - os: ubuntu-24.04
+            qt-arch: linux_gcc_64
+            qt-version: 6.8.3
           - os: macos-latest
             qt-arch: clang_64
+            # Includes the ARM yield intrinsic fix for current Apple Clang.
+            qt-version: 6.11.1
           - os: windows-latest
             qt-arch: win64_msvc2022_64
+            qt-version: 6.8.3
     defaults:
       run:
         shell: bash
     env:
       RUSTUP_TOOLCHAIN: 1.93.0
       CARGO_BUILD_JOBS: 2
+      EXPECTED_QT_VERSION: ${{ matrix.qt-version }}
       QT_QPA_PLATFORM: offscreen
       QT_QUICK_BACKEND: software
       QT_QPA_PLATFORMTHEME: ""
@@ -668,11 +675,16 @@ jobs:
         uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: '3.14'
-      - name: Install Qt 6.8.3
+      - name: Install Linux Qt runtime prerequisites
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgl1-mesa-dev libxkbcommon-x11-0 libxcb-cursor0
+      - name: Install Qt ${{ matrix.qt-version }}
         uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
         with:
           dir: ${{ runner.temp }}/zupt-qt
-          version: '6.8.3'
+          version: ${{ matrix.qt-version }}
           target: desktop
           arch: ${{ matrix.qt-arch }}
           aqtversion: '==3.3.0'
@@ -680,16 +692,20 @@ jobs:
           setup-python: false
           cache: false
           use-official: false
-      - name: Build and exercise the Rust GUI on macOS
-        if: runner.os == 'macOS'
+      - name: Build and exercise the Rust GUI on Linux and macOS
+        if: runner.os != 'Windows'
         timeout-minutes: 15
         run: |
           set -euo pipefail
           work=$(mktemp -d "${RUNNER_TEMP}/zupt-gui.XXXXXX")
           export CARGO_TARGET_DIR="$work/target"
           export ZUPT_BIN="$CARGO_TARGET_DIR/debug/zupt"
-          test "$(qmake -query QT_VERSION)" = 6.8.3
-          export DYLD_FRAMEWORK_PATH="$(qmake -query QT_INSTALL_LIBS)"
+          test "$(qmake -query QT_VERSION)" = "$EXPECTED_QT_VERSION"
+          if [[ $RUNNER_OS == macOS ]]; then
+            export DYLD_FRAMEWORK_PATH="$(qmake -query QT_INSTALL_LIBS)"
+          else
+            export LD_LIBRARY_PATH="$(qmake -query QT_INSTALL_LIBS)${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          fi
           cargo build --locked --offline --manifest-path rust/format/Cargo.toml --bin zupt
           "$ZUPT_BIN" --version
           cargo test --locked --offline --manifest-path rust/gui/Cargo.toml --features desktop --all-targets
@@ -703,6 +719,14 @@ jobs:
           status=0
           ZUPT_BIN="$work/missing-cli" "$CARGO_TARGET_DIR/debug/zupt-gui" --selftest || status=$?
           test "$status" -eq 1
+          make RUST_TARGET_DIR="$CARGO_TARGET_DIR" RUST_BUILD_JOBS=2 \
+            DESTDIR="$work/stage" PREFIX='/opt/zupt gui' install-gui
+          installed="$work/stage/opt/zupt gui/bin/zupt-gui"
+          cmp "$CARGO_TARGET_DIR/release/zupt-gui" "$installed"
+          "$installed" --version
+          "$installed" --selftest
+          bash tests/test_rust_gui_install.sh
+          printf 'ZUPT_NATIVE_GUI_WORK=%s\n' "$work" >> "$GITHUB_ENV"
       - name: Build and exercise the Rust GUI on Windows
         if: runner.os == 'Windows'
         timeout-minutes: 15
@@ -718,7 +742,7 @@ jobs:
           $env:CARGO_TARGET_DIR = Join-Path $work 'target'
           $env:ZUPT_BIN = Join-Path $env:CARGO_TARGET_DIR 'debug/zupt.exe'
           $qtVersion = & qmake -query QT_VERSION
-          if ($LASTEXITCODE -ne 0 -or $qtVersion.Trim() -ne '6.8.3') { throw 'Qt toolchain check failed' }
+          if ($LASTEXITCODE -ne 0 -or $qtVersion.Trim() -ne $env:EXPECTED_QT_VERSION) { throw 'Qt toolchain check failed' }
           & cargo build --locked --offline --manifest-path rust/format/Cargo.toml --bin zupt
           if ($LASTEXITCODE -ne 0) { throw 'Rust CLI build failed' }
           & $env:ZUPT_BIN --version
@@ -744,3 +768,21 @@ jobs:
           & $gui --selftest
           if ($LASTEXITCODE -ne 1) { throw 'Missing selected CLI was not rejected' }
           exit 0
+      - name: Build and verify the full portable Rust GUI source on Linux
+        if: runner.os == 'Linux'
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          work=$ZUPT_NATIVE_GUI_WORK
+          export ZUPT_BIN="$work/target/debug/zupt"
+          export LD_LIBRARY_PATH="$(qmake -query QT_INSTALL_LIBS)${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          version=$(sed -n 's/^#define ZUPT_VERSION_STRING "\([^" ]*\)".*/\1/p' include/zupt.h)
+          test -n "$version"
+          DIST_DIR="$work/portable" bash packaging/build-portable-gui.sh
+          extract="$work/portable/zupt-gui-$version-portable.extracted/zupt-gui-$version-portable"
+          cargo build --locked --offline --release --jobs 2 \
+            --manifest-path "$extract/rust/gui/Cargo.toml" \
+            --target-dir "$extract/build/rust" --features desktop --bin zupt-gui
+          bash "$extract/zupt-gui.sh" --version
+          bash "$extract/zupt-gui.sh" --selftest
+          (cd "$work/portable" && sha256sum --check "zupt-gui-$version-portable.zupt.sha256")

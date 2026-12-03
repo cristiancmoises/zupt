@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+// cpp! parses native Qt declarations one token at a time.
+#![recursion_limit = "512"]
 // qmetaobject's QObject derive emits reference-to-void-pointer signal casts.
 #[expect(
     clippy::useless_transmute,
@@ -8,9 +10,60 @@ mod qt_adapter;
 mod qt_platform;
 
 use qmetaobject::{qrc, single_shot, QObjectBox, QString, QUrl, QmlEngine};
-use std::{cell::Cell, process::ExitCode, rc::Rc, time::Duration};
+use std::{
+    cell::Cell,
+    ffi::OsString,
+    process::{Command, ExitCode},
+    rc::Rc,
+    time::Duration,
+};
 use zupt_gui::discovery::Cli;
 use zupt_gui::launch::{Launch, Selection, USAGE};
+
+fn fallback_args(selection: &Selection) -> Vec<OsString> {
+    match selection {
+        Selection::Keys => Vec::new(),
+        Selection::Compress(paths) => std::iter::once(OsString::from("--compress"))
+            .chain(paths.iter().map(|path| path.as_os_str().to_owned()))
+            .collect(),
+        Selection::Extract(path) => vec![OsString::from("--extract"), path.as_os_str().to_owned()],
+    }
+}
+
+fn fallback_flag(primary: Option<&str>, alias: Option<&str>) -> bool {
+    primary
+        .filter(|value| !value.is_empty())
+        .or_else(|| alias.filter(|value| !value.is_empty()))
+        == Some("1")
+}
+
+fn environment_flag(primary: &str, alias: &str) -> bool {
+    let primary = std::env::var(primary).ok();
+    let alias = std::env::var(alias).ok();
+    fallback_flag(primary.as_deref(), alias.as_deref())
+}
+
+fn try_xcb_reexec(arguments: &[OsString]) -> std::io::Result<()> {
+    let executable = std::env::current_exe()?;
+    let mut command = Command::new(executable);
+    command
+        .args(arguments)
+        .env("QT_QPA_PLATFORM", "xcb")
+        .env("ZUPT_XCB_FALLBACK_DONE", "1");
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        Err(command.exec())
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = command;
+        Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "XWayland fallback requires Unix process replacement",
+        ))
+    }
+}
 
 qrc!(ui_resources, "ui" as "/zupt" {
     "Main.qml",
@@ -40,6 +93,7 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
     let shown = Rc::new(Cell::new(false));
+    let relaunch_args = fallback_args(&selection);
     let backend = QObjectBox::new(qt_adapter::Backend::new(
         selection,
         self_test,
@@ -54,6 +108,48 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
     let engine = Rc::new(engine);
+    let platform = qt_platform::platform_name().to_string();
+    if !self_test {
+        qt_platform::place_xcb_window(&engine);
+    }
+    if !self_test && platform.starts_with("wayland") && qt_platform::install_expose_latch(&engine) {
+        let engine = Rc::downgrade(&engine);
+        single_shot(Duration::from_secs(4), move || {
+            let Some(engine) = engine.upgrade() else {
+                return;
+            };
+            let exposed = qt_platform::window_exposed_once(&engine);
+            if exposed {
+                return;
+            }
+            let no_fallback = environment_flag("ZUPT_NO_XCB_FALLBACK", "VAPTVUPT_NO_XCB_FALLBACK");
+            let retried = environment_flag("ZUPT_XCB_FALLBACK_DONE", "VAPTVUPT_XCB_FALLBACK_DONE");
+            let display_available =
+                std::env::var_os("DISPLAY").is_some_and(|value| !value.is_empty());
+            let busy = qt_platform::backend_busy(&engine);
+            let can_fallback = qt_platform::fallback_allowed(
+                &platform,
+                false,
+                display_available,
+                no_fallback,
+                retried,
+                busy,
+            );
+            eprintln!(
+                "Window was not exposed within 4 s; {}",
+                if can_fallback {
+                    "relaunching on XWayland (xcb)..."
+                } else {
+                    "leaving the Wayland window as-is (fallback unavailable, disabled, already tried, or work is active)."
+                }
+            );
+            if can_fallback {
+                if let Err(error) = try_xcb_reexec(&relaunch_args) {
+                    eprintln!("XWayland relaunch failed ({error}); window will not appear.");
+                }
+            }
+        });
+    }
     let timed_out = Rc::new(Cell::new(false));
     if self_test {
         let engine = Rc::downgrade(&engine);
@@ -77,4 +173,45 @@ fn main() -> ExitCode {
         println!("selftest OK — Rust/Qt: CLI ready, window and six tabs presented, event loop ran");
     }
     ExitCode::SUCCESS
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{fallback_args, fallback_flag};
+    use std::{ffi::OsString, path::PathBuf};
+    use zupt_gui::launch::Selection;
+
+    #[test]
+    fn fallback_rebuilds_only_parsed_public_selection_paths() {
+        assert!(fallback_args(&Selection::Keys).is_empty());
+        assert_eq!(
+            fallback_args(&Selection::Compress(vec![
+                PathBuf::from("--pq"),
+                PathBuf::from("-p"),
+                PathBuf::from("folder/普通.txt"),
+            ])),
+            [
+                OsString::from("--compress"),
+                OsString::from("--pq"),
+                OsString::from("-p"),
+                OsString::from("folder/普通.txt"),
+            ]
+        );
+        assert_eq!(
+            fallback_args(&Selection::Extract(PathBuf::from("--archive.zupt"))),
+            [
+                OsString::from("--extract"),
+                OsString::from("--archive.zupt")
+            ]
+        );
+    }
+
+    #[test]
+    fn fallback_environment_alias_matches_python_truthy_precedence() {
+        assert!(fallback_flag(None, Some("1")));
+        assert!(fallback_flag(Some(""), Some("1")));
+        assert!(!fallback_flag(Some("0"), Some("1")));
+        assert!(fallback_flag(Some("1"), Some("0")));
+        assert!(!fallback_flag(None, Some("")));
+    }
 }

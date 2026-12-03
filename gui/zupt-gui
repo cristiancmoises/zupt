@@ -6,9 +6,10 @@
 set -Eeuo pipefail
 
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
-gui=$script_dir/src/zupt_gui.py
-[[ -f $gui ]] || {
-    printf 'zupt-gui: GUI source is missing: %s\n' "$gui" >&2
+gui=${ZUPT_GUI_BINARY:-$script_dir/../build/rust/release/zupt-gui}
+[[ $gui == */* ]] || gui=./$gui
+[[ -f $gui && -x $gui ]] || {
+    printf 'zupt-gui: Rust GUI executable is missing: %s; run make gui\n' "$gui" >&2
     exit 1
 }
 
@@ -28,4 +29,4 @@ if [[ -z ${ZUPT_BIN:-} ]]; then
     fi
 fi
 
-exec python3 "$gui" "$@"
+exec "$gui" "$@"

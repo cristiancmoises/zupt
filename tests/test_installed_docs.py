@@ -92,7 +92,12 @@ class InstalledDocsTests(InstalledDocsFixture):
         root = CHECKER.parents[1]
         for name in (
             "gui/install.sh",
-            "gui/src/zupt_gui.py",
+            "scripts/install-rust-licenses.sh",
+            "rust/vendor/zeroize-1.9.0/Cargo.toml",
+            "rust/vendor/zeroize-1.9.0/LICENSE-APACHE",
+            "rust/vendor/zeroize-1.9.0/LICENSE-MIT",
+            "rust/gui/vendor/qmetaobject-0.2.10/Cargo.toml",
+            "rust/gui/vendor/qmetaobject-0.2.10/LICENSE",
             "gui/assets/zupt-icon.png",
             "gui/packaging/zupt-gui.desktop",
             "doc/zupt-gui.1",
@@ -108,6 +113,10 @@ class InstalledDocsTests(InstalledDocsFixture):
         for name in ("BASH_ENV", "ENV", "BINDIR", "LIBEXECDIR", "DATADIR", "DESTDIR"):
             environment.pop(name, None)
         environment["TMPDIR"] = str(self.work)
+        binary = self.work / "zupt-gui"
+        binary.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        binary.chmod(0o755)
+        environment["ZUPT_GUI_BINARY"] = str(binary)
         return subprocess.run(
             [
                 "bash",
