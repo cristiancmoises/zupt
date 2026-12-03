@@ -57,22 +57,28 @@ impl<W: Seek> Seek for ProgressOutput<'_, W> {
         self.out.seek(pos)
     }
 }
-fn write_archive(
-    ops: &Ops<'_>,
-    out: &mut (impl Write + Seek),
-    inputs: &[StoreInput],
-    metadata: Option<&[Metadata]>,
+fn with_progress<'a, W: Write + Seek>(
+    ops: &'a Ops<'a>,
+    out: &'a mut W,
+    write: impl FnOnce(&mut ProgressOutput<'a, W>, WriteOptions) -> io::Result<()>,
 ) -> Result<()> {
     ops.progress(0, 0)?;
-    let opts = ops.write_options()?;
     let mut reported = ProgressOutput {
         out,
         ops,
         done: 0,
         reported: 0,
     };
-    let out = &mut reported;
-    match ops.disk_encryption() {
+    write(&mut reported, ops.write_options()?)?;
+    ops.progress(reported.done, reported.done)
+}
+fn write_archive(
+    ops: &Ops<'_>,
+    out: &mut (impl Write + Seek),
+    inputs: &[StoreInput],
+    metadata: Option<&[Metadata]>,
+) -> Result<()> {
+    with_progress(ops, out, |out, opts| match ops.disk_encryption() {
         DiskEncryption::Plain => {
             writer::write_with_threads(out, inputs, metadata, opts, ops.threads)
         }
@@ -82,8 +88,26 @@ fn write_archive(
         DiskEncryption::Recipient(key) => {
             writer::write_with_recipient(out, inputs, metadata, opts, key)
         }
-    }?;
-    ops.progress(reported.done, reported.done)
+    })
+}
+fn write_archive_single(
+    ops: &Ops<'_>,
+    out: &mut (impl Write + Seek),
+    name: &str,
+    size: u64,
+    input: &mut dyn Read,
+) -> Result<()> {
+    with_progress(ops, out, |out, opts| {
+        writer::write_single_reader(
+            out,
+            name,
+            size,
+            input,
+            opts,
+            ops.threads,
+            ops.disk_encryption(),
+        )
+    })
 }
 fn member(name: &Path, path: PathBuf) -> Result<StoreInput> {
     let name = name
@@ -100,6 +124,13 @@ fn output_ready(out: *mut *mut u8, size: *mut usize) -> Result<()> {
     } else {
         Ok(())
     }
+}
+fn rewind_scratch(file: File) -> Result<File> {
+    file.sync_data()?;
+    let mut reader = file.try_clone()?;
+    stage::close(file)?;
+    reader.rewind()?;
+    Ok(reader)
 }
 // Cursor over a growable buffer whose writes can report allocation failure.
 #[derive(Default)]
@@ -157,13 +188,12 @@ pub unsafe extern "C" fn zuptsdk_compress_buffer(
         let ops = Ops::new(ctx, opts, pw, key)?;
         let data = bytes(data, n)?;
         let name = path(name)?;
-        let stage = stage::Stage::new(&std::env::temp_dir())?;
-        let mut file = stage.create()?;
-        file.write_all(data)?;
-        stage::close(file)?;
-        let input = member(name, stage.payload.clone())?;
+        let name = name
+            .to_str()
+            .ok_or_else(|| invalid("archive member name is not UTF-8"))?;
+        let mut input = Cursor::new(data);
         let mut archive = Output::default();
-        write_archive(&ops, &mut archive, &[input], None)?;
+        write_archive_single(&ops, &mut archive, name, data.len() as u64, &mut input)?;
         memory::return_data(&archive.data, out, size)
     })
 }
@@ -267,6 +297,10 @@ fn extract(ops: &Ops<'_>, input: &mut (impl Read + Seek)) -> Result<Zeroizing<Ve
     ops.progress(out.len() as u64, out.len() as u64)?;
     Ok(out)
 }
+
+#[cfg(test)]
+mod tests;
+
 #[no_mangle]
 pub unsafe extern "C" fn zuptsdk_extract_buffer(
     ctx: *mut Ctx,
@@ -303,22 +337,30 @@ pub unsafe extern "C" fn zuptsdk_compress_stream(
     operation(ctx, || {
         let emit = output.ok_or_else(|| invalid("null write callback"))?;
         let name = path(name)?;
+        let name = name
+            .to_str()
+            .ok_or_else(|| invalid("archive member name is not UTF-8"))?;
         let mut ops = Ops::new(ctx, opts, pw, key)?;
         let root = std::env::temp_dir();
         let stage = stage::Stage::new(&root)?;
         let mut source = stage.create()?;
         ops.staged_bytes = drain(input, input_ud, &mut source, &ops)?;
-        stage::close(source)?;
-        let member = member(name, stage.payload.clone())?;
+        let mut source_reader = rewind_scratch(source)?;
         let destination = stage::Stage::new(&root)?;
         let mut archive = destination.create()?;
-        write_archive(&ops, &mut archive, &[member], None)?;
+        write_archive_single(
+            &ops,
+            &mut archive,
+            name,
+            ops.staged_bytes,
+            &mut source_reader,
+        )?;
         archive.flush()?;
-        stage::close(archive)?;
-        let mut archive = File::open(&destination.payload)?;
+        stage::close(source_reader)?;
+        let mut archive_reader = rewind_scratch(archive)?;
         let mut buf = Zeroizing::new([0u8; 65536]);
         loop {
-            let count = archive.read(buf.as_mut())?;
+            let count = archive_reader.read(buf.as_mut())?;
             if count == 0 {
                 break;
             }
@@ -326,7 +368,7 @@ pub unsafe extern "C" fn zuptsdk_compress_stream(
                 return Err(Error::new(-3, "short write callback"));
             }
         }
-        stage::close(archive)
+        stage::close(archive_reader)
     })
 }
 #[no_mangle]
@@ -345,10 +387,9 @@ pub unsafe extern "C" fn zuptsdk_decompress_stream(
         let stage = stage::Stage::new(&std::env::temp_dir())?;
         let mut archive = stage.create()?;
         ops.staged_bytes = drain(input, input_ud, &mut archive, &ops)?;
-        stage::close(archive)?;
-        let mut archive = File::open(&stage.payload)?;
-        let data = extract(&ops, &mut archive)?;
-        stage::close(archive)?;
+        let mut archive_reader = rewind_scratch(archive)?;
+        let data = extract(&ops, &mut archive_reader)?;
+        stage::close(archive_reader)?;
         for chunk in data.chunks(65536) {
             if emit(output_ud, chunk.as_ptr(), chunk.len()) != chunk.len() as i64 {
                 return Err(Error::new(-3, "short write callback"));

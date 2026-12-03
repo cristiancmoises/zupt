@@ -77,7 +77,7 @@ impl Pool {
     pub(super) fn member(
         &self,
         out: &mut (impl Write + Seek),
-        file: &mut impl Read,
+        file: &mut dyn Read,
         size: u64,
         block_size: usize,
     ) -> io::Result<MemberData> {

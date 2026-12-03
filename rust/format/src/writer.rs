@@ -258,7 +258,7 @@ impl MemberData {
 
 fn flat_member(
     frames: &mut Frames<'_, impl Write + Seek>,
-    file: &mut File,
+    file: &mut dyn Read,
     size: u64,
     data: &mut Vec<u8>,
     block_size: usize,
@@ -326,7 +326,7 @@ impl SolidStream {
     fn member(
         &mut self,
         frames: &mut Frames<'_, impl Write + Seek>,
-        file: &mut File,
+        file: &mut dyn Read,
         size: u64,
         block_size: usize,
         compression: Compression,
@@ -443,11 +443,23 @@ pub struct WriteOptions {
     pub comment: crate::ArchiveComment,
 }
 
-/// Encryption selected for a single disk image.
+/// Credentials for writing a disk image or a single streamed archive member.
 pub enum DiskEncryption<'a> {
     Plain,
     Password(&'a [u8], crate::password::PasswordKdf),
     Recipient(&'a crate::pq::RecipientKey),
+}
+
+impl DiskEncryption<'_> {
+    fn prepare(self) -> io::Result<Option<crate::password::Encryption>> {
+        match self {
+            Self::Plain => Ok(None),
+            Self::Password(password, kdf) => {
+                crate::password::Encryption::new(password, kdf).map(Some)
+            }
+            Self::Recipient(key) => crate::password::Encryption::recipient(key).map(Some),
+        }
+    }
 }
 
 /// Verified index facts for a disk image. The hash is the chained per-block
@@ -556,13 +568,7 @@ pub fn write_disk_image(
     image.seek(SeekFrom::Start(0))?;
     let block_count = size.div_ceil(block_size as u64);
     let _ = u32::try_from(block_count).map_err(|_| bad_input("too many disk image blocks"))?;
-    let encryption = match encryption {
-        DiskEncryption::Plain => None,
-        DiskEncryption::Password(password, kdf) => {
-            Some(crate::password::Encryption::new(password, kdf)?)
-        }
-        DiskEncryption::Recipient(key) => Some(crate::password::Encryption::recipient(key)?),
-    };
+    let encryption = encryption.prepare()?;
     let mut header = header()?;
     let mut flags = u32::from_le_bytes(header[8..12].try_into().unwrap()) | 64 | 2048;
     let mut dedup = if layout == Layout::Dedup {
@@ -717,6 +723,82 @@ pub fn write_with_recipient(
     )
 }
 
+enum OpenInput<'a> {
+    Path {
+        path: &'a Path,
+        file: File,
+        initial: Metadata,
+    },
+    Reader {
+        input: &'a mut dyn Read,
+        size: u64,
+        modified: u64,
+    },
+}
+
+impl OpenInput<'_> {
+    fn data(&mut self) -> io::Result<(&mut dyn Read, u64, u64)> {
+        match self {
+            Self::Path { file, initial, .. } => Ok((file, initial.len(), archive_mtime(initial)?)),
+            Self::Reader {
+                input,
+                size,
+                modified,
+            } => Ok((*input, *size, *modified)),
+        }
+    }
+
+    fn check_identity(&self) -> io::Result<()> {
+        if let Self::Path {
+            path,
+            file,
+            initial,
+        } = self
+        {
+            if !same_file(initial, &file.metadata()?)?
+                || !same_file(initial, &fs::symlink_metadata(path)?)?
+            {
+                return Err(invalid("STORE input changed while streaming"));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Write one archive member from a borrowed, length-delimited reader. Its
+/// timestamp is the time of compression. The reader must end at exactly
+/// `size` bytes. Callers discard partial output if any read or write fails.
+pub fn write_single_reader(
+    out: &mut (impl Write + Seek),
+    name: &str,
+    size: u64,
+    reader: &mut dyn Read,
+    options: WriteOptions,
+    threads: usize,
+    encryption: DiskEncryption<'_>,
+) -> io::Result<()> {
+    let modified = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|_| invalid("input mtime precedes Unix epoch"))?
+        .as_nanos()
+        .try_into()
+        .map_err(|_| invalid("input mtime overflow"))?;
+    let mut member = Some(OpenInput::Reader {
+        input: reader,
+        size,
+        modified,
+    });
+    write_members(
+        out,
+        std::iter::once(name),
+        options,
+        threads,
+        encryption.prepare()?,
+        |block| size.div_ceil(block as u64),
+        |_| Ok(member.take().expect("single member opened once")),
+    )
+}
+
 fn write(
     out: &mut (impl Write + Seek),
     inputs: &[StoreInput],
@@ -725,6 +807,49 @@ fn write(
     threads: usize,
     encryption: Option<crate::password::Encryption>,
 ) -> io::Result<()> {
+    if collected.is_some_and(|snapshot| snapshot.len() != inputs.len()) {
+        return Err(bad_input("incomplete STORE input metadata"));
+    }
+    write_members(
+        out,
+        inputs.iter().map(|input| input.name.as_str()),
+        options,
+        threads,
+        encryption,
+        |block| {
+            collected.map_or(u64::MAX, |files| {
+                files
+                    .iter()
+                    .map(|file| file.len().div_ceil(block as u64))
+                    .fold(0, u64::saturating_add)
+            })
+        },
+        |i| {
+            let path = &inputs[i].path;
+            let (file, initial) = open_regular(path)?;
+            if let Some(snapshot) = collected {
+                if !same_file(&snapshot[i], &initial)? {
+                    return Err(invalid("STORE input changed since directory collection"));
+                }
+            }
+            Ok(OpenInput::Path {
+                path,
+                file,
+                initial,
+            })
+        },
+    )
+}
+
+fn write_members<'name, 'input>(
+    out: &mut (impl Write + Seek),
+    names: impl ExactSizeIterator<Item = &'name str> + Clone,
+    options: WriteOptions,
+    threads: usize,
+    encryption: Option<crate::password::Encryption>,
+    estimate_blocks: impl FnOnce(usize) -> u64,
+    mut open: impl FnMut(usize) -> io::Result<OpenInput<'input>>,
+) -> io::Result<()> {
     let WriteOptions {
         block_size,
         compression,
@@ -732,41 +857,33 @@ fn write(
         index_level,
         comment,
     } = options;
-    if collected.is_some_and(|snapshot| snapshot.len() != inputs.len()) {
-        return Err(bad_input("incomplete STORE input metadata"));
-    }
     if !(1..=MAX_FRAME).contains(&block_size) {
         return Err(bad_input("invalid STORE block size"));
     }
-    if inputs.len() > MAX_STORE_ENTRIES {
+    if names.len() > MAX_STORE_ENTRIES {
         return Err(bad_input("too many STORE entries"));
     }
     // One path-length varint (at most two bytes), five u64s, a u32 block
     // count varint (at most five bytes), and fixed u32 attributes per entry.
     let mut capacity = 10;
-    for input in inputs {
-        if !(1..4096).contains(&input.name.len()) {
+    for name in names.clone() {
+        if !(1..4096).contains(&name.len()) {
             return Err(bad_input("invalid index path length"));
         }
-        capacity += input.name.len() + 2 + 40 + 5 + 4;
+        capacity += name.len() + 2 + 40 + 5 + 4;
     }
-    check_member_names(inputs.iter().map(|input| input.name.as_str()))?;
+    check_member_names(names.clone())?;
     if out.seek(SeekFrom::End(0))? != 0 {
         return Err(bad_input("STORE output must be empty"));
     }
     let mut index = Zeroizing::new(Vec::new());
     index.try_reserve_exact(capacity.min(MAX_FRAME))?;
     let mut scalar = [0; 10];
-    index.extend_from_slice(varint(inputs.len() as u64, &mut scalar));
+    index.extend_from_slice(varint(names.len() as u64, &mut scalar));
     let mut header = header()?;
     let mut dedup = if layout == Layout::Dedup {
         header[8] = 128;
-        let estimate = collected.map_or(u64::MAX, |files| {
-            files
-                .iter()
-                .map(|file| file.len().div_ceil(block_size as u64))
-                .fold(0, u64::saturating_add)
-        });
+        let estimate = estimate_blocks(block_size);
         Some(dedup::Index::new(estimate)?)
     } else {
         None
@@ -817,26 +934,20 @@ fn write(
     };
     let mut data = Zeroizing::new(Vec::new());
     let mut total_blocks = 0u64;
-    for (i, input) in inputs.iter().enumerate() {
-        let (mut file, meta) = open_regular(&input.path)?;
-        if let Some(snapshot) = collected {
-            if !same_file(&snapshot[i], &meta)? {
-                return Err(invalid("STORE input changed since directory collection"));
-            }
-        }
-        let size = meta.len();
-        let modified = archive_mtime(&meta)?;
+    for (i, name) in names.enumerate() {
+        let mut member = open(i)?;
+        let (file, size, modified) = member.data()?;
         if layout != Layout::Solid {
             frames.sequence = ((i + 1) as u64) << 32;
         }
         let entry = match (&mut solid, &pool) {
-            (_, Some(pool)) => pool.member(frames.output, &mut file, size, block_size)?,
+            (_, Some(pool)) => pool.member(frames.output, file, size, block_size)?,
             (Some(stream), None) => {
-                stream.member(&mut frames, &mut file, size, block_size, compression)?
+                stream.member(&mut frames, file, size, block_size, compression)?
             }
             (None, None) => flat_member(
                 &mut frames,
-                &mut file,
+                file,
                 size,
                 &mut data,
                 block_size,
@@ -849,13 +960,9 @@ fn write(
             Err(e) => return Err(e),
             Ok(()) => return Err(invalid("STORE input grew while streaming")),
         }
-        if !same_file(&meta, &file.metadata()?)?
-            || !same_file(&meta, &fs::symlink_metadata(&input.path)?)?
-        {
-            return Err(invalid("STORE input changed while streaming"));
-        }
+        member.check_identity()?;
 
-        let name = input.name.as_bytes();
+        let name = name.as_bytes();
         let mut count_buf = [0; 10];
         let name_len = varint(name.len() as u64, &mut scalar);
         let block_count = varint(u64::from(entry.blocks), &mut count_buf);

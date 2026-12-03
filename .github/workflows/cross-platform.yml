@@ -31,7 +31,7 @@ jobs:
     name: Rust library and SDK development (${{ matrix.os }})
     if: (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/rust-migration/')) || (github.event_name == 'workflow_dispatch' && inputs.rust_checks_only)
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -64,8 +64,10 @@ jobs:
         run: |
           cargo fmt --manifest-path rust/format/Cargo.toml --check
           cargo clippy --locked --offline --manifest-path rust/format/Cargo.toml --all-targets -- -D warnings
-      - name: Rust SDK platform compilation
-        run: cargo check --locked --offline --manifest-path rust/sdk/Cargo.toml --all-targets
+      - name: Rust SDK platform compilation and API tests
+        run: |
+          cargo check --locked --offline --manifest-path rust/sdk/Cargo.toml --all-targets
+          cargo test --locked --offline --manifest-path rust/sdk/Cargo.toml --all-targets
 
   macos-checks:
     name: macOS source-check diagnostics
