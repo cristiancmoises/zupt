@@ -38,9 +38,11 @@
                             ;; guix/self.scm assembles the authenticated
                             ;; Guile module sets and executable. Unrelated
                             ;; tools and libraries must arrive as substitutes.
+                            ;; emacs-subdirs only writes the profile load-path file.
                             (or (member item '("profile.drv" "module-import.drv"
                                                "module-import-compiled.drv" "guile-wrapper.drv"
-                                               "info-dir.drv" "guix-package-cache.drv"
+                                               "info-dir.drv" "emacs-subdirs.drv"
+                                               "guix-package-cache.drv"
                                                "ca-certificate-bundle.drv"))
                                 (member item '("guix-command.drv" "guix-ecbebf72c.drv"
                                                "guix-ecbebf72c-modules.drv" "guix-core-source.drv"

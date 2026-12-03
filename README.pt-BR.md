@@ -9,7 +9,7 @@ criptografia autenticada opcional. Reúne arquivos e diretórios em contêineres
 de desktop em Rust/Qt.
 
 Esta árvore de desenvolvimento oferece a CLI, a SDK com ABI C e a interface Qt
-em Rust no Linux, macOS e Windows. O Make compila a CLI e a SDK em Rust por padrão;
+em Rust no Linux, macOS e Windows. Os alvos do Make selecionam Rust por padrão;
 o Windows usa o script nativo com MSVC. As referências de compatibilidade em C e
 os bindings Python da SDK continuam disponíveis. Consulte o [registro de validação Rust](AUDIT.md#rust-cli-and-c-abi-checks)
 para os testes nativos e a qualificação pendente. Pacotes publicados e receitas

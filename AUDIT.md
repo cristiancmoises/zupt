@@ -368,13 +368,25 @@ are from the development branch, not a new signed release:
 
 | Source revision | Native result | Scope |
 | --- | --- | --- |
-| `575b6e0` | [macOS CLI/SDK](https://github.com/cristiancmoises/zupt/actions/runs/47094794153/job/144212786070), [GUI](https://github.com/cristiancmoises/zupt/actions/runs/47094794153/job/144212786038) and [DMG](https://github.com/cristiancmoises/zupt/actions/runs/47094794153/job/144212786205) passed | Includes owned virtual-disk backup and restore, archive interoperability and installed products. |
+| `5629fe0` | [macOS CLI/SDK](https://github.com/cristiancmoises/zupt/actions/runs/47113881106/job/144279526167), [GUI](https://github.com/cristiancmoises/zupt/actions/runs/47113881106/job/144279526597) and [DMG](https://github.com/cristiancmoises/zupt/actions/runs/47113881106/job/144279526038) passed | Includes owned virtual-disk backup and restore, archive interoperability and installed products. |
 | `575b6e0` | [Debian and Fedora packages](https://github.com/cristiancmoises/zupt/actions/runs/47094794044) passed | Native CLI/GUI build, package installation and functional checks. |
-| `3f8a2b4` | [Windows GUI and installer](https://github.com/cristiancmoises/zupt/actions/runs/47091269663) passed | QML, GUI workflows, installed CLI round trip, runtime prerequisites and uninstall checks. |
-| `fbeb2bf` | [Linux GUI and owned loop devices](https://github.com/cristiancmoises/zupt/actions/runs/47104320619) passed | Backup/restore, insufficient capacity, corrupted archives and unchanged trailing device bytes. |
+| `5629fe0` | [Windows GUI and installer](https://github.com/cristiancmoises/zupt/actions/runs/47113881106/job/144279526091) passed | QML, GUI workflows, installed CLI round trip, runtime prerequisites and uninstall checks. |
+| `5629fe0` | [Linux GUI and owned loop devices](https://github.com/cristiancmoises/zupt/actions/runs/47113881106/job/144279526129) passed | Backup/restore, insufficient capacity, corrupted archives and unchanged trailing device bytes. |
+| `fd6ff42` | [Nix CLI and GUI packages](https://github.com/cristiancmoises/zupt/actions/runs/47117324937/job/144291684777) passed | Sandboxed CLI checks, four GUI workflows, ten QML checks and installed selftests using source pin `5629fe0`. |
+| `84ea919` | [Windows CLI/SDK products and ZIP](https://github.com/cristiancmoises/zupt/actions/runs/47102140427/job/144238365550) passed | Source checks, native products, extracted ZIP contents and archive round trip; uploads were skipped. |
+| `5629fe0` | [Windows CLI/SDK and raw backup](https://github.com/cristiancmoises/zupt/actions/runs/47113881106/job/144279526047) passed | Static/shared SDK exports, C/Python callers, read-only VHD backup and verified regular-image restore. |
 
-Windows raw-backup fixture and ZIP qualification, and full Nix and Guix package
-checks remain pending. Passing earlier jobs does not qualify later changes or
+Fresh Linux x86_64 interoperability checks at `e78220e` passed 144 archive cases
+using Rust 1.93 and GCC 14.2: 48 SDK-v2 cases, 48 current PQ-box cases, 12 legacy
+PQ-box restores from a rebuilt provider, 12 from the historical provider, and
+12 Argon2id cases in each C/Rust direction. The external SDK binary reported
+runtime version 2.1.5; both legacy PQ-box providers used version 0.6.0. The
+`sdk_recipient.py`, `pqbox_legacy.py`, `password_argon2.py` and
+`password_write.py` tests also checked rejection and output preservation. These
+checks establish tested interoperability, not a cryptographic audit or a claim
+that the frozen external SDK was rebuilt from source.
+
+The full Guix package build remains pending. Passing earlier jobs does not qualify later changes or
 unexecuted jobs. Windows raw-device restore is outside the supported contract;
 restoring to a regular image remains supported. Virtual-device tests do not
 qualify every physical disk or filesystem. AppImage release exclusions in

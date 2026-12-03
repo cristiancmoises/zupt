@@ -8,7 +8,7 @@ containers, supports multithreaded operation and provides a Rust/Qt desktop
 interface.
 
 This development checkout provides the CLI, C ABI SDK and Qt desktop application
-in Rust on Linux, macOS and Windows. Make builds the Rust CLI and SDK by default;
+in Rust on Linux, macOS and Windows. Make targets select Rust by default;
 Windows uses the native MSVC build script. C compatibility references and Python
 SDK bindings remain available. See the [Rust validation record](AUDIT.md#rust-cli-and-c-abi-checks)
 for native checks and outstanding qualification. Published release packages and
