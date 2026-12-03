@@ -23,7 +23,9 @@ pub(super) fn version(mut out: impl Write) -> io::Result<()> {
         out,
         "Commands: compress, extract, keygen, info, list, test, help, version, disk, bench"
     )?;
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "macos")]
+    writeln!(out, "Commands: keygen, info, list, test, help, version")?;
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     writeln!(out, "Commands: info, list, test, help, version")?;
     writeln!(out, "License: AGPL-3.0-or-later")
 }
@@ -46,7 +48,17 @@ pub(super) fn help(mut out: impl Write) -> io::Result<()> {
     writeln!(out, "  zupt list|l [OPTIONS] ARCHIVE")?;
     writeln!(out, "  zupt test|t [OPTIONS] ARCHIVE")?;
     #[cfg(target_os = "linux")]
-    writeln!(out, "  zupt compress|c [OPTIONS] ARCHIVE FILE_OR_DIR...\n  zupt extract|x [OPTIONS] [-o DIR] ARCHIVE\n  zupt bench|b [--compare] FILE_OR_DIR...\n  zupt bench --compare\n  zupt disk backup [OPTIONS] ARCHIVE IMAGE_OR_DEVICE\n  zupt disk restore [OPTIONS] ARCHIVE IMAGE_OR_DEVICE\n  zupt keygen [--pq-only|--sdk|--box] [--pub -k PRIVATE_KEY] -o NEW_KEY")?;
+    writeln!(out, "  zupt compress|c [OPTIONS] ARCHIVE FILE_OR_DIR...\n  zupt extract|x [OPTIONS] [-o DIR] ARCHIVE\n  zupt bench|b [--compare] FILE_OR_DIR...\n  zupt bench --compare\n  zupt disk backup [OPTIONS] ARCHIVE IMAGE_OR_DEVICE\n  zupt disk restore [OPTIONS] ARCHIVE IMAGE_OR_DEVICE")?;
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    writeln!(
+        out,
+        "  zupt keygen [--pq-only|--sdk|--box] [--pub -k PRIVATE_KEY] -o NEW_KEY"
+    )?;
+    #[cfg(target_os = "macos")]
+    writeln!(
+        out,
+        "    Key outputs must be new. SDK and box generation also write NEW_KEY.pub."
+    )?;
     writeln!(out, "  zupt help|--help|-h\n  zupt version|--version|-V")?;
     writeln!(out, "\nCredentials (compress/extract/list/test/disk where available; choose one):\n  -p, --password [TEXT]  Password argument; prompt when TEXT is omitted\n  --pass-file FILE     Read password bytes (maximum 255; trim final CR/LF)")?;
     #[cfg(unix)]

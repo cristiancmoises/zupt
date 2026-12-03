@@ -13,6 +13,8 @@ use std::io::{self, Read, Write};
 use x25519_dalek::{PublicKey, StaticSecret};
 use zeroize::Zeroizing;
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub mod keyfile;
 mod pqbox;
 mod sdk;
 

@@ -13,7 +13,7 @@ mod disk;
 mod extract;
 #[path = "zupt/info.rs"]
 mod info;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[path = "zupt/keygen.rs"]
 mod keygen;
 
@@ -56,7 +56,7 @@ fn run() -> io::Result<bool> {
         Some("disk") => return disk::run(args).map(|()| true),
         #[cfg(target_os = "linux")]
         Some("extract" | "x") => return extract::run(args).map(|()| true),
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         Some("keygen") => return keygen::run(args).map(|()| true),
         Some("info" | "i") => return info::run(args.next()),
         Some("test" | "t") => false,

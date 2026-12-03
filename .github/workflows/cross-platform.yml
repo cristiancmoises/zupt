@@ -58,8 +58,7 @@ jobs:
         run: bash scripts/check-source-only.sh
       - name: Rust library and command tests
         run: cargo test --locked --offline --manifest-path rust/format/Cargo.toml --all-targets
-      - name: Windows native entropy API tests
-        if: runner.os == 'Windows'
+      - name: Native filesystem and entropy API tests
         run: cargo test --locked --offline --manifest-path rust/format/Cargo.toml -p zupt-linux-io --lib
       - name: Rust library formatting and warnings
         run: |

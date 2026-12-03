@@ -1,0 +1,427 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! Directory-relative POSIX operations with validated single-component names.
+
+#[cfg(target_os = "macos")]
+use std::ffi::c_void;
+use std::{
+    ffi::CStr,
+    fs::File,
+    io,
+    mem::MaybeUninit,
+    os::fd::{AsRawFd, FromRawFd},
+};
+
+#[cfg(target_os = "macos")]
+#[link(name = "System")]
+#[expect(unsafe_code, reason = "Darwin ACL inspection uses its C libc API")]
+unsafe extern "C" {
+    #[link_name = "acl_get_fd_np"]
+    fn darwin_acl_get_fd(fd: libc::c_int, acl_type: libc::c_int) -> *mut c_void;
+    #[link_name = "acl_get_entry"]
+    fn darwin_acl_get_entry(
+        acl: *mut c_void,
+        entry_id: libc::c_int,
+        entry: *mut *mut c_void,
+    ) -> libc::c_int;
+    #[link_name = "acl_free"]
+    fn darwin_acl_free(acl: *mut c_void) -> libc::c_int;
+}
+
+#[cfg(target_os = "macos")]
+const DARWIN_ACL_TYPE_EXTENDED: libc::c_int = 0x0000_0100;
+#[cfg(target_os = "macos")]
+const DARWIN_ACL_FIRST_ENTRY: libc::c_int = 0;
+
+fn check_leaf(name: &CStr) -> io::Result<()> {
+    let bytes = name.to_bytes();
+    if bytes.is_empty() || bytes == b"." || bytes == b".." || bytes.contains(&b'/') {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "expected a single file name",
+        ));
+    }
+    Ok(())
+}
+
+fn syscall_result(rc: libc::c_int) -> io::Result<()> {
+    if rc == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
+/// Create a directory relative to an already-open parent. The requested mode
+/// remains subject to the process umask.
+pub fn mkdir(parent: &File, name: &CStr, mode: u32) -> io::Result<()> {
+    check_leaf(name)?;
+    let mode = (mode & 0o7777) as libc::mode_t;
+    #[expect(
+        unsafe_code,
+        reason = "libc requires a live directory descriptor and C string"
+    )]
+    // SAFETY: the descriptor and name remain live for the call; mode is a POSIX
+    // permission mask and mkdirat does not retain either pointer.
+    let rc = unsafe { libc::mkdirat(parent.as_raw_fd(), name.as_ptr(), mode) };
+    syscall_result(rc)
+}
+
+/// Pin an existing child directory without following a symlink. Linux O_PATH
+/// does not require read permission; Darwin uses O_RDONLY and does.
+pub fn pin_private_dir(parent: &File, name: &CStr) -> io::Result<File> {
+    check_leaf(name)?;
+    #[cfg(target_os = "linux")]
+    let flags = libc::O_PATH | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
+    #[cfg(target_os = "macos")]
+    let flags = libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
+    #[expect(
+        unsafe_code,
+        reason = "libc variadic openat requires an explicit C call"
+    )]
+    // SAFETY: the descriptor and name remain live; platform flags request a
+    // no-follow directory descriptor with close-on-exec set.
+    let fd = unsafe { libc::openat(parent.as_raw_fd(), name.as_ptr(), flags) };
+    if fd < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    #[expect(
+        unsafe_code,
+        reason = "the successful openat descriptor is uniquely owned"
+    )]
+    // SAFETY: openat returned a new descriptor, and this transfers its unique
+    // ownership to File exactly once.
+    Ok(unsafe { File::from_raw_fd(fd) })
+}
+
+/// Create and open a new regular file exclusively, relative to an open parent.
+/// The requested mode remains subject to the process umask.
+pub fn create_file(parent: &File, name: &CStr, mode: u32) -> io::Result<File> {
+    check_leaf(name)?;
+    let mode = (mode & 0o7777) as libc::c_int;
+    #[expect(
+        unsafe_code,
+        reason = "libc variadic openat requires an explicit C call"
+    )]
+    // SAFETY: the descriptor and name remain live; O_EXCL prevents following or
+    // replacing an existing entry, and the mode is passed as promoted c_int.
+    let fd = unsafe {
+        libc::openat(
+            parent.as_raw_fd(),
+            name.as_ptr(),
+            libc::O_RDWR | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+            mode,
+        )
+    };
+    if fd < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    #[expect(
+        unsafe_code,
+        reason = "the successful openat descriptor is uniquely owned"
+    )]
+    // SAFETY: openat returned a new descriptor, and this transfers its unique
+    // ownership to File exactly once.
+    Ok(unsafe { File::from_raw_fd(fd) })
+}
+
+/// Return metadata for a child without following a symlink.
+pub fn stat(parent: &File, name: &CStr) -> io::Result<libc::stat> {
+    check_leaf(name)?;
+    let mut metadata = MaybeUninit::<libc::stat>::uninit();
+    #[expect(unsafe_code, reason = "fstatat writes the platform stat structure")]
+    // SAFETY: metadata points to writable storage for libc::stat; name and the
+    // directory descriptor remain valid for the call.
+    let rc = unsafe {
+        libc::fstatat(
+            parent.as_raw_fd(),
+            name.as_ptr(),
+            metadata.as_mut_ptr(),
+            libc::AT_SYMLINK_NOFOLLOW,
+        )
+    };
+    syscall_result(rc)?;
+    #[expect(unsafe_code, reason = "successful fstatat initialized the structure")]
+    // SAFETY: successful fstatat writes the complete stat result.
+    Ok(unsafe { metadata.assume_init() })
+}
+
+/// Remove a child entry relative to an open parent, without following links.
+pub fn remove(parent: &File, name: &CStr, is_dir: bool) -> io::Result<()> {
+    check_leaf(name)?;
+    let flags = if is_dir { libc::AT_REMOVEDIR } else { 0 };
+    #[expect(
+        unsafe_code,
+        reason = "unlinkat requires a live descriptor and C string"
+    )]
+    // SAFETY: the descriptor and name remain valid during unlinkat; the only
+    // path component is the validated leaf and unlinkat does not follow it.
+    let rc = unsafe { libc::unlinkat(parent.as_raw_fd(), name.as_ptr(), flags) };
+    syscall_result(rc)
+}
+
+/// Publish a file between open directories without replacing an existing
+/// destination. Hard-link publication preserves the source entry.
+pub fn publish_file_new(from: &File, old: &CStr, to: &File, new: &CStr) -> io::Result<()> {
+    check_leaf(old)?;
+    check_leaf(new)?;
+    #[expect(unsafe_code, reason = "linkat requires live descriptors and C strings")]
+    // SAFETY: both descriptors and validated names remain live; flags=0 links
+    // the entry itself and atomically returns EEXIST rather than replacing.
+    let rc = unsafe {
+        libc::linkat(
+            from.as_raw_fd(),
+            old.as_ptr(),
+            to.as_raw_fd(),
+            new.as_ptr(),
+            0,
+        )
+    };
+    if rc == 0 {
+        return Ok(());
+    }
+    let error = io::Error::last_os_error();
+    #[cfg(target_os = "macos")]
+    if error.raw_os_error() == Some(libc::ENOTSUP) {
+        #[expect(
+            unsafe_code,
+            reason = "renameatx_np requires live descriptors and C strings"
+        )]
+        // SAFETY: both descriptors and names remain live; RENAME_EXCL ensures
+        // the fallback cannot overwrite a competing destination.
+        let rc = unsafe {
+            libc::renameatx_np(
+                from.as_raw_fd(),
+                old.as_ptr(),
+                to.as_raw_fd(),
+                new.as_ptr(),
+                libc::RENAME_EXCL,
+            )
+        };
+        return syscall_result(rc);
+    }
+    Err(error)
+}
+
+/// Return the effective user ID for the current process.
+pub fn effective_uid() -> u32 {
+    #[expect(
+        unsafe_code,
+        reason = "geteuid has no pointer arguments or retained state"
+    )]
+    // SAFETY: geteuid takes no arguments, dereferences no pointers, and cannot fail.
+    unsafe {
+        libc::geteuid()
+    }
+}
+
+/// Fail closed when an object has any extended Darwin ACL entries.
+///
+/// This deliberately rejects all returned extended ACLs, including deny-only
+/// ACLs, instead of trying to reason about inherited NFSv4 principal semantics.
+/// Apple libc reports `-1/EINVAL` when `ACL_FIRST_ENTRY` is requested from a
+/// valid but empty ACL object.
+#[cfg(target_os = "macos")]
+pub fn check_private_acl(handle: &File) -> io::Result<()> {
+    #[expect(
+        unsafe_code,
+        reason = "Darwin ACL retrieval uses an open file descriptor"
+    )]
+    // SAFETY: the handle remains open for the call, and the ACL type is the
+    // Darwin ACL_TYPE_EXTENDED value from sys/acl.h.
+    let acl = unsafe { darwin_acl_get_fd(handle.as_raw_fd(), DARWIN_ACL_TYPE_EXTENDED) };
+    if acl.is_null() {
+        let error = io::Error::last_os_error();
+        if error.raw_os_error() == Some(libc::ENOENT) {
+            // On supported Darwin filesystems this indicates no extended ACL
+            // for this already-open object. Other retrieval failures fail closed.
+            return Ok(());
+        }
+        if error.raw_os_error().is_none_or(|code| code == 0) {
+            return Err(io::Error::other(
+                "Darwin ACL retrieval returned null without an error code",
+            ));
+        }
+        return Err(error);
+    }
+
+    let mut entry = std::ptr::null_mut();
+    #[expect(unsafe_code, reason = "acl_get_entry inspects the returned ACL object")]
+    // SAFETY: acl is the valid object returned above, and entry points to
+    // writable storage for the opaque acl_entry_t value.
+    let entry_result = unsafe { darwin_acl_get_entry(acl, DARWIN_ACL_FIRST_ENTRY, &mut entry) };
+    let has_entries = if entry_result == 0 {
+        Ok(true)
+    } else if entry_result == -1 {
+        let error = io::Error::last_os_error();
+        if error.raw_os_error() == Some(libc::EINVAL) {
+            // Verified in Apple's Libc posix1e/acl_entry.c: FIRST_ENTRY maps
+            // to index zero, then an empty ACL fails its bounds check.
+            Ok(false)
+        } else {
+            Err(error)
+        }
+    } else {
+        Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "unexpected Darwin acl_get_entry result",
+        ))
+    };
+
+    #[expect(
+        unsafe_code,
+        reason = "acl_free releases the allocation returned by acl_get_fd_np"
+    )]
+    // SAFETY: acl is the non-null allocation returned by acl_get_fd_np and is
+    // passed to acl_free exactly once without dereferencing it.
+    let released = unsafe { darwin_acl_free(acl) };
+    if released != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    if has_entries? {
+        Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "staging object has an extended ACL",
+        ))
+    } else {
+        Ok(())
+    }
+}
+
+/// Create an exclusive APFS clone at `name` from an already-open source file.
+/// The clone inherits ACLs from `parent`; callers must check the source ACL
+/// before reading private material, check the parent ACL before cloning, and
+/// check the new file's ACL before writing sensitive bytes. This function never
+/// changes an existing entry or ACL. Ownership is assigned as for a new file
+/// rather than copied from the source.
+#[cfg(target_os = "macos")]
+pub fn clone_new(source: &File, parent: &File, name: &CStr) -> io::Result<()> {
+    check_leaf(name)?;
+    const CLONE_NOFOLLOW: u32 = 0x0001;
+    const CLONE_NOOWNERCOPY: u32 = 0x0002;
+    #[expect(
+        unsafe_code,
+        reason = "fclonefileat requires live descriptors and a C string"
+    )]
+    // SAFETY: both descriptors and the validated leaf remain live; the flags
+    // prevent source symlink following and copying source ownership. Darwin
+    // requires the destination not to exist and reports collisions as EEXIST.
+    let rc = unsafe {
+        libc::fclonefileat(
+            source.as_raw_fd(),
+            parent.as_raw_fd(),
+            name.as_ptr(),
+            CLONE_NOFOLLOW | CLONE_NOOWNERCOPY,
+        )
+    };
+    syscall_result(rc)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::check_leaf;
+    #[cfg(target_os = "macos")]
+    use super::check_private_acl;
+
+    #[test]
+    fn leaf_names_reject_empty_dot_and_separators() {
+        for invalid in [c"", c".", c"..", c"a/b"] {
+            assert_eq!(
+                check_leaf(invalid).unwrap_err().kind(),
+                std::io::ErrorKind::InvalidInput
+            );
+        }
+        check_leaf(c"archive.zupt").unwrap();
+    }
+
+    #[cfg(target_os = "macos")]
+    struct Scratch(std::path::PathBuf);
+
+    #[cfg(target_os = "macos")]
+    impl Scratch {
+        fn new() -> std::io::Result<Self> {
+            use std::{
+                fs,
+                os::unix::fs::DirBuilderExt,
+                sync::atomic::{AtomicUsize, Ordering},
+            };
+            static NEXT: AtomicUsize = AtomicUsize::new(0);
+            for _ in 0..128 {
+                let path = std::env::temp_dir().join(format!(
+                    "zupt-posix-test-{}-{}",
+                    std::process::id(),
+                    NEXT.fetch_add(1, Ordering::Relaxed)
+                ));
+                match fs::DirBuilder::new().mode(0o700).create(&path) {
+                    Ok(()) => {
+                        return Ok(Self(path));
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                    Err(error) => return Err(error),
+                }
+            }
+            Err(std::io::Error::new(
+                std::io::ErrorKind::AlreadyExists,
+                "could not allocate an ACL test directory",
+            ))
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn acl_check_accepts_a_file_without_an_extended_acl() -> std::io::Result<()> {
+        let scratch = Scratch::new()?;
+        let path = scratch.0.join("plain");
+        std::fs::write(&path, b"private fixture")?;
+        check_private_acl(&std::fs::File::open(path)?)
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn acl_check_rejects_a_synthetic_extended_allow_entry() -> std::io::Result<()> {
+        use std::process::Command;
+
+        let scratch = Scratch::new()?;
+        let path = scratch.0.join("acl-file");
+        std::fs::write(&path, b"fixture")?;
+        let status = Command::new("chmod")
+            .arg("+a")
+            .arg("everyone allow read")
+            .arg(&path)
+            .status()?;
+        assert!(status.success(), "chmod could not add the test ACL");
+        let error = check_private_acl(&std::fs::File::open(path)?)
+            .expect_err("extended ALLOW ACL must be rejected");
+        assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
+        Ok(())
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn clone_publication_uses_the_open_source_and_does_not_replace() -> std::io::Result<()> {
+        let scratch = Scratch::new()?;
+        let source_path = scratch.0.join("source");
+        let moved_path = scratch.0.join("moved-source");
+        std::fs::write(&source_path, b"pinned clone content")?;
+        let source = std::fs::File::open(&source_path)?;
+        std::fs::rename(&source_path, &moved_path)?;
+        let parent = std::fs::File::open(&scratch.0)?;
+
+        super::clone_new(&source, &parent, c"clone")?;
+        assert_eq!(
+            std::fs::read(scratch.0.join("clone"))?,
+            b"pinned clone content"
+        );
+        check_private_acl(&std::fs::File::open(scratch.0.join("clone"))?)?;
+        let collision = super::clone_new(&source, &parent, c"clone")
+            .expect_err("clone publication must preserve an existing destination");
+        assert_eq!(collision.kind(), std::io::ErrorKind::AlreadyExists);
+        Ok(())
+    }
+}

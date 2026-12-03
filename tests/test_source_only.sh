@@ -198,17 +198,18 @@ cat > "$vector_file_tool/file" <<'EOF'
 #!/usr/bin/env bash
 case "$*" in
     *--mime-type*) printf 'application/x-object\n' ;;
+    *hmac_sha256_wycheproof.blb*) printf 'data\n' ;;
     *) printf '8086 relocatable (Microsoft), test classifier\n' ;;
 esac
 EOF
 chmod 0755 "$vector_file_tool/file"
-for hash in sha1 sha384 sha512; do
+for hash in sha1 sha256 sha384 sha512; do
     tree=$(fresh_tree "hmac-$hash-data")
     vector_path=rust/vendor/hmac-0.13.0/tests/data/hmac_${hash}_wycheproof.blb
     mkdir -p "$tree/$(dirname -- "$vector_path")"
     cp "$ROOT/$vector_path" "$tree/$vector_path"
     PATH="$vector_file_tool:$PATH" expect_pass_tree \
-        "pinned $hash vector survives libmagic OMF misclassification" "$tree"
+        "pinned $hash vector survives libmagic object misclassification" "$tree"
     printf '\201' | dd of="$tree/$vector_path" bs=1 count=1 conv=notrunc 2>/dev/null
     PATH="$vector_file_tool:$PATH" expect_fail_tree \
         "same-size $hash vector mutation cannot use the pinned exception" "$tree" "$vector_path"
@@ -220,6 +221,22 @@ tree=$(fresh_tree unlisted-hmac-data)
 cp "$ROOT/$vector_path" "$tree/unlisted.blb"
 PATH="$vector_file_tool:$PATH" expect_fail_tree \
     'pinned vector bytes at an unlisted path receive no object exemption' "$tree" unlisted.blb
+
+tree=$(fresh_tree vector-explicit-executable)
+vector_path=rust/vendor/hmac-0.13.0/tests/data/hmac_sha256_wycheproof.blb
+mkdir -p "$tree/$(dirname -- "$vector_path")"
+cp "$ROOT/$vector_path" "$tree/$vector_path"
+executable_file_tool=$(fresh_tree executable-file-tool)
+cat > "$executable_file_tool/file" <<'EOF'
+#!/usr/bin/env bash
+case "$*" in
+    *--mime-type*) printf 'application/x-object\n' ;;
+    *) printf 'ELF executable, test classifier\n' ;;
+esac
+EOF
+chmod 0755 "$executable_file_tool/file"
+PATH="$executable_file_tool:$PATH" expect_fail_tree \
+    'explicit executable classification wins even for pinned vector bytes' "$tree" "$vector_path"
 
 tree=$(fresh_tree declared-bin)
 mkdir -p "$tree/tests/data"

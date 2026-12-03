@@ -398,12 +398,14 @@ magic_kind() {
 
 is_pinned_hmac_vector() {
     local file=$1 logical=${2##*!} expected size actual
-    # libmagic 5.46 mistakes these upstream Blobby vectors for 8086 OMF.
+    # Some libmagic versions mistake these upstream Blobby vectors for objects.
     # Pin the complete bytes against hmac's upstream vector checksums;
     # a data manifest cannot add exceptions.
     case $logical in
         rust/vendor/hmac-0.13.0/tests/data/hmac_sha1_wycheproof.blb|*/rust/vendor/hmac-0.13.0/tests/data/hmac_sha1_wycheproof.blb)
             expected=f2105dcd15a427b754df3906a6278f3f83f51a45cd5e9198dcd07b41ae7af546; size=4877 ;;
+        rust/vendor/hmac-0.13.0/tests/data/hmac_sha256_wycheproof.blb|*/rust/vendor/hmac-0.13.0/tests/data/hmac_sha256_wycheproof.blb)
+            expected=3ba194af7f11776c9e39164613653810633042a267baec88293a5d9edce07ee5; size=6155 ;;
         rust/vendor/hmac-0.13.0/tests/data/hmac_sha384_wycheproof.blb|*/rust/vendor/hmac-0.13.0/tests/data/hmac_sha384_wycheproof.blb)
             expected=3bfd7098a8e374923bfa99123aacd447e4bf30eb8ff90dbe11441d2336adbe3c; size=7859 ;;
         rust/vendor/hmac-0.13.0/tests/data/hmac_sha512_wycheproof.blb|*/rust/vendor/hmac-0.13.0/tests/data/hmac_sha512_wycheproof.blb)
@@ -435,15 +437,14 @@ file_utility_kind() {
         *current\ ar\ archive*|*thin\ archive*)
             printf 'ar archive or static library'; return 0 ;;
     esac
-    case $description in
-        '8086 relocatable (Microsoft),'*)
-            if is_pinned_hmac_vector "$file" "$logical"; then return 1; fi ;;
-    esac
     case $mime in
         application/x-executable|application/x-pie-executable|application/x-sharedlib|\
         application/x-object|application/x-archive|application/x-dosexec|\
         application/x-rpm|application/vnd.debian.binary-package|application/wasm|\
         application/java-vm)
+            # Only reviewed, byte-identical vectors can override an ambiguous
+            # MIME result. Explicit executable descriptions above still fail.
+            if is_pinned_hmac_vector "$file" "$logical"; then return 1; fi
             printf 'compiled code or binary package'
             return 0
             ;;

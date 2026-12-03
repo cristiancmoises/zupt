@@ -2,10 +2,10 @@
 //! Structural inspection only. No archive content is authenticated or extracted.
 #![forbid(unsafe_code)]
 
-use std::{env, fs::File, io};
+use std::{env, fs::File, io, process::ExitCode};
 use zupt_format::{inspect_metadata, MetadataIntegrity};
 
-fn main() -> io::Result<()> {
+fn inspect() -> io::Result<()> {
     let mut args = env::args_os().skip(1);
     let path = args
         .next()
@@ -23,4 +23,14 @@ fn main() -> io::Result<()> {
     };
     println!("integrity={status}");
     Ok(())
+}
+
+fn main() -> ExitCode {
+    match inspect() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("Error: {error}");
+            ExitCode::FAILURE
+        }
+    }
 }
