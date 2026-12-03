@@ -7,7 +7,37 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#ifdef _WIN32
+#include <direct.h>
+#include <io.h>
+#include <windows.h>
+#define unlink _unlink
+#define rmdir _rmdir
+#else
 #include <unistd.h>
+#endif
+
+static int make_workspace(char *path, size_t capacity) {
+#ifdef _WIN32
+    /* TMPDIR is a private fixture parent. Exclusive mkdir also rejects a
+     * directory created between choosing the name and creating it. */
+    return _mktemp_s(path, capacity) == 0 && _mkdir(path) == 0;
+#else
+    (void)capacity;
+    return mkdtemp(path) != NULL;
+#endif
+}
+
+static int path_absent(const char *path) {
+#ifdef _WIN32
+    if (GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES) return 0;
+    DWORD error = GetLastError();
+    return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND;
+#else
+    struct stat entry;
+    return lstat(path, &entry) != 0 && errno == ENOENT;
+#endif
+}
 
 static int cancel_after_work(void *userdata, uint64_t processed, uint64_t total) {
     (void)userdata;
@@ -57,8 +87,8 @@ int main(void) {
     char workspace[1024];
     if (snprintf(workspace, sizeof(workspace), "%s/zupt-sdk-files.XXXXXX", tmpdir) >=
             (int)sizeof(workspace) ||
-        !mkdtemp(workspace)) {
-        perror("mkdtemp");
+        !make_workspace(workspace, sizeof(workspace))) {
+        perror("create private workspace");
         return 1;
     }
 
@@ -77,8 +107,7 @@ int main(void) {
     if (!failed) {
         zuptsdk_ctx_set_progress_callback(ctx, cancel_after_work, NULL);
         int rc = zuptsdk_disk_backup(ctx, NULL, source, cancel_archive, NULL, NULL);
-        struct stat st;
-        if (rc != ZUPTSDK_ERR_CANCELLED || lstat(cancel_archive, &st) == 0 || errno != ENOENT)
+        if (rc != ZUPTSDK_ERR_CANCELLED || !path_absent(cancel_archive))
             failed = 1;
     }
     if (!failed) {
@@ -127,5 +156,6 @@ int main(void) {
     unlink(cancel_archive);
     rmdir(workspace);
     if (failed) fprintf(stderr, "SDK disk replacement regression failed\n");
+    else puts("public SDK file cancellation and replacement checks passed");
     return failed;
 }

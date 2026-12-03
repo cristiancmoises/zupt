@@ -116,7 +116,7 @@ jobs:
             -L"$stage/usr/local/lib" -lzuptsdk -Wl,-rpath,"$stage/usr/local/lib" -o "$stage/installed-sdk-abi"
           "$stage/installed-sdk-abi"
 
-      - name: Windows C caller against the Rust SDK
+      - name: Windows C callers against the Rust SDK
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
@@ -127,6 +127,7 @@ jobs:
           & "$installation\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
           $work = Join-Path $env:RUNNER_TEMP ("zupt-sdk-c-" + [guid]::NewGuid().ToString('N'))
           New-Item -ItemType Directory -Path $work | Out-Null
+          $env:TMPDIR = $work
           $buildOutput = & cargo rustc --locked --offline --manifest-path rust/sdk/Cargo.toml --lib -- --print native-static-libs 2>&1
           $buildStatus = $LASTEXITCODE
           $buildOutput | Tee-Object -FilePath (Join-Path $work 'build.log')
@@ -135,12 +136,15 @@ jobs:
           if ($libraryNotes.Count -ne 1) { throw 'Expected one native library list from rustc' }
           $nativeLibraries = $libraryNotes[0].Matches[0].Groups[1].Value -split '\s+'
           $library = Join-Path $PWD 'rust/sdk/target/debug/zuptsdk.lib'
-          $binary = Join-Path $work 'test_sdk_abi.exe'
-          $object = Join-Path $work 'test_sdk_abi.obj'
-          & cl.exe /nologo /std:c11 /MD /W4 /D_CRT_SECURE_NO_WARNINGS /Isdk/include rust/sdk/tests/abi.c $library @nativeLibraries "/Fe$binary" "/Fo$object"
-          if ($LASTEXITCODE -ne 0) { throw "C ABI test build failed: $LASTEXITCODE" }
-          & $binary
-          if ($LASTEXITCODE -ne 0) { throw "C ABI test failed: $LASTEXITCODE" }
+          foreach ($source in @('rust/sdk/tests/abi.c', 'rust/sdk/tests/files.c')) {
+            $name = [System.IO.Path]::GetFileNameWithoutExtension($source)
+            $binary = Join-Path $work "$name.exe"
+            $object = Join-Path $work "$name.obj"
+            & cl.exe /nologo /std:c11 /MD /W4 /D_CRT_SECURE_NO_WARNINGS /Isdk/include $source $library @nativeLibraries "/Fe$binary" "/Fo$object"
+            if ($LASTEXITCODE -ne 0) { throw "C caller $name build failed: $LASTEXITCODE" }
+            & $binary
+            if ($LASTEXITCODE -ne 0) { throw "C caller $name failed: $LASTEXITCODE" }
+          }
 
   macos-checks:
     name: macOS source-check diagnostics

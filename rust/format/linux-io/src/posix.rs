@@ -627,7 +627,7 @@ mod tests {
         fs::DirBuilder::new().mode(0o700).create(&original)?;
         fs::create_dir(original.join("nested"))?;
         fs::write(original.join("nested/payload"), b"pinned data")?;
-        let root = File::open(&original)?;
+        let root = fs::File::open(&original)?;
         let entries = super::directory_entries(&root)?;
         assert_eq!(entries, vec![std::ffi::OsString::from("nested")]);
         assert_eq!(super::directory_entries(&root)?, entries);
