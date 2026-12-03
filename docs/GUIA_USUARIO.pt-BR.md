@@ -269,7 +269,7 @@ reprovar o trabalho; isso altera somente a exibição, não nomes ou bytes
 armazenados no arquivo.
 
 Para testar o checkout atual em vez de uma CLI antiga instalada, compile-o e
-execute a suíte real de fluxos da GUI com o interpretador selecionado:
+execute a suíte de fluxos da GUI com a CLI recém-compilada:
 
 ```sh
 make WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0

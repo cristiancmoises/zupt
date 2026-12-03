@@ -158,8 +158,8 @@ private-library RPATH.
 | macOS | `packaging/build-dmg.sh` | native arm64 DMG inside `zupt-5.2.10-macos-arm64.zupt`, not universal |
 | Arch Linux | `packaging/aur/PKGBUILD` | AUR package recipe |
 | Homebrew | `packaging/homebrew/zupt.rb` | formula-built package |
-| Guix | `packaging/guix/zupt.scm` | Guix package definition |
-| Nix | `packaging/nix/flake.nix` | flake-built package |
+| Guix | `packaging/guix/zupt.scm` | Development Rust CLI and Qt GUI packages, plus signed 5.2.10 reference recipes |
+| Nix | `packaging/nix/flake.nix` | Development Rust CLI and Qt GUI packages for x86_64 Linux |
 
 These files are upstream starting points. Use each distribution's isolated
 builder and current policy checks; do not claim support based only on parsing a

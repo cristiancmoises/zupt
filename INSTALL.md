@@ -255,11 +255,16 @@ recipe. Verify the recipe source URL,
 checksum and exact signed source commit, then build and test it with the
 target package manager.
 
-`packaging/guix/zupt.scm` selects the GUI package, whose launcher pins the
-matching store CLI. A `guix build -f packaging/guix/zupt.scm` check builds a
-store result; it does not install it in the profile. Inspect the result before
-any `guix package -f` transaction. Guix smoke tests do not establish
-AUR/Homebrew/Nix installation support. Never disable checksum verification.
+For the development build, the Guix and Nix recipes pin the Rust source
+revision and archive digest. The Guix entry point selects the Qt desktop GUI
+and includes its matching Rust CLI. From the repository root, build the store
+output with `guix build -f packaging/guix/zupt.scm`.
+
+The Nix flake defines separate x86_64 Linux outputs. Build the CLI with
+`nix build ./packaging/nix#zupt` or the desktop GUI with
+`nix build ./packaging/nix#zupt-gui`. The GUI package supplies its CLI on
+the launcher's search path. Set `ZUPT_BIN` to select a different executable.
+Inspect the resulting store output before changing a user profile.
 
 ## Optional system integrations
 

@@ -758,14 +758,9 @@ fn open_relative(
     directory: bool,
     movable: bool,
     allow_reparse: bool,
-    allow_parent: bool,
     read_data: bool,
 ) -> io::Result<File> {
-    let mut wide = if allow_parent && name == std::ffi::OsStr::new("..") {
-        vec![b'.' as u16, b'.' as u16]
-    } else {
-        checked_component(name)?
-    };
+    let mut wide = checked_component(name)?;
     let mut unicode = make_unicode(&mut wide)?;
     let mut attributes = ObjectAttributes {
         length: std::mem::size_of::<ObjectAttributes>() as u32,
@@ -930,24 +925,24 @@ pub(super) fn open_directory_root(path: &Path) -> io::Result<File> {
 }
 
 pub(super) fn open_child_directory(parent: &File, name: &std::ffi::OsStr) -> io::Result<File> {
-    open_relative(parent, name, true, false, false, false, false)
+    open_relative(parent, name, true, false, false, false)
 }
 
 pub(super) fn open_directory_entry(parent: &File, name: &std::ffi::OsStr) -> io::Result<File> {
-    open_relative(parent, name, true, false, true, false, false)
+    open_relative(parent, name, true, false, true, false)
 }
 
 pub(super) fn open_child_file(parent: &File, name: &std::ffi::OsStr) -> io::Result<File> {
-    open_relative(parent, name, false, false, false, false, true)
+    open_relative(parent, name, false, false, false, true)
 }
 
 pub(super) fn open_child_metadata_file(parent: &File, name: &std::ffi::OsStr) -> io::Result<File> {
-    open_relative(parent, name, false, false, false, false, false)
+    open_relative(parent, name, false, false, false, false)
 }
 
 pub(super) fn open_child_entry(parent: &File, name: &std::ffi::OsStr) -> io::Result<File> {
     // Entry replacement needs metadata and reparse bytes, never payload access.
-    open_relative(parent, name, false, false, true, false, false)
+    open_relative(parent, name, false, false, true, false)
 }
 
 pub(super) fn open_movable_child(
@@ -955,19 +950,7 @@ pub(super) fn open_movable_child(
     name: &std::ffi::OsStr,
     directory: bool,
 ) -> io::Result<File> {
-    open_relative(parent, name, directory, true, false, false, !directory)
-}
-
-pub(super) fn open_parent_directory(parent: &File) -> io::Result<File> {
-    open_relative(
-        parent,
-        std::ffi::OsStr::new(".."),
-        true,
-        false,
-        false,
-        true,
-        false,
-    )
+    open_relative(parent, name, directory, true, false, !directory)
 }
 
 pub(super) fn reparse_data(file: &File) -> io::Result<Vec<u8>> {

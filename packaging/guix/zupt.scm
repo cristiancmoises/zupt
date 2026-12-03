@@ -1,27 +1,28 @@
 ;;; SPDX-License-Identifier: AGPL-3.0-or-later
 ;;; Copyright (c) 2026 Cristian Cezar Moisés
 ;;;
-;;; GNU Guix package definitions for ZUPT (CLI + PySide6 GUI).
+;;; Default Rust Qt Quick GUI plus historical signed C/PySide reference packages.
+;;; The Rust packages are defined in packaging/guix/zupt-rust-dev.scm; the
+;;; signed v5.2.10 C source and its reference checks below remain unchanged.
 ;;; Source: signed v5.2.10 at 0165fbd78faf78046d49e004622820ef79061f17.
 ;;; Pin the forge-generated source archive; portable release bundles use .zupt.
-;;; Source-only build (no vendored libraries): the CLI links only libc/libm/
-;;; pthread from the store.
+;;; The signed C reference build is source-only (no vendored libraries): its
+;;; CLI links only libc/libm/pthread from the store.
 ;;;
 ;;; Install into your profile (additive; keeps everything else):
-;;;     guix package -f packaging/guix/zupt.scm                ; installs the GUI
-;;;     guix install -f packaging/guix/zupt.scm                ; (last expr = GUI)
-;;; The last expression is the GUI, which carries the CLI as an input; to get
-;;; the `zupt` command in your profile too, also run:
-;;;     guix package --install-from-expression='(begin (load "packaging/guix/zupt.scm") zupt)'
+;;;     guix package -f packaging/guix/zupt.scm                ; native Rust GUI
+;;;     guix install -f packaging/guix/zupt.scm
+;;; The GUI pins its matching CLI as an input. To expose `zupt` in the profile,
+;;; install the Rust CLI too:
+;;;     guix package --install-from-expression='(begin (load "packaging/guix/zupt.scm") zupt-rust)'
+;;; To explicitly install the signed C reference instead, select `zupt`.
 ;;;
-;;; GUI-on-Guix note: PySide6's Qt6 links several leaf libraries (libGL from
-;;; mesa, libxkbcommon, the X11/xcb family, libzstd, harfbuzz, icu, ...) that are
-;;; NOT in its RUNPATH. The launcher therefore sets LD_LIBRARY_PATH to those
-;;; libraries (see %gui-runtime-libs). Without this, `import PySide6.QtWidgets`
-;;; fails with "libGL.so.1: cannot open shared object file" and the GUI prints
-;;; "requires PySide6 or PyQt6". Qt's OWN libraries are intentionally excluded
-;;; from LD_LIBRARY_PATH — they resolve via PySide6's RUNPATH; forcing a second
-;;; copy causes Qt private-API symbol clashes.
+;;; Historical C/PySide GUI-on-Guix note: PySide6's Qt6 links several leaf
+;;; libraries (libGL from mesa, libxkbcommon, the X11/xcb family, libzstd,
+;;; harfbuzz, icu, ...) that are NOT in its RUNPATH. Its launcher sets
+;;; LD_LIBRARY_PATH to those libraries (see %gui-runtime-libs). Qt's OWN
+;;; libraries are intentionally excluded from that path: they resolve via
+;;; PySide6's RUNPATH, and forcing a second copy causes private-API conflicts.
 
 (use-modules (guix packages)
              (guix download)
@@ -29,6 +30,7 @@
              (guix utils)
              (guix build-system gnu)
              (guix build-system copy)
+             (ice-9 ftw)
              ((guix licenses) #:prefix license:)
              (gnu packages python)     ; python
              (gnu packages version-control) ; git-minimal for source-only tests
@@ -304,6 +306,10 @@ store via @env{ZUPT_BIN} and sets @env{LD_LIBRARY_PATH} to the Qt6 leaf
 libraries PySide6 needs but does not carry in its RUNPATH.")
     (license license:agpl3+)))
 
-;; `guix package -f' evaluates the file's last expression — the GUI, which
-;; carries the CLI as an input.
-zupt-gui
+;; Keep the signed C/PySide definitions above for reference use, while the
+;; ordinary package-file selection follows the native Rust implementation.
+;; Resolve the helper beside this file so absolute `guix build -f` invocations
+;; do not depend on the caller's working directory.
+(primitive-load
+ (string-append (dirname (current-filename)) "/zupt-rust-dev.scm"))
+zupt-rust-gui

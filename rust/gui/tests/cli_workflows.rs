@@ -32,7 +32,9 @@ impl Fixture {
                 "zupt-gui-workflow-{}-{nonce}-{attempt}",
                 std::process::id()
             ));
-            let mut builder = DirBuilder::new();
+            let builder = DirBuilder::new();
+            #[cfg(unix)]
+            let mut builder = builder;
             #[cfg(unix)]
             {
                 use std::os::unix::fs::DirBuilderExt;

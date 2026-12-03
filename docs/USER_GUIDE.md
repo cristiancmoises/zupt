@@ -255,7 +255,7 @@ unfinished sequences use replacement characters instead of failing the job;
 this affects display only, not archived filenames or payload bytes.
 
 To test the current checkout rather than an older installed CLI, build it and
-run the actual GUI workflow suite with the selected interpreter:
+run the GUI workflow suite with the freshly built CLI:
 
 ```sh
 make WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0

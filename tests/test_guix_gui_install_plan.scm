@@ -2,6 +2,7 @@
 ;;; Copyright (c) 2026 Cristian Cezar Moisés
 
 (use-modules (guix packages) (guix gexp) (guix utils)
+             (guix base32)
              (guix build utils)
              ((guix build copy-build-system) #:prefix copy:)
              ((guix build gnu-build-system) #:prefix gnu:)
@@ -28,7 +29,8 @@
                   (lambda () (get-bytevector-all port))
                   (lambda () (close-port port)))))
 
-(define* (recipe-phases package-path #:optional (package gui-package) output)
+(define* (recipe-phases package-path #:optional (package gui-package) output
+                        invoke-probe)
   ;; Replace only package file references, not the launcher implementation.
   ;; This covers the recipe's current default-output leaf list, not general
   ;; Gexp lowering; it does not build dependencies or resolve native outputs.
@@ -52,6 +54,8 @@
      (else value)))
   (let ((environment (make-fresh-user-module)))
     (module-use! environment (resolve-interface '(guix build utils)))
+    (when invoke-probe
+      (module-define! environment 'invoke invoke-probe))
     (module-define! environment '%standard-phases
                     (if (eq? package gui-package)
                         copy:%standard-phases gnu:%standard-phases))
@@ -507,3 +511,204 @@
        ("THREAT_MODEL.md" "share/doc/zupt-gui/THREAT_MODEL.md")
        ("gui/assets/zupt-icon.png" "lib/zupt-gui/assets/zupt-icon.png")))
     (test-launcher test-directory output)))
+
+;;; The separately versioned Rust development packages must never replace the
+;;; pinned, signed C/PySide reference above. They share one immutable source
+;;; origin and keep Cargo offline against the source archive's vendor tree.
+(define rust-cli-package (module-ref (current-module) 'zupt-rust))
+(define rust-gui-package (module-ref (current-module) 'zupt-rust-gui))
+
+(define (input-package-name input)
+  (let ((package
+         (cond
+          ((package? input) input)
+          ((and (pair? input) (package? (car input))) (car input))
+          ((and (pair? input) (pair? (cdr input))
+                (package? (cadr input)))
+           (cadr input))
+          (else #f))))
+    (if package
+        (package-name package)
+        (error "unexpected Guix input form" input))))
+
+(define (input-has-output? input output)
+  (and (pair? input)
+       (string? (car input))
+       (pair? (cdr input))
+       (package? (cadr input))
+       (member output (cddr input))))
+
+(define (contains-string? tree needle)
+  (cond
+   ((string? tree) (string-contains tree needle))
+   ((symbol? tree) (string-contains (symbol->string tree) needle))
+   ((pair? tree) (or (contains-string? (car tree) needle)
+                     (contains-string? (cdr tree) needle)))
+   ((vector? tree) (any (lambda (value) (contains-string? value needle))
+                        (vector->list tree)))
+   (else #f)))
+
+(define (package-phase-source package)
+  (match (memq #:phases (package-arguments package))
+    ((_ phases _ ...) (gexp->approximate-sexp phases))
+    (_ (error "Rust Guix package has no phase definition" (package-name package)))))
+
+(define (package-make-flags-source package)
+  (match (memq #:make-flags (package-arguments package))
+    ((_ flags _ ...) (gexp->approximate-sexp flags))
+    (_ (error "Rust Guix package has no explicit make flags" (package-name package)))))
+
+(define (assert-contains-all tree needles label)
+  (for-each
+   (lambda (needle)
+     (unless (contains-string? tree needle)
+       (error "Rust Guix phase is missing a required command or path" label needle)))
+   needles))
+
+(define (test-rust-gui-check-input-split)
+  (call-with-temporary-directory
+   (lambda (tmp)
+     (let* ((cargo-root (string-append tmp "/cargo"))
+            (rust-root (string-append tmp "/rust"))
+            (qtbase-root (string-append tmp "/qtbase"))
+            (qtdeclarative-root (string-append tmp "/qtdeclarative"))
+            (qtwayland-root (string-append tmp "/qtwayland"))
+            (invocation #f)
+            (phase-map
+             (recipe-phases
+              (lambda (package)
+                (string-append tmp "/store/" (package-name package)))
+              rust-gui-package tmp
+              (lambda arguments
+                (set! invocation arguments)
+                #t)))
+            (check (assoc-ref phase-map 'check))
+            (native-inputs
+             `(("cargo" . ,cargo-root)
+               ("rust" . ,rust-root)
+               ("qtbase" . ,qtbase-root)
+               ("qtdeclarative" . ,qtdeclarative-root)))
+            (runtime-inputs `(("qtwayland" . ,qtwayland-root)))
+            (all-inputs (append native-inputs runtime-inputs))
+            (previous-environment (environ)))
+       (define (make-stub path)
+           (mkdir-p (dirname path))
+           (call-with-output-file path
+             (lambda (port) (display "#!/bin/sh\nexit 0\n" port)))
+           (chmod path #o755))
+       (define (run-case label split?)
+         (let ((before (environ)))
+           (setenv "TMPDIR" tmp)
+           (setenv "CPLUS_INCLUDE_PATH" "/preserve/include")
+           (setenv "LIBRARY_PATH" "/preserve/lib")
+           (set! invocation #f)
+           (unless (if split?
+                       (check #:tests? #t #:inputs runtime-inputs
+                              #:native-inputs native-inputs
+                              #:make-flags '("IMPLEMENTATION=rust"))
+                       (check #:tests? #t #:inputs all-inputs
+                              #:make-flags '("IMPLEMENTATION=rust")))
+             (error "Rust GUI check phase returned false" label))
+           (unless (and
+                    (string=? (getenv "QMAKE")
+                              (string-append qtbase-root "/bin/qmake"))
+                    (string=? (getenv "QMLTESTRUNNER")
+                              (string-append qtdeclarative-root "/bin/qmltestrunner"))
+                    (string=? (getenv "QML_IMPORT_PATH")
+                              (string-append qtdeclarative-root "/lib/qt6/qml"))
+                    (string=? (getenv "QT_PLUGIN_PATH")
+                              (string-append qtbase-root "/lib/qt6/plugins:"
+                                             qtwayland-root "/lib/qt6/plugins"))
+                    (string=? (getenv "LD_LIBRARY_PATH")
+                              (string-append qtbase-root "/lib:"
+                                             qtdeclarative-root "/lib:"
+                                             qtwayland-root "/lib"))
+                    (string=? (getenv "CPLUS_INCLUDE_PATH")
+                              (string-append qtdeclarative-root
+                                             "/include/qt6:/preserve/include"))
+                    (string=? (getenv "LIBRARY_PATH")
+                              (string-append qtdeclarative-root
+                                             "/lib:/preserve/lib"))
+                    (string=? (getenv "CARGO_NET_OFFLINE") "true")
+                    (string=? (getenv "QT_QPA_PLATFORM") "offscreen")
+                    (string=? (getenv "QT_QUICK_BACKEND") "software")
+                    (equal? invocation
+                            '("make" "IMPLEMENTATION=rust" "check-gui"
+                              "test-rust-gui-install")))
+             (error "Rust GUI check phase did not combine native and target inputs"
+                    label invocation))
+           (environ before)))
+       (dynamic-wind
+         (lambda () #t)
+         (lambda ()
+           (for-each make-stub
+                     (list (string-append cargo-root "/bin/cargo")
+                           (string-append rust-root "/bin/rustc")
+                           (string-append qtbase-root "/bin/qmake")
+                           (string-append qtdeclarative-root "/bin/qmltestrunner")))
+           (mkdir-p qtwayland-root)
+           (unless (procedure? check)
+             (error "Rust GUI package has no check phase"))
+           ;; Preserve the previous inputs-only API as well as actual Guix's
+           ;; separate native/runtime keyword arguments.
+           (run-case "combined input list" #f)
+           (run-case "split native/runtime inputs" #t)
+           (format #t "PASS: Rust GUI check resolves QtWayland from runtime inputs\n"))
+         (lambda () (environ previous-environment)))))))
+
+(define rust-origin (package-source rust-cli-package))
+(unless (and (eq? rust-origin (package-source rust-gui-package))
+             (string=? (origin-uri rust-origin)
+                       (string-append
+                        "https://codeload.github.com/cristiancmoises/zupt/tar.gz/"
+                        "c3bc7d66ce017c7959db69600e895eb0b15b569b"))
+             (string=? (origin-file-name rust-origin)
+                       "zupt-c3bc7d66ce017c7959db69600e895eb0b15b569b.tar.gz")
+             (string=? (bytevector->nix-base32-string
+                        (content-hash-value (origin-hash rust-origin)))
+                       "0b866qij5iphmsf10vjb9bib4h4dscgwvjjvkk5xcrihbkxf5vnz"))
+  (error "Rust Guix packages do not share the reviewed, fixed source archive"))
+
+(unless (and (member "rust" (map input-package-name
+                                 (package-native-inputs rust-cli-package)))
+             (member "rust" (map input-package-name
+                                 (package-native-inputs rust-gui-package)))
+             (any (lambda (input) (input-has-output? input "cargo"))
+                  (package-native-inputs rust-gui-package))
+             (member "qtbase" (map input-package-name
+                                   (package-native-inputs rust-gui-package)))
+             (member "qtdeclarative" (map input-package-name
+                                          (package-native-inputs rust-gui-package)))
+             (member "zupt-rust" (map input-package-name
+                                      (package-inputs rust-gui-package)))
+             (member "qtwayland" (map input-package-name
+                                      (package-inputs rust-gui-package)))
+             (not (any (lambda (name) (string-prefix? "python" name))
+                       (map input-package-name (package-inputs rust-gui-package)))))
+  (error "Rust Guix packages have an incomplete or Python-backed runtime input closure"))
+
+(assert-contains-all
+ (package-make-flags-source rust-cli-package)
+ '("IMPLEMENTATION=rust" "RUST_TARGET_DIR=build/rust" "RUST_BUILD_JOBS=1")
+ "Rust CLI make flags")
+(assert-contains-all
+ (package-phase-source rust-cli-package)
+ '("set-rust-toolchain-environment" "CARGO_NET_OFFLINE" "make"
+   "RUST_TARGET_DIR=build/rust" "check" "check-installed"
+   "install-documentation")
+ "Rust CLI inherited build/check/install phases")
+(assert-contains-all
+ (package-make-flags-source rust-gui-package)
+ '("IMPLEMENTATION=rust" "RUST_TARGET_DIR=build/rust" "PREFIX=")
+ "Rust GUI make flags")
+(assert-contains-all
+ (package-phase-source rust-gui-package)
+ '("QMAKE" "CARGO_NET_OFFLINE" "check-gui" "test-rust-gui-install"
+   "CPLUS_INCLUDE_PATH" "LIBRARY_PATH" "qtdeclarative"
+   "QMLTESTRUNNER" "QT_QPA_PLATFORM" "install-gui" "wrap-program"
+   "QML_IMPORT_PATH" "QT_PLUGIN_PATH" "LD_LIBRARY_PATH" "PATH")
+ "Rust GUI build/check/install phases")
+
+(test-rust-gui-check-input-split)
+
+(format #t "PASS: Guix Rust CLI and GUI share the fixed source and use offline Cargo/Qt workflows~%")

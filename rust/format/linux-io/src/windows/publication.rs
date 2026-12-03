@@ -722,7 +722,7 @@ fn walk_symlink_target(
     target: &Path,
     mut directory: File,
     mut components: Vec<Component<'_>>,
-    root_identity: FileIdentity,
+    mut ancestors: Vec<File>,
 ) -> io::Result<Option<FileIdentity>> {
     let leaf = match components.pop() {
         Some(Component::Normal(leaf)) => leaf,
@@ -744,7 +744,7 @@ fn walk_symlink_target(
             Component::Normal(name) => {
                 private_file::validate_path_component(name)?;
                 match private_file::open_child_directory(&directory, name) {
-                    Ok(child) => directory = child,
+                    Ok(child) => ancestors.push(std::mem::replace(&mut directory, child)),
                     Err(error) if error.kind() == io::ErrorKind::NotFound => {
                         if components[index + 1..]
                             .iter()
@@ -762,15 +762,12 @@ fn walk_symlink_target(
             }
             Component::CurDir => {}
             Component::ParentDir => {
-                let current = file_identity(&directory)?;
-                if current == root_identity {
-                    return Err(io::Error::new(
+                directory = ancestors.pop().ok_or_else(|| {
+                    io::Error::new(
                         io::ErrorKind::PermissionDenied,
                         "symlink target traverses above its local drive root",
-                    ));
-                }
-                let parent = private_file::open_parent_directory(&directory)?;
-                directory = parent;
+                    )
+                })?;
             }
             Component::Prefix(_) | Component::RootDir => {
                 return Err(io::Error::new(
@@ -901,7 +898,7 @@ fn symlink_referent_identity(parent: &File, data: &[u8]) -> io::Result<Option<Fi
     let (target, relative) = reparse_target(data, IO_REPARSE_TAG_SYMLINK)?;
     let (root, path) = split_symlink_target(&target, relative)?;
     let mut components: Vec<_> = path.components().collect();
-    let (directory, root_identity) = match root {
+    let (directory, ancestors) = match root {
         Some(root) => {
             if !matches!(components.first(), Some(Component::Prefix(_)))
                 || components.get(1) != Some(&Component::RootDir)
@@ -917,8 +914,7 @@ fn symlink_referent_identity(parent: &File, data: &[u8]) -> io::Result<Option<Fi
                 Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
                 Err(error) => return Err(error),
             };
-            let identity = file_identity(&root)?;
-            (root, identity)
+            (root, Vec::new())
         }
         None => {
             let parent_path = private_file::path_from_handle(parent)?;
@@ -932,10 +928,30 @@ fn symlink_referent_identity(parent: &File, data: &[u8]) -> io::Result<Option<Fi
                     "relative symlink target crosses volumes",
                 ));
             }
-            (parent.try_clone()?, root_identity)
+            // Native NT lookups do not normalize "..". Retain the verified
+            // ancestry so parent traversal uses handles rather than names.
+            let mut directory = root_handle;
+            let mut ancestors = Vec::new();
+            for component in parent_path.components().skip(2) {
+                let Component::Normal(name) = component else {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "resolved symlink parent contains an unexpected component",
+                    ));
+                };
+                let child = private_file::open_child_directory(&directory, name)?;
+                ancestors.push(std::mem::replace(&mut directory, child));
+            }
+            if file_identity(&directory)? != parent_identity {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "resolved symlink parent changed while pinning its ancestors",
+                ));
+            }
+            (directory, ancestors)
         }
     };
-    walk_symlink_target(&path, directory, components, root_identity)
+    walk_symlink_target(&path, directory, components, ancestors)
 }
 
 fn entry_replacement_state(parent: &File, file: &File) -> io::Result<EntryReplacement> {
@@ -1426,30 +1442,55 @@ mod tests {
         let keys = fixture.path("keys");
         std::fs::create_dir(&links)?;
         std::fs::create_dir(&keys)?;
+        std::fs::create_dir(links.join("nested"))?;
         let referent = keys.join("secret.key");
         std::fs::write(&referent, b"keep referent")?;
-        let link = links.join("selected.key");
-        match symlink_file(Path::new(r"..\keys\secret.key"), &link) {
-            Ok(()) => {}
-            Err(error)
-                if matches!(
-                    error.kind(),
-                    io::ErrorKind::PermissionDenied | io::ErrorKind::Unsupported
-                ) =>
-            {
-                eprintln!("SKIP: runner cannot create Windows symlink fixtures: {error}");
-                return Ok(());
+        for (index, target) in [r"..\keys\secret.key", r"nested\..\..\keys\secret.key"]
+            .iter()
+            .enumerate()
+        {
+            let link = links.join(format!("selected-{index}.key"));
+            match symlink_file(Path::new(target), &link) {
+                Ok(()) => {}
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        io::ErrorKind::PermissionDenied | io::ErrorKind::Unsupported
+                    ) =>
+                {
+                    eprintln!("SKIP: runner cannot create Windows symlink fixtures: {error}");
+                    return Ok(());
+                }
+                Err(error) => return Err(error),
             }
-            Err(error) => return Err(error),
+            let prior = FileDestination::new(&link)?
+                .existing_entry()?
+                .expect("relative symlink exists");
+            assert_eq!(
+                prior.referent_identity(),
+                Some(file_identity(&open_regular(&referent)?)?)
+            );
         }
-        let prior = FileDestination::new(&link)?
-            .existing_entry()?
-            .expect("relative symlink exists");
-        assert_eq!(
-            prior.referent_identity(),
-            Some(file_identity(&open_regular(&referent)?)?)
-        );
+
+        let missing = links.join("missing-parent.key");
+        symlink_file(Path::new(r"missing\..\..\keys\secret.key"), &missing)?;
+        let error = FileDestination::new(&missing)?
+            .existing_entry()
+            .expect_err("parent traversal cannot skip a missing directory");
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
         assert_eq!(std::fs::read(&referent)?, b"keep referent");
+        Ok(())
+    }
+
+    #[test]
+    fn symlink_parent_traversal_cannot_escape_the_local_drive_root() -> io::Result<()> {
+        let fixture = Fixture::new()?;
+        let root_path = local_drive_root(&fixture.path("unused.key"))?;
+        let root = private_file::open_directory_root(&root_path)?;
+        let target = Path::new(r"..\unused.key");
+        let error = walk_symlink_target(target, root, target.components().collect(), Vec::new())
+            .expect_err("parent traversal above the pinned root must fail");
+        assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
         Ok(())
     }
 

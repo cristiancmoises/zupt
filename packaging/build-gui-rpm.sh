@@ -130,12 +130,16 @@ are required on the host.
 %autosetup
 
 %build
-cargo build --locked --offline --features desktop --release \
+# rust-cpp stores metadata in the generated C++ object for cpp_macros to read.
+# Its cc crate processes CXXFLAGS after configured flags, so Fedora's exported
+# -flto=auto would override cpp_build's earlier -fno-lto. Keep every RPM flag
+# and append the required opt-out only to these native bridge compilations.
+CXXFLAGS="${CXXFLAGS:-} -fno-lto" cargo build --locked --offline --features desktop --release \
     --manifest-path rust/gui/Cargo.toml
 
 %check
 export PATH="$(qmake6 -query QT_INSTALL_BINS):$PATH"
-cargo test --locked --offline --features desktop --all-targets \
+CXXFLAGS="${CXXFLAGS:-} -fno-lto" cargo test --locked --offline --features desktop --all-targets \
     --manifest-path rust/gui/Cargo.toml
 QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
     qmltestrunner -input rust/gui/tests/qml

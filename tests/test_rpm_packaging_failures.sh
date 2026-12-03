@@ -109,6 +109,8 @@ case $name in
             fi
             grep -Fq 'qmltestrunner -input rust/gui/tests/qml' "$spec"
             grep -Fq 'QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software' "$spec"
+            grep -Fq 'CXXFLAGS="${CXXFLAGS:-} -fno-lto" cargo build' "$spec"
+            grep -Fq 'CXXFLAGS="${CXXFLAGS:-} -fno-lto" cargo test' "$spec"
             tar -tzf "$source_tar" >"$RPM_TEST_CASE/source-members"
             grep -Fxq "zupt-gui-$RPM_TEST_VERSION/rust/gui/vendor/cc-1.12.0/src/target/apple.rs" \
                 "$RPM_TEST_CASE/source-members"
