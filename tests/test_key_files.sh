@@ -225,7 +225,8 @@ if mutation == 'magic':
     data[0] ^= 0x20
     recheck = True
 elif mutation == 'version':
-    data[4] = 2
+    # Versions 1 (ML-KEM-768) and 2 (ML-KEM-1024) are valid profiles.
+    data[4] = 0xff
     recheck = True
 elif mutation == 'flag':
     data[5] = 0x80

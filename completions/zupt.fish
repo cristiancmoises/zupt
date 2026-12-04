@@ -84,9 +84,9 @@ complete -c zupt -n "$read_condition" -l pass-file \
 complete -c zupt -n "$read_condition" -l pass-fd \
     -d 'Read password from inherited file descriptor' -x
 complete -c zupt -n "$read_condition" -l pq \
-    -d 'Native ML-KEM-768 + X25519 hybrid key' -r
+    -d 'Native ML-KEM-1024 + X25519 hybrid key' -r
 complete -c zupt -n "$read_condition" -l pq-only \
-    -d 'Native ML-KEM-768-only key' -r
+    -d 'Native ML-KEM-1024-only key' -r
 complete -c zupt -n "$read_condition" -l pq-sdk \
     -d 'Optional system libvuptsdk key' -r
 complete -c zupt -n "$read_condition" -l pq-box \
@@ -135,9 +135,9 @@ complete -c zupt -n "$disk_condition" -s c -l comment \
 complete -c zupt -n "$disk_condition" -l comment-file \
     -d 'Read archive comment from file' -r
 complete -c zupt -n "$disk_condition" -l pq \
-    -d 'Native ML-KEM-768 + X25519 hybrid key' -r
+    -d 'Native ML-KEM-1024 + X25519 hybrid key' -r
 complete -c zupt -n "$disk_condition" -l pq-only \
-    -d 'Native ML-KEM-768-only key' -r
+    -d 'Native ML-KEM-1024-only key' -r
 complete -c zupt -n "$disk_condition" -s D -l dedup \
     -d 'Enable block-level deduplication'
 complete -c zupt -n "$disk_condition" -s v -l verbose \
@@ -156,8 +156,11 @@ complete -c zupt -n "$keygen_condition" -l pub \
 complete -c zupt -n "$keygen_condition" -s k -l key \
     -d 'Source private key' -r
 complete -c zupt -n "$keygen_condition" -l pq-only -l pqonly \
-    -d 'Native ML-KEM-768-only key format'
+    -d 'Native ML-KEM-1024-only key format'
 complete -c zupt -n "$keygen_condition" -l sdk -l pq-sdk \
     -d 'Optional system libvuptsdk key format'
 complete -c zupt -n "$keygen_condition" -l box -l pq-box \
     -d 'Optional system libpqvaptvupt key format'
+
+complete -c zupt -n "$keygen_condition" -l ml-kem-768 \
+    -d 'Generate legacy native keys for old readers'

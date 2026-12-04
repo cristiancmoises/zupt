@@ -177,6 +177,99 @@ tree=$(fresh_tree undeclared-bin)
 printf '\001\002\003fixture data\n' >"$tree/vector.bin"
 expect_fail_tree 'undeclared .bin data is rejected' "$tree" vector.bin
 
+tree=$(fresh_tree classifier-failure)
+printf 'plain source text\n' > "$tree/control.txt"
+failing_file_tool=$(fresh_tree failing-file-tool)
+cat >"$failing_file_tool/file" <<'EOF'
+#!/usr/bin/env bash
+operation=description
+answer='ASCII text'
+if [[ $2 == --mime-type ]]; then
+    operation='MIME type'
+    answer=text/plain
+fi
+if [[ $operation == "$SOURCE_AUDIT_FILE_OPERATION" ]]; then
+    case $SOURCE_AUDIT_FILE_FAULT in
+        error) printf '%s\n' "$answer"; exit 73 ;;
+        blank) printf ' \n'; exit 0 ;;
+        diagnostic) printf 'cannot open file (permission denied)\n'; exit 0 ;;
+    esac
+fi
+printf '%s\n' "$answer"
+EOF
+chmod 0755 "$failing_file_tool/file"
+for operation in description 'MIME type'; do
+    faults=(error blank)
+    if [[ $operation == 'MIME type' ]]; then faults+=(diagnostic); fi
+    for fault in "${faults[@]}"; do
+        PATH="$failing_file_tool:$PATH" SOURCE_AUDIT_FILE_OPERATION=$operation \
+            SOURCE_AUDIT_FILE_FAULT=$fault expect_fail_tree \
+            "required file classifier reports $operation $fault" "$tree" \
+            "control.txt (could not obtain file $operation)"
+    done
+done
+
+tree=$(fresh_tree rust-codec-data)
+mkdir -p "$tree/rust/format/tests/fixtures"
+cp "$ROOT/rust/format/tests/fixtures/ctx-literals.bin" \
+    "$tree/rust/format/tests/fixtures/ctx-literals.bin"
+expect_pass_tree 'bundled Rust codec data has an explicit source declaration' "$tree"
+printf '\177ELF\002\001\001\000compiled' > \
+    "$tree/rust/format/tests/fixtures/ctx-literals.bin"
+expect_fail_tree 'Rust data declaration cannot exempt executable magic' "$tree" ctx-literals.bin
+
+tree=$(fresh_tree rust-source-prefix)
+mkdir -p "$tree/zupt-5.2.10/rust/format/tests/fixtures"
+cp "$ROOT/rust/format/tests/fixtures/ctx-literals.bin" \
+    "$tree/zupt-5.2.10/rust/format/tests/fixtures/ctx-literals.bin"
+expect_pass_tree 'Rust codec data declaration covers the source distribution prefix' "$tree"
+
+# Force the known libmagic ambiguity so these tests do not depend on its version.
+vector_file_tool=$(fresh_tree vector-file-tool)
+cat > "$vector_file_tool/file" <<'EOF'
+#!/usr/bin/env bash
+case "$*" in
+    *--mime-type*) printf 'application/x-object\n' ;;
+    *hmac_sha256_wycheproof.blb*) printf 'data\n' ;;
+    *) printf '8086 relocatable (Microsoft), test classifier\n' ;;
+esac
+EOF
+chmod 0755 "$vector_file_tool/file"
+for hash in sha1 sha256 sha384 sha512; do
+    tree=$(fresh_tree "hmac-$hash-data")
+    vector_path=rust/vendor/hmac-0.13.0/tests/data/hmac_${hash}_wycheproof.blb
+    mkdir -p "$tree/$(dirname -- "$vector_path")"
+    cp "$ROOT/$vector_path" "$tree/$vector_path"
+    PATH="$vector_file_tool:$PATH" expect_pass_tree \
+        "pinned $hash vector survives libmagic object misclassification" "$tree"
+    printf '\201' | dd of="$tree/$vector_path" bs=1 count=1 conv=notrunc 2>/dev/null
+    PATH="$vector_file_tool:$PATH" expect_fail_tree \
+        "same-size $hash vector mutation cannot use the pinned exception" "$tree" "$vector_path"
+    printf '\177ELF\002\001\001\000compiled' > "$tree/$vector_path"
+    PATH="$vector_file_tool:$PATH" expect_fail_tree \
+        "ELF cannot use the $hash vector exception" "$tree" "$vector_path"
+done
+tree=$(fresh_tree unlisted-hmac-data)
+cp "$ROOT/$vector_path" "$tree/unlisted.blb"
+PATH="$vector_file_tool:$PATH" expect_fail_tree \
+    'pinned vector bytes at an unlisted path receive no object exemption' "$tree" unlisted.blb
+
+tree=$(fresh_tree vector-explicit-executable)
+vector_path=rust/vendor/hmac-0.13.0/tests/data/hmac_sha256_wycheproof.blb
+mkdir -p "$tree/$(dirname -- "$vector_path")"
+cp "$ROOT/$vector_path" "$tree/$vector_path"
+executable_file_tool=$(fresh_tree executable-file-tool)
+cat > "$executable_file_tool/file" <<'EOF'
+#!/usr/bin/env bash
+case "$*" in
+    *--mime-type*) printf 'application/x-object\n' ;;
+    *) printf 'ELF executable, test classifier\n' ;;
+esac
+EOF
+chmod 0755 "$executable_file_tool/file"
+PATH="$executable_file_tool:$PATH" expect_fail_tree \
+    'explicit executable classification wins even for pinned vector bytes' "$tree" "$vector_path"
+
 tree=$(fresh_tree declared-bin)
 mkdir -p "$tree/tests/data"
 printf '\001\002\003fixture data\n' >"$tree/tests/data/vector.bin"

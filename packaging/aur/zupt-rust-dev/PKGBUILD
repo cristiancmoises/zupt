@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+pkgname=zupt-rust-dev
+pkgver=5.2.10.rust.f63172cb
+pkgrel=1
+pkgdesc='Development snapshot of the Rust ZUPT CLI and C ABI SDK'
+arch=('x86_64')
+url='https://github.com/cristiancmoises/zupt'
+license=('AGPL-3.0-or-later AND GPL-3.0-or-later AND BSD-2-Clause AND BSD-3-Clause AND CC0-1.0 AND MIT AND Unicode-3.0')
+depends=('glibc' 'libgcc')
+makedepends=('rust>=1.93' 'make' 'gcc')
+checkdepends=('git' 'python')
+provides=('zupt')
+conflicts=('zupt')
+
+_revision=f63172cb1bc63607e8770dee4ef483e1747d97dd
+source=("zupt-${_revision}.tar.gz::https://codeload.github.com/cristiancmoises/zupt/tar.gz/${_revision}")
+sha256sums=('53ac9aa6417b5f720c06bff8e2dded609b95c126e776561ee9e12f22ec21f6e4')
+_flags=(IMPLEMENTATION=rust WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0 INSTALL_LEGACY_ALIAS=0)
+
+build() {
+    cd "$srcdir/zupt-$_revision"
+    make "${_flags[@]}" all sdk
+}
+
+check() {
+    cd "$srcdir/zupt-$_revision"
+    make "${_flags[@]}" check sdk-verify-symbols
+}
+
+package() {
+    cd "$srcdir/zupt-$_revision"
+    make "${_flags[@]}" PREFIX=/usr DESTDIR="$pkgdir" install sdk-install
+    bash scripts/test-installed-zupt.sh "$pkgdir/usr/bin/zupt"
+}

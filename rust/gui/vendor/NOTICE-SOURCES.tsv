@@ -1,0 +1,13 @@
+# Added upstream notices absent from the published crate archives.
+# Path relative to this directory	SHA-256	Upstream source at the crate revision
+cpp-0.5.12/LICENSE_APACHE	ad111681f982845bd1e44ab27140a8f00d17639071fb811370040633d9044797	https://raw.githubusercontent.com/mystor/rust-cpp/50b63b145e38ff515ca6e94ffcee99ed77321a9c/LICENSE_APACHE
+cpp-0.5.12/LICENSE_MIT	853c4cb03de15cfad5a33c74207dc295e5cbe8ff66f6a81a35e013cbcf2d960b	https://raw.githubusercontent.com/mystor/rust-cpp/50b63b145e38ff515ca6e94ffcee99ed77321a9c/LICENSE_MIT
+cpp_build-0.5.12/LICENSE_APACHE	ad111681f982845bd1e44ab27140a8f00d17639071fb811370040633d9044797	https://raw.githubusercontent.com/mystor/rust-cpp/50b63b145e38ff515ca6e94ffcee99ed77321a9c/LICENSE_APACHE
+cpp_build-0.5.12/LICENSE_MIT	853c4cb03de15cfad5a33c74207dc295e5cbe8ff66f6a81a35e013cbcf2d960b	https://raw.githubusercontent.com/mystor/rust-cpp/50b63b145e38ff515ca6e94ffcee99ed77321a9c/LICENSE_MIT
+cpp_common-0.5.12/LICENSE_APACHE	ad111681f982845bd1e44ab27140a8f00d17639071fb811370040633d9044797	https://raw.githubusercontent.com/mystor/rust-cpp/50b63b145e38ff515ca6e94ffcee99ed77321a9c/LICENSE_APACHE
+cpp_common-0.5.12/LICENSE_MIT	853c4cb03de15cfad5a33c74207dc295e5cbe8ff66f6a81a35e013cbcf2d960b	https://raw.githubusercontent.com/mystor/rust-cpp/50b63b145e38ff515ca6e94ffcee99ed77321a9c/LICENSE_MIT
+cpp_macros-0.5.12/LICENSE_APACHE	ad111681f982845bd1e44ab27140a8f00d17639071fb811370040633d9044797	https://raw.githubusercontent.com/mystor/rust-cpp/50b63b145e38ff515ca6e94ffcee99ed77321a9c/LICENSE_APACHE
+cpp_macros-0.5.12/LICENSE_MIT	853c4cb03de15cfad5a33c74207dc295e5cbe8ff66f6a81a35e013cbcf2d960b	https://raw.githubusercontent.com/mystor/rust-cpp/50b63b145e38ff515ca6e94ffcee99ed77321a9c/LICENSE_MIT
+qmetaobject-0.2.10/LICENSE	7564ed93a1bbad139cebdfdf5e0540c3c30d3f2c22a1f5c744150fd90cb738b6	https://raw.githubusercontent.com/woboq/qmetaobject-rs/c5aa4e8d1d28a1e210a5a5772163f28b7acdf5a2/LICENSE
+qmetaobject_impl-0.2.10/LICENSE	7564ed93a1bbad139cebdfdf5e0540c3c30d3f2c22a1f5c744150fd90cb738b6	https://raw.githubusercontent.com/woboq/qmetaobject-rs/c5aa4e8d1d28a1e210a5a5772163f28b7acdf5a2/LICENSE
+qttypes-0.2.12/LICENSE	7564ed93a1bbad139cebdfdf5e0540c3c30d3f2c22a1f5c744150fd90cb738b6	https://raw.githubusercontent.com/woboq/qmetaobject-rs/ac6b6203f12581dcf4c1350ac3c70c49d08bc95e/LICENSE

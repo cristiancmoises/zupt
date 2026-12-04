@@ -197,13 +197,13 @@ and `test-dist-source-state`. The in-tree SDK callback tests are part of
 `sdk-test`. Run the actual tool or native workflow in addition to any wrapper
 or compiler-double regression.
 
-## Experimental Rust varint
+## Rust varint
 
-The gradual Rust work is limited to `rust/varint`, a separate experimental
-`no_std` canonical unsigned base-128 integer library. It has no external crates,
-allocation, FFI, build scripts or unsafe code. It is not an archive verifier and
-is not linked into the production C11 CLI or installed packages. Normal builds,
-`check` and installation do not require Rust.
+The `rust/varint` crate is a `no_std` canonical unsigned base-128 integer
+library used by the Rust CLI and SDK. It has no external crates, allocation,
+FFI, build scripts or unsafe code. Its scalar checks do not verify complete
+archives. The development CLI and C ABI SDK use Rust on Linux, macOS and Windows.
+The native checks below have a separate scope from published release evidence.
 
 With Rust/Cargo 1.93 or newer, rustfmt, Clippy, Bash and a C compiler/linker with
 function/data-section garbage collection available, run:
@@ -335,7 +335,8 @@ artifact types and release conditions.
 - Fuzzing and sanitizers sample behavior; they cannot prove absence of memory or
   parser defects.
 - Static analysis is tool-, configuration-, and path-dependent.
-- Optional SDK/PQBOX code is outside the default assessment.
+- The optional external C SDK/PQBOX providers require separate interoperability
+  checks. The default Rust C ABI SDK is covered by the Rust checks below.
 - Side-channel behavior is compiler-, CPU-, OS-, and workload-dependent.
 - A clean source archive does not by itself establish that a binary was built
   reproducibly or on a trusted runner.
@@ -344,3 +345,115 @@ artifact types and release conditions.
 Record exact commands, tool versions, target, exit status, and non-sensitive
 logs for every release gate. Never convert an unavailable or unexecuted check
 from `SKIP` to `PASS`.
+
+## Native ML-KEM-1024 profile validation
+
+The development Rust CLI and SDK now generate version 2 native recipient keys.
+The [wire contract and migration procedure](THREAT_MODEL.md#current-rust-native-pq-profile)
+retain version 1 reading and explicit legacy key generation. The following
+checks ran on 2026-12-04 UTC, on isolated Linux x86_64 with Rust/Cargo 1.93.0,
+GCC 14.2.0 and OpenSSL 3.5.4, using locked offline dependencies:
+
+- `cargo test --locked --offline --manifest-path rust/format/Cargo.toml --all-targets`
+  passed, including 118 library tests and the CLI/integration targets. The three
+  new ML-KEM-1024 tests cover independent deterministic outputs, exact key and
+  envelope sizes, legacy selection, invalid keys and authenticated rejection of
+  altered envelopes even after their XXH64 checksum is recomputed.
+- `rust/format/tests/pq1024_native.py` passed 24 codec/layout restores across
+  hybrid and pure PQ. Wrong keys, wrong modes, malformed keys and old-reader
+  attempts were rejected without publishing extracted plaintext.
+- `rust/format/tests/pq_native.py` passed 48 legacy codec/layout comparisons
+  between the Rust CLI and rebuilt C reference, in both directions, including
+  key export, failure cleanup and output preservation.
+- Rust SDK tests passed (14 tests), including restoration with a legacy native
+  recipient. `make test-rust-sdk` passed the public C ABI and file tests and
+  the 15-case C round-trip suite.
+- GUI core tests passed. The four normally opt-in `cli_workflows` tests were
+  explicitly executed with the newly built Rust CLI and passed, including all
+  recipient modes and regular disk images. This is not Qt rendering coverage.
+- OpenSSL independently reproduced the committed ML-KEM-1024 public-key,
+  ciphertext and shared-secret digests from deterministic test inputs.
+- Rust formatting, Python lint/format/type checks and selected-diff secret
+  scanning passed. The completion/manual/install suite passed 42 checks;
+  zsh syntax, fish syntax and manual rendering were skipped because those tools
+  were unavailable. Scanning is not proof that sensitive data is absent.
+
+The default-key regression failed against the previous implementation before
+changes. A separate regression rejected the initial implementation's acceptance
+of noncanonical version 2 X25519 public encodings; it passed after correction.
+A focused independent source review found no remaining blocking issue in the
+version dispatch, bounds, transcript binding, legacy paths and secret handling.
+
+Clippy was unavailable in the initial isolated Linux test image. Subsequent
+native checks on 2026-12-04 passed the 24 ML-KEM-1024 codec/layout restores and
+rejection cases, Rust format/SDK tests, public C ABI tests and Clippy:
+
+- [Windows native checks at `1ed8d29`](https://github.com/cristiancmoises/zupt/actions/runs/47241887762/job/144734709061).
+- [macOS native checks at `47f197b`](https://github.com/cristiancmoises/zupt/actions/runs/47249028924/job/144759644560),
+  also including the legacy C/Rust archive comparison and owned virtual-disk
+  backup/restore checks.
+
+The format, SDK, shared Rust dependencies and native-check workflow are identical
+between these two revisions. These job results are scoped to the tested
+components; they do not assert that every job in either workflow passed or
+qualify a release. Earlier migration results below concern their recorded
+revisions, not the ML-KEM-1024 profile.
+
+CodeQL identified an invalid null-based field reference in the vendored Qt
+signal-index generator. The downstream `offset_of!` correction and its live
+seven-signal regression passed the native GUI jobs on
+[Linux](https://github.com/cristiancmoises/zupt/actions/runs/47249028924/job/144759644310)
+and [macOS](https://github.com/cristiancmoises/zupt/actions/runs/47249028924/job/144759644464)
+at `47f197b`. Other CodeQL alerts require their own source/data-flow review;
+a successful functional test is not a reason to dismiss a security alert.
+
+Existing Jasmin checks do not prove the Rust ML-KEM implementation or hybrid
+composition; no new formal proof or whole application security guarantee is
+claimed. No FIPS certification is implied.
+
+## Rust CLI and C ABI checks
+
+`make check` includes the Rust wire-format and C/Rust archive comparisons,
+public CLI regression checks and Rust SDK ABI tests. `make c-reference`
+builds an independent C executable without replacing the selected Rust CLI.
+`make sdk-verify-symbols` checks the selected shared SDK against the public
+versioned symbol map. `make audit-rust-format audit-rust-sdk` checks formatting
+and Clippy. These commands require the declared toolchains and test dependencies.
+
+The format library and GUI core forbid unsafe Rust. Platform adapters, CLI
+credential and terminal handling, the C ABI boundary and Qt bridge include unsafe
+code or foreign interfaces and require separate review. This is not a claim that
+the entire application or its dependencies are free of unsafe code. Fixtures do
+not replace live optional-provider interoperability or physical-device
+qualification; skipped checks remain outside the verified scope. Code, ABI and
+archive tests do not constitute a proof of the complete application.
+
+Native migration evidence is revision-specific. The following completed checks
+are from the development branch, not a new signed release:
+
+| Source revision | Native result | Scope |
+| --- | --- | --- |
+| `5629fe0` | [macOS CLI/SDK](https://github.com/cristiancmoises/zupt/actions/runs/47113881106/job/144279526167), [GUI](https://github.com/cristiancmoises/zupt/actions/runs/47113881106/job/144279526597) and [DMG](https://github.com/cristiancmoises/zupt/actions/runs/47113881106/job/144279526038) passed | Includes owned virtual-disk backup and restore, archive interoperability and installed products. |
+| `55cd523` | [Debian and Fedora packages](https://github.com/cristiancmoises/zupt/actions/runs/47137634499) passed | Native CLI/GUI build, package installation and functional checks. |
+| `5629fe0` | [Windows GUI and installer](https://github.com/cristiancmoises/zupt/actions/runs/47113881106/job/144279526091) passed | QML, GUI workflows, installed CLI round trip, runtime prerequisites and uninstall checks. |
+| `5629fe0` | [Linux GUI and owned loop devices](https://github.com/cristiancmoises/zupt/actions/runs/47113881106/job/144279526129) passed | Backup/restore, insufficient capacity, corrupted archives and unchanged trailing device bytes. |
+| `fd6ff42` | [Nix CLI and GUI packages](https://github.com/cristiancmoises/zupt/actions/runs/47117324937/job/144291684777) passed | Sandboxed CLI checks, four GUI workflows, ten QML checks and installed selftests using source pin `5629fe0`. |
+| `55cd523` | [Guix CLI and GUI packages](https://github.com/cristiancmoises/zupt/actions/runs/47137634799/job/144364003167) passed | Sandboxed source builds with the recipe checks enabled, installed CLI checks and GUI selftest using source pin `5629fe0`, Rust/Cargo 1.98.1 and Qt 6.12.0. |
+| `5629fe0` | [Windows CLI/SDK products and ZIP](https://github.com/cristiancmoises/zupt/actions/runs/47113881106/job/144279525638) passed | Source checks, native products, extracted ZIP contents and archive round trip; uploads were skipped. |
+| `5629fe0` | [Windows CLI/SDK and raw backup](https://github.com/cristiancmoises/zupt/actions/runs/47113881106/job/144279526047) passed | Static/shared SDK exports, C/Python callers, read-only VHD backup and verified regular-image restore. |
+
+Fresh Linux x86_64 interoperability checks at `e78220e` passed 144 archive cases
+using Rust 1.93 and GCC 14.2: 48 SDK-v2 cases, 48 current PQ-box cases, 12 legacy
+PQ-box restores from a rebuilt provider, 12 from the historical provider, and
+12 Argon2id cases in each C/Rust direction. The external SDK binary reported
+runtime version 2.1.5; both legacy PQ-box providers used version 0.6.0. The
+`sdk_recipient.py`, `pqbox_legacy.py`, `password_argon2.py` and
+`password_write.py` tests also checked rejection and output preservation. These
+checks establish tested interoperability, not a cryptographic audit or a claim
+that the frozen external SDK was rebuilt from source.
+
+Passing earlier jobs does not qualify later changes or unexecuted jobs.
+Windows raw-device restore is outside the supported contract;
+restoring to a regular image remains supported. Virtual-device tests do not
+qualify every physical disk or filesystem. AppImage release exclusions in
+[DISTRIBUTION.md](DISTRIBUTION.md) remain in force.

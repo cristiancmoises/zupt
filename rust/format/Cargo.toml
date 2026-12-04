@@ -1,0 +1,95 @@
+[package]
+name = "zupt-format"
+version = "5.2.10"
+edition = "2021"
+rust-version = "1.93"
+license = "AGPL-3.0-or-later AND BSD-2-Clause AND GPL-3.0-or-later"
+publish = false
+
+[features]
+trusted-legacy-reader = []
+full-sdk-fields = ["dep:base64ct"]
+
+[dependencies]
+base64ct = { version = "=1.8.3", default-features = false, optional = true }
+zupt-varint = { path = "../varint" }
+zeroize = { path = "../vendor/zeroize-1.9.0", default-features = false, features = ["alloc"] }
+
+pbkdf2 = { version = "=0.13.0", default-features = false, features = ["hmac"] }
+hmac = { version = "=0.13.0", default-features = false, features = ["zeroize"] }
+sha2 = { version = "=0.11.3", default-features = false, features = ["zeroize"] }
+
+aes = { version = "=0.9.4", features = ["zeroize"] }
+ctr = { version = "=0.10.1", features = ["zeroize"] }
+argon2 = { version = "=0.6.0", default-features = false, features = ["zeroize"] }
+# Enable wiping of Argon2's transitive BLAKE2 hash state.
+blake2 = { version = "=0.11.0", default-features = false, features = ["zeroize"] }
+sha3 = { version = "=0.12.0", default-features = false, features = ["zeroize"] }
+
+ml-kem = { version = "=0.3.4", default-features = false, features = ["hazmat", "zeroize"] }
+x25519-dalek = { version = "=3.0.0", default-features = false, features = ["zeroize", "static_secrets"] }
+ctutils = { version = "=0.4.8", default-features = false }
+# Wipe the ML-KEM SHAKE state used for sampling and implicit rejection.
+shake = { version = "=0.1.0", default-features = false, features = ["zeroize"] }
+
+chacha20poly1305 = { version = "=0.11.0", default-features = false, features = ["zeroize"] }
+# The AEAD crate's zeroize feature covers ChaCha20; enable the MAC's wipe separately.
+poly1305 = { version = "=0.9.1", default-features = false, features = ["zeroize"] }
+hkdf = { version = "=0.13.0", default-features = false }
+
+[target.'cfg(unix)'.dependencies]
+libc = { version = "=0.2.191", default-features = false }
+
+[target.'cfg(any(target_os = "linux", target_os = "macos", windows))'.dependencies]
+zupt-linux-io = { path = "linux-io" }
+
+[patch.crates-io]
+block-buffer = { path = "../vendor/block-buffer-0.12.1" }
+cfg-if = { path = "../vendor/cfg-if-1.0.5" }
+cmov = { path = "../vendor/cmov-0.5.4" }
+cpufeatures = { path = "../vendor/cpufeatures-0.3.1" }
+crypto-common = { path = "../vendor/crypto-common-0.2.2" }
+ctutils = { path = "../vendor/ctutils-0.4.8" }
+digest = { path = "../vendor/digest-0.11.3" }
+hmac = { path = "../vendor/hmac-0.13.0" }
+hybrid-array = { path = "../vendor/hybrid-array-0.4.15" }
+libc = { path = "../vendor/libc-0.2.191" }
+pbkdf2 = { path = "../vendor/pbkdf2-0.13.0" }
+sha2 = { path = "../vendor/sha2-0.11.3" }
+typenum = { path = "../vendor/typenum-1.20.1" }
+zeroize = { path = "../vendor/zeroize-1.9.0" }
+aes = { path = "../vendor/aes-0.9.4" }
+cipher = { path = "../vendor/cipher-0.5.2" }
+cpubits = { path = "../vendor/cpubits-0.1.1" }
+ctr = { path = "../vendor/ctr-0.10.1" }
+inout = { path = "../vendor/inout-0.2.6" }
+argon2 = { path = "../vendor/argon2-0.6.0" }
+base64ct = { path = "../vendor/base64ct-1.8.3" }
+blake2 = { path = "../vendor/blake2-0.11.0" }
+keccak = { path = "../vendor/keccak-0.2.2" }
+sha3 = { path = "../vendor/sha3-0.12.0" }
+sponge-cursor = { path = "../vendor/sponge-cursor-0.1.0" }
+autocfg = { path = "../vendor/autocfg-1.5.1" }
+curve25519-dalek = { path = "../vendor/curve25519-dalek-5.1.0" }
+curve25519-dalek-derive = { path = "../vendor/curve25519-dalek-derive-0.1.1" }
+fiat-crypto = { path = "../vendor/fiat-crypto-0.3.0" }
+kem = { path = "../vendor/kem-0.3.0" }
+ml-kem = { path = "../vendor/ml-kem-0.3.4" }
+module-lattice = { path = "../vendor/module-lattice-0.2.4" }
+num-traits = { path = "../vendor/num-traits-0.2.19" }
+proc-macro2 = { path = "../vendor/proc-macro2-1.0.107" }
+quote = { path = "../vendor/quote-1.0.47" }
+rand_core = { path = "../vendor/rand_core-0.10.1" }
+rustc_version = { path = "../vendor/rustc_version-0.4.1" }
+semver = { path = "../vendor/semver-1.0.28" }
+shake = { path = "../vendor/shake-0.1.0" }
+subtle = { path = "../vendor/subtle-2.6.1" }
+syn = { path = "../vendor/syn-2.0.119" }
+unicode-ident = { path = "../vendor/unicode-ident-1.0.27" }
+x25519-dalek = { path = "../vendor/x25519-dalek-3.0.0" }
+aead = { path = "../vendor/aead-0.6.1" }
+chacha20 = { path = "../vendor/chacha20-0.10.2" }
+chacha20poly1305 = { path = "../vendor/chacha20poly1305-0.11.0" }
+hkdf = { path = "../vendor/hkdf-0.13.0" }
+poly1305 = { path = "../vendor/poly1305-0.9.1" }
+universal-hash = { path = "../vendor/universal-hash-0.6.1" }

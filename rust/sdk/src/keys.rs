@@ -1,0 +1,109 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+use super::*;
+use std::{fs::File, io::Write};
+#[cfg(unix)]
+use std::{fs::Metadata as KeyIdentity, fs::OpenOptions, os::unix::fs::OpenOptionsExt};
+use zupt_format::pq::Mode;
+#[cfg(windows)]
+use zupt_linux_io::FileIdentity as KeyIdentity;
+
+pub(super) struct Key(pub(super) RecipientKey, pub(super) Option<KeyIdentity>);
+fn public(key: &Key) -> Result<Key> {
+    let encoded = key.0.public_bytes()?;
+    #[cfg(unix)]
+    let identity = key.1.clone();
+    #[cfg(windows)]
+    let identity = key.1;
+    Ok(Key(
+        RecipientKey::read(encoded.as_slice(), Mode::Hybrid1024, false)?,
+        identity,
+    ))
+}
+#[cfg(unix)]
+fn open_key(path: &Path) -> Result<(File, KeyIdentity)> {
+    let input = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open(path)?;
+    let identity = input.metadata()?;
+    if !identity.is_file() {
+        return Err(Error::new(-6, "key must be a regular file"));
+    }
+    Ok((input, identity))
+}
+
+#[cfg(windows)]
+fn open_key(path: &Path) -> Result<(File, KeyIdentity)> {
+    let input = zupt_linux_io::open_credential(path)?;
+    let identity = zupt_linux_io::file_identity(&input)?;
+    Ok((input, identity))
+}
+
+#[cfg(feature = "full-sdk-fields")]
+pub(super) fn legacy_sdk_private(path: &Path) -> Result<RecipientKey> {
+    let (input, _) = open_key(path)?;
+    RecipientKey::read(input, Mode::Sdk, true).map_err(|err| Error::new(-6, err.to_string()))
+}
+
+unsafe fn read(path_ptr: *const c_char, private: bool) -> Result<Key> {
+    let (input, identity) = open_key(path(path_ptr)?)?;
+    let key = Key(
+        RecipientKey::read(input, Mode::Hybrid1024, private)
+            .map_err(|e| Error::new(-6, e.to_string()))?,
+        Some(identity),
+    );
+    // A public handle never retains the private portion of a combined key.
+    if private {
+        Ok(key)
+    } else {
+        public(&key)
+    }
+}
+#[no_mangle]
+pub unsafe extern "C" fn zuptsdk_keypair_generate(_: *mut Ctx, out: *mut *mut Key) -> i32 {
+    guard(|| {
+        out_handle(out, || {
+            RecipientKey::generate(Mode::Hybrid1024)
+                .map(|key| Key(key, None))
+                .map_err(|err| Error::new(-18, err.to_string()))
+        })
+    })
+}
+#[no_mangle]
+pub unsafe extern "C" fn zuptsdk_keypair_save_private(key: *const Key, p: *const c_char) -> i32 {
+    guard(|| {
+        let key = required(key)?;
+        stage::publish_file(path(p)?, 0o600, |f| Ok(key.0.write_private(f)?))
+    })
+}
+#[no_mangle]
+pub unsafe extern "C" fn zuptsdk_keypair_save_public(key: *const Key, p: *const c_char) -> i32 {
+    guard(|| {
+        let data = required(key)?.0.public_bytes()?;
+        stage::publish_file(path(p)?, 0o644, |f| Ok(f.write_all(&data)?))
+    })
+}
+#[no_mangle]
+pub unsafe extern "C" fn zuptsdk_keypair_destroy(key: *mut Key) {
+    destroy(key)
+}
+#[no_mangle]
+pub unsafe extern "C" fn zuptsdk_privkey_load(p: *const c_char, out: *mut *mut Key) -> i32 {
+    guard(|| out_handle(out, || read(p, true)))
+}
+#[no_mangle]
+pub unsafe extern "C" fn zuptsdk_pubkey_load(p: *const c_char, out: *mut *mut Key) -> i32 {
+    guard(|| out_handle(out, || read(p, false)))
+}
+#[no_mangle]
+pub unsafe extern "C" fn zuptsdk_privkey_get_public(key: *const Key, out: *mut *mut Key) -> i32 {
+    guard(|| out_handle(out, || public(required(key)?)))
+}
+#[no_mangle]
+pub unsafe extern "C" fn zuptsdk_pubkey_destroy(key: *mut Key) {
+    destroy(key)
+}
+#[no_mangle]
+pub unsafe extern "C" fn zuptsdk_privkey_destroy(key: *mut Key) {
+    destroy(key)
+}

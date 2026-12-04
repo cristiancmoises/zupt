@@ -112,7 +112,20 @@ rm -- "$repo/new-test.c"
 # one newline must still be reported as untracked by the source-state gate.
 printf 'new source\n' >"$repo/"$'\n'
 expect_dirty_rejection 'a newline-only untracked filename'
+grep -Fxq '?? "\n"' "$log" || { echo 'FAIL: missing Git-quoted pathname' >&2; exit 1; }
 rm -- "$repo/"$'\n'
+
+for number in {01..21}; do
+    printf 'untracked file contents\n' >"$repo/status-$number"
+done
+expect_dirty_rejection 'more than twenty untracked paths'
+if ! grep -Fxq '?? status-01' "$log" || ! grep -Fxq '?? status-20' "$log" ||
+        grep -Fq 'status-21' "$log" || ! grep -Fxq '[additional paths omitted]' "$log" ||
+        grep -Fq 'untracked file contents' "$log"; then
+    echo 'FAIL: expected bounded, names-only Git status' >&2
+    exit 1
+fi
+rm -- "$repo"/status-{01..21}
 
 printf 'ignored build output\n' >"$repo/generated.o"
 expect_pass 'ignored build outputs do not change the committed archive'

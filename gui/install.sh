@@ -3,7 +3,7 @@
 # Copyright (c) 2025-2026 Cristian Cezar Moisés
 
 # Install the integrated ZUPT GUI from the checked-out source tree.
-# This script never downloads Python modules or operating-system packages.
+# This script installs an already built Rust executable and never downloads packages.
 
 set -Eeuo pipefail
 
@@ -22,8 +22,9 @@ Usage: gui/install.sh [OPTIONS]
   --legacy-alias         install opt-in vaptvupt-gui compatibility symlink
   -h, --help             show this help
 
-Python 3.9+ and either PySide6 or PyQt6 must already be installed. The
-zupt CLI must also be installed or selected with ZUPT_BIN at runtime.
+Build first with make gui (Rust 1.93 and Qt 6 development files required).
+ZUPT_GUI_BINARY can select a previously built native GUI executable.
+The Qt 6 runtime and zupt CLI must be installed; select the CLI with ZUPT_BIN.
 VAPTVUPT_BIN remains a renamed-era compatibility fallback.
 EOF
 }
@@ -61,11 +62,10 @@ done
 [[ -z $destdir || $destdir == /* ]] || die '--destdir must be an absolute path'
 
 bindir=${BINDIR:-$prefix/bin}
-libexecdir=${LIBEXECDIR:-$prefix/lib/zupt-gui}
 datadir=${DATADIR:-$prefix/share}
+binary=${ZUPT_GUI_BINARY:-$repo_root/build/rust/release/zupt-gui}
 
 for source_file in \
-    "$script_dir/src/zupt_gui.py" \
     "$script_dir/assets/zupt-icon.png" \
     "$script_dir/packaging/zupt-gui.desktop" \
     "$repo_root/doc/zupt-gui.1" \
@@ -83,18 +83,20 @@ for source_file in \
     [[ -f $source_file ]] || die "required source file is missing: $source_file"
 done
 
+[[ -f $binary && -x $binary ]] || die "Rust GUI executable is missing: $binary; run make gui"
+[[ $bindir == /* && $datadir == /* ]] || die 'BINDIR and DATADIR must be absolute paths'
+
 stage_bindir=$destdir$bindir
-stage_libexecdir=$destdir$libexecdir
 stage_datadir=$destdir$datadir
 stage_docdir=$stage_datadir/doc/zupt-gui
-install -d -- "$stage_bindir" "$stage_libexecdir" \
+install -d -- "$stage_bindir" \
     "$stage_datadir/applications" \
     "$stage_datadir/icons/hicolor/256x256/apps" \
     "$stage_datadir/man/man1" \
     "$stage_datadir/licenses/zupt-gui" \
     "$stage_docdir/docs"
 
-install -m 0644 -- "$script_dir/src/zupt_gui.py" "$stage_libexecdir/zupt_gui.py"
+install -m 0755 -- "$binary" "$stage_bindir/zupt-gui"
 install -m 0644 -- "$script_dir/packaging/zupt-gui.desktop" \
     "$stage_datadir/applications/zupt-gui.desktop"
 install -m 0644 -- "$script_dir/assets/zupt-icon.png" \
@@ -115,15 +117,8 @@ install -m 0644 -- "$repo_root/SECURITY.md" "$repo_root/DISTRIBUTION.md" \
     "$repo_root/AUDIT.md" "$repo_root/INSTALL.md" "$repo_root/THREAT_MODEL.md" \
     "$stage_docdir/"
 
-# Quote the installed module path for a POSIX shell without embedding DESTDIR.
-quoted_libexec=${libexecdir//\'/\'\\\'\'}
-launcher_tmp=$(mktemp "${TMPDIR:-/tmp}/zupt-gui-launcher.XXXXXXXX")
-trap 'rm -f -- "$launcher_tmp"' EXIT HUP INT TERM
-cat >"$launcher_tmp" <<EOF
-#!/bin/sh
-exec python3 '$quoted_libexec/zupt_gui.py' "\$@"
-EOF
-install -m 0755 -- "$launcher_tmp" "$stage_bindir/zupt-gui"
+bash "$repo_root/scripts/install-rust-licenses.sh" --gui \
+    "$stage_datadir/licenses/zupt-gui/rust-vendor"
 
 if ((legacy_alias)); then
     ln -s -- zupt-gui "$stage_bindir/vaptvupt-gui"

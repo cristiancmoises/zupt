@@ -4,6 +4,7 @@ Priority: optional
 Maintainer: Cristian Cezar Moisés <sac@securityops.co>
 Build-Depends:
  bash,
+ cargo (>= 1.93),
  coreutils,
  debhelper-compat (= 13),
  diffutils,
@@ -18,6 +19,7 @@ Build-Depends:
  make,
  libc6-dev,
  python3 (>= 3.8),
+ rustc (>= 1.93),
  sed,
  tar
 Standards-Version: 4.6.2
@@ -30,14 +32,15 @@ Package: zupt
 Architecture: any
 Depends: ${shlibs:Depends}, ${misc:Depends}
 Description: Post-quantum backup compression utility
- ZUPT is a pure-C11 backup compression utility featuring:
-  * Post-quantum hybrid encryption (ML-KEM-768 + X25519, FIPS 203)
+ ZUPT is a Rust backup compression utility for Linux featuring:
+  * Post-quantum hybrid encryption (ML-KEM-1024 + X25519)
+  * Native ML-KEM-1024-only mode and legacy ML-KEM-768 archive compatibility
   * AES-256-CTR + HMAC-SHA256 authenticated encryption (Encrypt-then-MAC)
-  * PBKDF2-SHA256 password key derivation (Argon2id in WITH_SDK=1 builds)
+  * Argon2id password key derivation, with PBKDF2-SHA256 compatibility
   * Multi-threaded compression with the VaptVupt LZ + ANS codec 2.65.13
   * Full-disk backup and restore with sparse-region detection
   * Authenticated encrypted-archive metadata and per-block integrity checks
-  * Portable C implementations with optional source-built assembly paths
+  * Offline builds from pinned Rust dependency sources
   * NIST/RFC test vectors for SHA-256, SHA-3, ML-KEM-768, AES-256-CTR,
     HMAC-SHA256, X25519 and PBKDF2
  .

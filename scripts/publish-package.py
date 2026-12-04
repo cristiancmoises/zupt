@@ -56,7 +56,7 @@ def check_directory(directory_fd: int, directory: Path) -> None:
         os.close(current)
 
 
-def copy_package(source: Path, stage_fd: int) -> str:
+def copy_package(source: Path, stage_fd: int, mode: int) -> str:
     source_fd = os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     try:
         before = os.fstat(source_fd)
@@ -94,7 +94,7 @@ def copy_package(source: Path, stage_fd: int) -> str:
                 after.st_ctime_ns,
             ):
                 raise ValueError("package source changed during copying")
-            os.fchmod(output_fd, 0o644)
+            os.fchmod(output_fd, mode)
             os.fsync(output_fd)
             return digest.hexdigest()
         finally:
@@ -148,7 +148,11 @@ def remove_staging(
 
 
 def publish(
-    directory_fd: int, directory: Path, artifacts: list[Path]
+    directory_fd: int,
+    directory: Path,
+    artifacts: list[Path],
+    *,
+    executable: bool = False,
 ) -> list[tuple[str, str]]:
     check_directory(directory_fd, directory)
     if not 1 <= len(artifacts) <= 2:
@@ -187,7 +191,8 @@ def publish(
         )
         check_staging(directory_fd, stage_fd, stage)
         for artifact in artifacts:
-            results.append((copy_package(artifact, stage_fd), artifact.name))
+            mode = 0o755 if executable else 0o644
+            results.append((copy_package(artifact, stage_fd, mode), artifact.name))
         check_directory(directory_fd, directory)
         for name in names:
             os.link(
@@ -220,18 +225,26 @@ def publish(
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check-directory", action="store_true")
+    parser.add_argument(
+        "--executable",
+        action="store_true",
+        help="publish executable artifacts with mode 0755 (default mode is 0644)",
+    )
     parser.add_argument("directory_fd", type=int)
     parser.add_argument("directory", type=Path)
     parser.add_argument("artifacts", type=Path, nargs="*")
     args = parser.parse_args()
     try:
         if args.check_directory:
-            if args.artifacts:
-                raise ValueError("directory check does not accept artifacts")
+            if args.artifacts or args.executable:
+                raise ValueError("directory check does not accept publication options")
             check_directory(args.directory_fd, args.directory)
         else:
             for digest, name in publish(
-                args.directory_fd, args.directory, args.artifacts
+                args.directory_fd,
+                args.directory,
+                args.artifacts,
+                executable=args.executable,
             ):
                 output = str(args.directory / name)
                 escaped = "\\" in output or "\n" in output

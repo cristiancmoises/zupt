@@ -2,26 +2,106 @@
 
 Public C ABI for the [ZUPT](https://github.com/cristiancmoises/zupt) backup compression library.
 
-Provides post-quantum encrypted compression as a stable, embeddable shared library, independent of the `zupt` CLI and of any external compression library — everything is built from ZUPT's own implementations.
+Provides post-quantum encrypted compression as a stable, embeddable shared library, independent of the `zupt` CLI. The default implementation uses the Rust archive engine and bundled, pinned Rust cryptography dependencies; it does not invoke the C CLI.
 
 - **Version:** 1.0.0
-- **License of the built library:** AGPL-3.0-or-later AND GPL-3.0-or-later AND BSD-2-Clause AND BSD-3-Clause AND CC0-1.0
-- **ABI:** Stable across 1.x via versioned symbols (`ZUPTSDK_1.0`)
-- **C standard:** Public header is C99; C11 implementation; works in C++17
+- **Licenses:** see [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md), the source headers, and installed dependency notices. The Rust and C implementations use different dependency sets.
+- **ABI:** Stable across 1.x; ELF exports retain their individual version tags
+- **Public header:** C99, usable from C++17; Rust implementation with Linux, macOS and Windows adapters, retained C11 reference implementation
 
 This in-tree compatibility SDK is named **libzuptsdk**. It is not the separately
 packaged **libvuptsdk** dependency used by the CLI's optional `WITH_SDK=1`
 integration. Running `make sdk` builds `libzuptsdk` from this repository; it does
-not enable `--pq-sdk` or the libvuptsdk-backed Argon2id path in `zupt`.
+not enable an external provider. The Rust CLI implements its supported recipient formats and Argon2id directly; the retained C CLI needs `IMPLEMENTATION=c WITH_SDK=1` for libvuptsdk-backed features.
+
+## Rust implementation scope
+
+The Rust SDK preserves the `ZUPTSDK_1.0` symbol set and public structures.
+`make sdk-verify-symbols` checks the exported ABI; `make test-rust-sdk` tests
+callbacks, buffer ownership, errors, disk images, progress and secure buffers.
+Builds use `--locked --offline`; `make sdk-install` includes the original
+bundled-crate license files. No provider library is downloaded during a build.
+
+Native Make builds produce Linux ELF and macOS dylib/static libraries. The
+[Windows MSVC script](../INSTALL.md#native-windows-development-build) produces
+a DLL, import library and static library with the same 56 public entry points.
+Its callback interface stages data rather than implementing an incremental decoder. The v1 extraction calls do not take
+an options argument, so their Rust implementation enforces a 16 GiB default
+maximum decompressed size. Password writes retain the SDK's PBKDF2 format;
+the Rust CLI's default Argon2id choice does not change that ABI behavior.
+Native Windows product verification and broader platform/release qualification remain unfinished.
+
+Rust key generation now emits version 2 native keys. Archives encrypted to these
+keys require an updated reader. Loading an old version 1 key preserves its
+ML-KEM-768 archive profile; key bytes cannot be upgraded in place. The C ABI
+signatures are unchanged. See [PQ format and migration](../THREAT_MODEL.md#current-rust-native-pq-profile).
+
+
+### Historical full SDK field preview
+
+On Linux, `make rust-sdk-fields` builds `libvuptsdk-fields-preview.so.0`.
+Enable the corresponding Cargo feature with `full-sdk-fields`. The preview
+exports the historical `zuptsdk_easy_encrypt_field`, `zuptsdk_easy_decrypt_field`,
+`zuptsdk_set_allocator` and `zuptsdk_free` functions. Install allocator hooks
+before use and release both successful field outputs with `zuptsdk_free`.
+The preview preserves the caller’s output pointer on every failure, including
+allocation failure. The historical library could clear it on a late allocation
+failure.
+
+Two more exports operate on caller-provided buffers. `zuptsdk_easy_random_salt`
+writes 16 bytes of operating-system randomness. `zuptsdk_easy_derive_key`
+writes the 32-byte raw Argon2id v1.3 result using 256 MiB, three passes and one
+lane. It reads password bytes through the first NUL. Both functions reject
+null arguments with `-1` and preserve the output buffer on failure. Derivation
+failure returns `-16`. If entropy is unavailable, the preview returns `-3`. The
+historical runtime could terminate the process.
+
+Two binary APIs, `zuptsdk_easy_encrypt_password` and
+`zuptsdk_easy_decrypt_password`, take a nonempty C password of up to 65,536
+bytes and an explicit input length. Encryption uses the historical 108-byte
+ZSDK header, a 32-byte salt and Argon2id at 256 MiB, three passes and **four
+lanes**. XChaCha20-Poly1305 authenticates the complete header. Decryption
+checks the key commitment and the authentication tag before returning plaintext.
+Both APIs return a buffer owned by the configured allocator on success,
+including a freeable pointer for an empty plaintext. Release it with
+`zuptsdk_free`. On error the output pointer and length retain their input values.
+
+The preview accepts 19,456–262,144 KiB, two or three passes and 1–16 lanes.
+It rejects higher-cost envelopes, including the low-level SDK SENSITIVE preset,
+before running Argon2id. The historical easy writer always uses the supported
+MODERATE preset. The password-blob KDF is distinct from the one-lane field-key
+derivation above.
+
+The read-only `zuptsdk_easy_decrypt` accepts binary recipient blobs written by
+the historical 2.1.5 easy API. Supply a regular private SDK key file (3,686
+bytes, ZKEY v1, role 2). The reader verifies the key and the v2 XChaCha
+envelope, including its recipient context, key commitment and complete
+1,408-byte authenticated header. It returns a caller-owned buffer only after
+verifying the payload tag. Release successful results, including empty
+plaintext, with `zuptsdk_free`.
+
+The in-memory preview supports up to 64 MiB of plaintext and returns `-15`
+for larger bodies before opening the key file. It uses a zeroizing temporary
+buffer after verifying the key commitment. Recipient, commitment and payload
+authentication failures return `-7` and preserve both output slots. Older v1
+envelopes and alternate AEAD suites lie outside this reader's supported profile.
+The default SDK continues to generate ML-KEM-1024 keys.
+
+Fields use canonical padded Base64 of a 24-byte nonce, XChaCha20-Poly1305
+ciphertext and a 16-byte tag. The reader accepts canonical fields written by
+the historical 2.1.5 runtime distributed as `libvuptsdk.so.2.0.3`.
+`make test-rust-sdk-fields` checks the wire vectors, shared-library ABI and a
+C caller with a custom allocator. Full SDK consumers also need the remaining
+historical exports.
 
 ## Features
 
-- **Hybrid post-quantum encryption** — ML-KEM-768 + X25519 KEM
+- **Hybrid post-quantum encryption** — new Rust SDK keys use ML-KEM-1024 + X25519; legacy ML-KEM-768 keys remain readable
 - **Authenticated encryption** — AES-256-CTR + HMAC-SHA256, PBKDF2-SHA256 KDF
 - **Hardware-adaptive compression** — VaptVupt on AVX2/NEON, LZHP elsewhere
 - **Streaming I/O** — read/write callbacks for sockets, pipes, encrypted volumes
 - **Secure memory** — mlock-backed buffers for passwords and keys, zeroed on destroy
-- **Optional assembly path** — textual Jasmin sources on supported x86_64 builds
+- **Reference implementation** — `IMPLEMENTATION=c` retains the optional Jasmin path for C regression checks
 - **Per-context operations** — concurrent calls use distinct contexts; allocator hooks are process-wide
 - **Custom allocator hooks** — supply your own malloc/free
 
@@ -63,6 +143,15 @@ gcc myapp.c $(pkg-config --cflags --libs zuptsdk) -o myapp
 
 ## Quick start (Python)
 
+The reference binding in `bindings/python/zuptsdk.py` uses CFFI. Native caller
+checks pin CFFI and its parser in `tests/requirements.txt`. Put the binding on
+Python's import path and build the SDK first. Linux uses `.so` names and macOS
+uses `.dylib` names, including the repository's `sdk/build` output directory.
+On Windows, place `zuptsdk.dll` next to the binding or set `ZUPTSDK_LIBRARY` to
+its absolute path (for example, the MSVC build's `bin/zuptsdk.dll`). Windows
+default discovery does not search the current directory. An explicit
+`ZUPTSDK_LIBRARY` must identify the Rust SDK. During automatic discovery the binding skips candidates that lack the Rust identity and continues the search.
+
 ```python
 import zuptsdk
 
@@ -94,7 +183,7 @@ with zuptsdk.Context() as ctx:
 ```sh
 git clone https://github.com/cristiancmoises/zupt
 cd zupt
-make            # builds the portable CLI (WITH_JASMIN=0 by default)
+make            # builds the Rust CLI on Linux/macOS (Rust/Cargo >= 1.93)
 make sdk        # builds libzuptsdk.so.1.0.0 + libzuptsdk.a + zuptsdk.pc
 make sdk-test   # SDK runtime tests and focused regression groups
 sudo make sdk-install PREFIX=/usr/local
@@ -102,10 +191,19 @@ sudo make sdk-install PREFIX=/usr/local
 
 This SDK is built from source via `make sdk`; the previously vendored prebuilt
 `vendor/zuptsdk/libzuptsdk.so` has been removed from the tree. Build output is
-written below the ignored `sdk/build/` directory and is never part of Git or an
-upstream source archive.
+written by Cargo below `build/rust/` (`RUST_TARGET_DIR` overrides that location).
+Make publishes the selected shared/static libraries, library symlinks and
+pkg-config metadata in `sdk/build/` for consumers. macOS builds use `.dylib`
+files instead of `.so`. Generated output is excluded from Git and source archives.
 
-The in-tree SDK shares the CLI's `WITH_JASMIN` selection: on supported x86_64
+### Retained C implementation checks
+
+The remaining C-specific build and fault-injection checks exercise the retained
+reference implementation. They do not establish Rust implementation behavior.
+Use `make test-rust-sdk` for the native Rust ABI suite, or `make sdk-test` for
+both the selected implementation's public roundtrip and the C fault regressions.
+
+With `IMPLEMENTATION=c`, the in-tree SDK shares the CLI's `WITH_JASMIN` selection: on supported x86_64
 targets, `WITH_JASMIN=1` enables the checked-in assembly and its C call sites in
 both builds. The SDK receives only the assembly-selection macro, without the
 CLI's external SDK/PQBOX provider definitions or libraries. The public ABI and
@@ -134,10 +232,10 @@ object dependencies:
 
 ```sh
 make clean
-make CC=gcc WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0 \
+make IMPLEMENTATION=c CC=gcc WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0 \
   SDK_BUILD_DIR=build/sdk-gcc-c CFLAGS='-O2 -g -Werror' sdk-test sdk-verify-symbols
 make clean
-make CC=gcc WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=1 \
+make IMPLEMENTATION=c CC=gcc WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=1 \
   SDK_BUILD_DIR=build/sdk-gcc-jasmin CFLAGS='-O2 -g -Werror' sdk-test sdk-verify-symbols
 ```
 
@@ -215,8 +313,8 @@ These tests exercise POSIX cleanup, not native Windows deletion or DACLs.
 Use separate build directories to compare compilers and sanitizers:
 
 ```sh
-make CC=gcc SDK_BUILD_DIR=build/sdk-gcc CFLAGS='-O2 -g -Werror' sdk-test sdk-verify-symbols
-make CC=clang SDK_BUILD_DIR=build/sdk-ubsan \
+make IMPLEMENTATION=c CC=gcc SDK_BUILD_DIR=build/sdk-gcc CFLAGS='-O2 -g -Werror' sdk-test sdk-verify-symbols
+make IMPLEMENTATION=c CC=clang SDK_BUILD_DIR=build/sdk-ubsan \
   CFLAGS='-O1 -g -Werror -fsanitize=undefined -fno-sanitize-recover=all' \
   sdk-test sdk-verify-symbols
 ```
@@ -244,20 +342,19 @@ This installs:
 
 ## Symbol visibility
 
-The shared library exports **only** the 55 documented public symbols, all prefixed with `zuptsdk_`. Internal `zupt_*` and `vv_*` symbols are hidden via a linker version script.
+The shared library exports **only** the 56 documented public symbols, all prefixed with `zuptsdk_`. Internal `zupt_*` and `vv_*` symbols are hidden via a linker version script.
 
 Verify yourself:
 
 ```sh
 make sdk-verify-symbols
 # [sdk-verify] checking exported symbols in sdk/build/libzuptsdk.so.1.0.0
-#   55 exported / 55 declared in version script
 #   PASS: no symbol leakage, all declared symbols exported
 ```
 
 ## ABI stability policy
 
-Every symbol declared in `zuptsdk.h` is part of the stable v1.0 ABI and is gated under the linker tag `ZUPTSDK_1.0`.
+The 55 original ELF symbols retain the `ZUPTSDK_1.0` tag. The optional `zuptsdk_implementation()` entry carries the `ZUPTSDK_1.1` tag and returns a static string identifying the Rust or C implementation. Both implementations report runtime ABI version 1.0.0.
 
 - **New symbols** in v1.x get added under new tags (`ZUPTSDK_1.1`, ...)
 - **Existing symbols** never change signature within v1.x
@@ -307,7 +404,7 @@ if (rc != ZUPTSDK_OK) {
 
 ```
 sdk/
-├── include/zuptsdk.h              # Public C99 header (55 functions, 7 opaque types)
+├── include/zuptsdk.h              # Public C99 header (56 functions, 7 opaque types)
 ├── src/zuptsdk.c                  # Implementation (wraps zupt internals)
 ├── zuptsdk.map                    # Linker version script (gates exports)
 ├── Makefile.sdk                   # Build integration

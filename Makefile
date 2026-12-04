@@ -3,10 +3,13 @@
 # Build system. Pure GNU make, no autotools, no cmake required.
 #
 # Targets:
-#   make                Build the zupt binary
+#   make                Build the Rust zupt binary on Linux and macOS
+#   make IMPLEMENTATION=c  Build the C compatibility implementation
 #   make V=1            Verbose: show every command line
 #   make install        Install to /usr/local (override with PREFIX=/usr)
 #   make check          Run the source-only distribution test suite
+#   make gui            Build the Rust Qt GUI and CLI
+#   make install-gui    Install the native GUI, desktop entry, and notices
 #   make check-gui      Run Qt archive workflows with the built CLI
 #   make test-all       Run the extended upstream test suite
 #   make test-asan      Build with AddressSanitizer + UBSan
@@ -31,7 +34,22 @@ RANLIB         ?= ranlib
 STRIP          ?= strip
 PKG_CONFIG     ?= pkg-config
 PYTHON         ?= python3
+IMPLEMENTATION ?= rust
+ifneq ($(IMPLEMENTATION),rust)
+  ifneq ($(IMPLEMENTATION),c)
+    $(error IMPLEMENTATION must be rust or c)
+  endif
+endif
+
 CARGO          ?= cargo
+RUSTC          ?= rustc
+RUST_TARGET    ?= $(CARGO_BUILD_TARGET)
+RUST_TARGET_FLAG = $(if $(RUST_TARGET),--target "$(RUST_TARGET)")
+RUST_RELEASE_DIR = $(RUST_TARGET_DIR)/$(if $(RUST_TARGET),$(RUST_TARGET)/)release
+RUST_TARGET_DIR ?= build/rust
+RUST_BUILD_JOBS ?= 2
+RUST_GUI_BINARY = $(RUST_RELEASE_DIR)/zupt-gui
+QMLTESTRUNNER  ?= qmltestrunner
 ASFLAGS        ?=
 
 # GNU make has a built-in ARFLAGS=rv. Use archive creation flags by default,
@@ -183,6 +201,7 @@ HEADERS  = include/zupt.h include/zupt_keccak.h include/zupt_mlkem.h \
 
 PROGRAM     = zupt
 TARGET      = $(PROGRAM)$(EXEEXT)
+C_REFERENCE = build/c-reference/$(notdir $(TARGET))
 LEGACY_PROGRAM = vaptvupt
 LEGACY_LINK = $(LEGACY_PROGRAM)$(EXEEXT)
 MANPAGE    = doc/zupt.1
@@ -246,6 +265,155 @@ ALL_OBJS      = $(ZUPT_OBJS) $(VV_SIMD_OBJS) $(VV_PLAIN_OBJS)
 
 all: $(TARGET)
 
+# Check both toolchains before building or publishing a native Rust product.
+# GCC and rustc may spell the vendor component differently (or omit it).
+# Fedora and openSUSE x86_64 GCC triples can omit the GNU ABI suffix.
+.PHONY: rust rust-platform c-reference force-selection audit-rust-format
+rust-platform:
+ifneq ($(filter 1,$(WITH_SDK) $(WITH_PQBOX) $(WITH_JASMIN)),)
+	@echo "External SDK/PQBox and Jasmin build switches require IMPLEMENTATION=c" >&2; exit 2
+endif
+	$(Q)set -eu; target="$(RUST_TARGET)"; \
+		if [ -z "$$target" ]; then target=$$($(RUSTC) -vV | sed -n 's/^host: //p'); fi; \
+		case "$$target" in *-linux-gnu*|*-linux-musl*|*-apple-darwin) ;; \
+		  *) echo "Rust requires a supported Linux or macOS target (got '$$target')" >&2; exit 2 ;; esac; \
+		cc_tuple=$$(printf '%s\n' "$(TARGET_MACHINE)" | sed \
+			-e 's/^x86_64-redhat-linux$$/x86_64-linux-gnu/' \
+			-e 's/^x86_64-suse-linux$$/x86_64-linux-gnu/' \
+			-e 's/-[^-]*-linux-/-linux-/' -e 's/^arm64-/aarch64-/' -e 's/-apple-darwin[0-9.]*$$/-apple-darwin/'); \
+		rust_tuple=$$(printf '%s\n' "$$target" | sed -e 's/-[^-]*-linux-/-linux-/' -e 's/^arm64-/aarch64-/' -e 's/-apple-darwin[0-9.]*$$/-apple-darwin/'); \
+		test "$$cc_tuple" = "$$rust_tuple" || { \
+			echo "CC target $(TARGET_MACHINE) and Rust target $$target differ; set CC and RUST_TARGET for a matching native ABI" >&2; exit 2; }
+
+rust: rust-platform
+	$(CARGO) build --locked --offline --release $(RUST_TARGET_FLAG) --jobs $(RUST_BUILD_JOBS) \
+		--manifest-path rust/format/Cargo.toml --target-dir "$(RUST_TARGET_DIR)" --bin zupt
+
+.PHONY: gui install-gui audit-rust-gui test-rust-gui-install
+ifeq ($(IMPLEMENTATION),rust)
+gui: rust-platform $(TARGET)
+	$(CARGO) build --locked --offline --release $(RUST_TARGET_FLAG) --jobs $(RUST_BUILD_JOBS) \
+		--manifest-path rust/gui/Cargo.toml --target-dir "$(RUST_TARGET_DIR)" --features desktop --bin zupt-gui
+else
+gui:
+	$(error GUI requires IMPLEMENTATION=rust)
+endif
+
+install-gui: gui
+	$(Q)ZUPT_GUI_BINARY="$(abspath $(RUST_GUI_BINARY))" BINDIR="$(BINDIR)" DATADIR="$(DATADIR)" \
+		bash gui/install.sh --prefix "$(PREFIX)" --destdir "$(DESTDIR)" \
+		$(if $(filter 1,$(INSTALL_LEGACY_ALIAS)),--legacy-alias)
+
+audit-rust-gui:
+	$(CARGO) fmt --manifest-path rust/gui/Cargo.toml --check
+	$(CARGO) clippy --locked --offline --jobs $(RUST_BUILD_JOBS) \
+		--manifest-path rust/gui/Cargo.toml --target-dir "$(RUST_TARGET_DIR)" --features desktop --all-targets -- -D warnings
+
+test-rust-gui-install:
+	$(Q)bash tests/test_rust_gui_install.sh
+
+.PHONY: rust-sdk rust-sdk-shared test-rust-sdk audit-rust-sdk
+rust-sdk: rust-platform
+	$(CARGO) build --locked --offline --release $(RUST_TARGET_FLAG) --jobs $(RUST_BUILD_JOBS) \
+		--manifest-path rust/sdk/Cargo.toml --target-dir "$(RUST_TARGET_DIR)"
+
+# Versioned C ABI, backed entirely by the Rust static library.
+rust-sdk-shared: rust-sdk
+ifneq ($(findstring -apple-darwin,$(TARGET_MACHINE)),)
+	$(CC) $(LDFLAGS) $(SDK_SHARED_LDFLAGS) \
+		-Xlinker -force_load -Xlinker "$(RUST_RELEASE_DIR)/libzuptsdk.a" \
+		$(SDK_RUST_SYSTEM_LIBS) $(LDLIBS) -o "$(RUST_RELEASE_DIR)/$(SDK_SHARED_NAME)"
+else
+	$(CC) $(LDFLAGS) $(SDK_SHARED_LDFLAGS) -Wl,-z,defs -Wl,--whole-archive \
+		"$(RUST_RELEASE_DIR)/libzuptsdk.a" -Wl,--no-whole-archive \
+		$(SDK_RUST_SYSTEM_LIBS) $(LDLIBS) -o "$(RUST_RELEASE_DIR)/$(SDK_SHARED_NAME)"
+endif
+	cd "$(RUST_RELEASE_DIR)" && ln -sfn "$(SDK_SHARED_NAME)" "$(SDK_SONAME)"
+	cd "$(RUST_RELEASE_DIR)" && ln -sfn "$(SDK_SONAME)" "$(SDK_LINK_NAME)"
+
+# Rust API tests and C callers cover the same public ABI.
+test-rust-sdk: rust-sdk-shared
+	$(CARGO) test --locked --offline $(RUST_TARGET_FLAG) --jobs $(RUST_BUILD_JOBS) \
+		--manifest-path rust/sdk/Cargo.toml --target-dir "$(RUST_TARGET_DIR)" --all-targets
+	$(CARGO) test --locked --offline $(RUST_TARGET_FLAG) --jobs $(RUST_BUILD_JOBS) \
+		--manifest-path rust/sdk/Cargo.toml --target-dir "$(RUST_TARGET_DIR)" --features libvuptsdk-base --all-targets
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Isdk/include $(LDFLAGS) rust/sdk/tests/abi.c \
+		-L"$(RUST_RELEASE_DIR)" -lzuptsdk $(LDLIBS) -o "$(RUST_RELEASE_DIR)/test_sdk_abi"
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Isdk/include $(LDFLAGS) rust/sdk/tests/files.c \
+		-L"$(RUST_RELEASE_DIR)" -lzuptsdk $(LDLIBS) -o "$(RUST_RELEASE_DIR)/test_sdk_files"
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Isdk/include $(LDFLAGS) sdk/tests/test_sdk_roundtrip.c \
+		-L"$(RUST_RELEASE_DIR)" -lzuptsdk $(LDLIBS) -o "$(RUST_RELEASE_DIR)/test_sdk_roundtrip"
+	@set -eu; test_dir=$$(mktemp -d "$${TMPDIR:-/tmp}/zupt-rust-sdk.XXXXXXXX"); \
+		trap 'rm -rf -- "$$test_dir"' EXIT HUP INT TERM; \
+		export TMPDIR="$$test_dir" $(SDK_LIBRARY_PATH_VAR)="$(abspath $(RUST_RELEASE_DIR))"; \
+		"$(RUST_RELEASE_DIR)/test_sdk_abi"; \
+		"$(RUST_RELEASE_DIR)/test_sdk_files"; \
+		"$(RUST_RELEASE_DIR)/test_sdk_roundtrip"
+
+# Isolated preview of two historical full-SDK field calls. No default install.
+RUST_FIELDS_DIR = $(RUST_TARGET_DIR)/fields-preview
+RUST_FIELDS_RELEASE_DIR = $(RUST_FIELDS_DIR)/$(if $(RUST_TARGET),$(RUST_TARGET)/)release
+RUST_FIELDS_LIB = $(RUST_FIELDS_RELEASE_DIR)/libvuptsdk-fields-preview.so.0
+.PHONY: rust-sdk-fields test-rust-sdk-fields
+ifneq ($(findstring linux,$(TARGET_MACHINE)),)
+test-rust-sdk: test-rust-sdk-fields
+rust-sdk-fields: rust-platform
+	$(CARGO) build --locked --offline --release $(RUST_TARGET_FLAG) --jobs $(RUST_BUILD_JOBS) \
+		--manifest-path rust/sdk/Cargo.toml --features full-sdk-fields --target-dir "$(RUST_FIELDS_DIR)"
+	$(CC) $(LDFLAGS) -shared -Wl,-z,relro,-z,now,-z,defs -Wl,-soname,libvuptsdk-fields-preview.so.0 \
+		-Wl,--version-script=rust/sdk/tests/fields/fields.map -Wl,--whole-archive \
+		"$(RUST_FIELDS_RELEASE_DIR)/libzuptsdk.a" -Wl,--no-whole-archive \
+		$(SDK_RUST_SYSTEM_LIBS) $(LDLIBS) -o "$(RUST_FIELDS_LIB)"
+test-rust-sdk-fields: rust-sdk-fields
+	$(CARGO) test --locked --offline $(RUST_TARGET_FLAG) --jobs $(RUST_BUILD_JOBS) --manifest-path rust/format/Cargo.toml \
+		--features full-sdk-fields --lib --target-dir "$(RUST_FIELDS_DIR)" -- sdk_fields:: pq::sdk::
+	$(CARGO) test --locked --offline $(RUST_TARGET_FLAG) --jobs $(RUST_BUILD_JOBS) --manifest-path rust/sdk/Cargo.toml \
+		--features full-sdk-fields --lib --target-dir "$(RUST_FIELDS_DIR)"
+	python3 tests/test_rust_base_sdk.py --fields "$(RUST_FIELDS_LIB)"
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Isdk/include $(LDFLAGS) rust/sdk/tests/fields/field_allocator.c \
+		"$(RUST_FIELDS_LIB)" $(LDLIBS) -o "$(RUST_FIELDS_RELEASE_DIR)/field_allocator"
+	LD_LIBRARY_PATH="$(abspath $(RUST_FIELDS_RELEASE_DIR))" "$(RUST_FIELDS_RELEASE_DIR)/field_allocator"
+else
+rust-sdk-fields test-rust-sdk-fields:
+	@echo "The field preview ELF shared library requires a native Linux toolchain" >&2; exit 2
+endif
+
+# The independent base profile has its own SONAME and versioned export map.
+# Keep its artifacts separate from the default SDK, including under parallel make.
+RUST_BASE_RELEASE_DIR = $(RUST_TARGET_DIR)/base-profile/$(if $(RUST_TARGET),$(RUST_TARGET)/)release
+.PHONY: test-rust-sdk-base
+ifneq ($(findstring linux,$(TARGET_MACHINE)),)
+test-rust-sdk: test-rust-sdk-base
+test-rust-sdk-base: rust-platform
+	$(CARGO) build --locked --offline --release $(RUST_TARGET_FLAG) --jobs $(RUST_BUILD_JOBS) \
+		--manifest-path rust/sdk/Cargo.toml --features libvuptsdk-base --target-dir "$(RUST_TARGET_DIR)/base-profile"
+	$(CC) $(LDFLAGS) -shared -Wl,-z,relro,-z,now,-z,defs -Wl,-soname,libvuptsdk-base.so.2 \
+		-Wl,--version-script=rust/sdk/tests/base/zuptsdk.map -Wl,--whole-archive \
+		"$(RUST_BASE_RELEASE_DIR)/libzuptsdk.a" -Wl,--no-whole-archive \
+		$(SDK_RUST_SYSTEM_LIBS) $(LDLIBS) -o "$(RUST_BASE_RELEASE_DIR)/libvuptsdk-base.so.2"
+	python3 tests/test_rust_base_sdk.py "$(RUST_BASE_RELEASE_DIR)/libvuptsdk-base.so.2" rust/sdk/tests/base/zuptsdk.map
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Isdk/include $(LDFLAGS) rust/sdk/tests/base/base_allocator.c \
+		"$(RUST_BASE_RELEASE_DIR)/libvuptsdk-base.so.2" $(LDLIBS) -o "$(RUST_BASE_RELEASE_DIR)/base_shared"
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Isdk/include $(LDFLAGS) rust/sdk/tests/base/base_allocator.c \
+		"$(RUST_BASE_RELEASE_DIR)/libzuptsdk.a" $(SDK_RUST_SYSTEM_LIBS) $(LDLIBS) -o "$(RUST_BASE_RELEASE_DIR)/base_static"
+	LD_LIBRARY_PATH="$(abspath $(RUST_BASE_RELEASE_DIR))" "$(RUST_BASE_RELEASE_DIR)/base_shared"
+	"$(RUST_BASE_RELEASE_DIR)/base_static"
+else
+test-rust-sdk-base:
+	@echo "The libvuptsdk-base ELF contract requires a native Linux toolchain" >&2; exit 2
+endif
+
+
+audit-rust-sdk: rust-platform
+	$(CARGO) fmt --manifest-path rust/sdk/Cargo.toml --check
+	$(CARGO) clippy --locked --offline --jobs $(RUST_BUILD_JOBS) \
+		--manifest-path rust/sdk/Cargo.toml --target-dir "$(RUST_TARGET_DIR)" --all-targets -- -D warnings
+
+audit-rust-format:
+	$(CARGO) fmt --manifest-path rust/format/Cargo.toml --check
+	$(CARGO) clippy --locked --offline --jobs $(RUST_BUILD_JOBS) \
+		--manifest-path rust/format/Cargo.toml --target-dir "$(RUST_TARGET_DIR)" --all-targets -- -D warnings
+
 # ═══════════════════════════════════════════════════════════════════
 # audit-licenses — verify covered code, build, CI, and packaging files carry
 # the correct SPDX marker.  Legal-document completeness is audited separately
@@ -259,7 +427,8 @@ all: $(TARGET)
 # ═══════════════════════════════════════════════════════════════════
 audit-licenses:
 	@MISSING=0; WRONG=0; \
-	for f in $$(find . -type f \( -name '*.c' -o -name '*.h' -o -name '*.hpp' \
+	for f in $$(find . \( -path './.serena' -o -path './rust/vendor' -o -path './rust/gui/vendor' -o -path './rust/*/target' \) -prune -o \
+	             -type f \( -name '*.rs' -o -name '*.qml' -o -name '*.c' -o -name '*.h' -o -name '*.hpp' \
 	             -o -name '*.py' -o -name '*.sh' -o -name '*.yml' -o -name '*.yaml' \
 	             -o -name '*.jazz' -o -name '*.s' -o -name '*.S' -o -name 'Makefile' \
 	             -o -name '*.map' -o -name '*.bat' -o -name '*.command' \
@@ -269,17 +438,19 @@ audit-licenses:
 	             -o -name 'PKGBUILD' -o -name '_service' -o -name 'rules' \) \
 	             -not -path './build/*' \
 	             -not -path './build_obj/*' \
-	             -not -path './sdk/build/*'); do \
+	             -not -path './sdk/build/*' -print); do \
 	    case "$$f" in \
+	        ./rust/sdk/tests/base/base_allocator.c|./rust/sdk/tests/base/zuptsdk.map) \
+	            EXPECTED_ID="Apache-2.0" ;; \
 	        ./src/zupt_mlkem.c) \
 	            EXPECTED_ID="AGPL-3.0-or-later AND CC0-1.0" ;; \
 	        ./src/zupt_x25519.c) \
 	            EXPECTED_ID="AGPL-3.0-or-later AND BSD-3-Clause" ;; \
-	        ./src/zupt_xxh.c) \
+	        ./src/zupt_xxh.c|./rust/format/src/checksum.rs) \
 	            EXPECTED_ID="AGPL-3.0-or-later AND BSD-2-Clause" ;; \
 	        ./src/vv_xxh64.c) \
 	            EXPECTED_ID="GPL-3.0-or-later AND BSD-2-Clause" ;; \
-	        ./src/vv_*.c|./src/vaptvupt_api.c|./include/vv_*.h|./include/vaptvupt*.h) \
+	        ./rust/format/src/vv*.rs|./src/vv_*.c|./src/vaptvupt_api.c|./include/vv_*.h|./include/vaptvupt*.h) \
 	            EXPECTED_ID="GPL-3.0-or-later" ;; \
 	        *) \
 	            EXPECTED_ID="AGPL-3.0-or-later" ;; \
@@ -341,13 +512,36 @@ src/zupt_sha256_shani.o: src/zupt_sha256_shani.c $(HEADERS)
 		$(if $(filter $@,$(CLANG_CAST_ALIGN_OBJS)),$(CLANG_CAST_ALIGN_FLAGS)) \
 		-c -o $@ $<
 
-# Final link step. Order matters: CFLAGS before LDFLAGS, then objects,
+# Select each time make runs: a timestamp alone cannot identify
+# the implementation of a pre-existing conventional output. Publish by rename.
+define publish_artifact
+set -eu; if [ -d "$@" ]; then echo "Build output is a directory: $@" >&2; exit 1; fi; \
+	temp=$$(mktemp "$@.XXXXXXXX"); trap 'rm -f -- "$$temp"' EXIT; \
+	install -m $(2) "$(1)" "$$temp"; mv -f -- "$$temp" "$@"
+endef
+
+c-reference: $(C_REFERENCE)
+force-selection:
+
+# Final C link step. Order matters: CFLAGS before LDFLAGS, then objects,
 # then LDLIBS — keeps GCC/Clang happy when LDFLAGS contains -pie or
 # similar position-sensitive flags.
-$(TARGET): $(ALL_OBJS) $(JAZZ_O)
+$(C_REFERENCE): $(ALL_OBJS) $(JAZZ_O)
+	$(Q)mkdir -p "$(@D)"
 	$(Q)$(CC) $(CFLAGS) $(PROJECT_CFLAGS) $(LDFLAGS) $(PROJECT_LDFLAGS) $(PROJECT_CLI_LDFLAGS) \
-		$(ALL_OBJS) $(JAZZ_O) -o $(TARGET) \
+		$(ALL_OBJS) $(JAZZ_O) -o "$@" \
 		$(FEATURE_LDLIBS) $(PROJECT_LDLIBS) $(LDLIBS)
+
+ifeq ($(IMPLEMENTATION),rust)
+CLI_BUILD = rust
+CLI_ARTIFACT = $(RUST_RELEASE_DIR)/zupt
+else
+CLI_BUILD = $(C_REFERENCE)
+CLI_ARTIFACT = $(C_REFERENCE)
+endif
+
+$(TARGET): $(CLI_BUILD) force-selection
+	$(Q)$(call publish_artifact,$(CLI_ARTIFACT),0755)
 	@# In-tree test compatibility only. Installation emits the legacy
 	@# alias solely when INSTALL_LEGACY_ALIAS=1 is requested explicitly.
 	$(Q)if [ "$(CREATE_TEST_ALIAS)" = 0 ]; then \
@@ -376,6 +570,7 @@ install: $(TARGET)
 	$(Q)set -e; if [ "$(INSTALL_LICENSES)" = 1 ]; then \
 		mkdir -p "$(DESTDIR)$(LICENSEDIR)"; \
 		install -m 0644 $(LICENSE_FILES) "$(DESTDIR)$(LICENSEDIR)/"; \
+		if [ "$(IMPLEMENTATION)" = rust ]; then bash scripts/install-rust-licenses.sh "$(DESTDIR)$(LICENSEDIR)/rust"; fi; \
 	fi
 	$(Q)set -e; if [ "$(INSTALL_LEGACY_ALIAS)" = 1 ]; then \
 		ln -sf "$(TARGET)" "$(DESTDIR)$(BINDIR)/$(LEGACY_LINK)"; \
@@ -427,6 +622,9 @@ install: $(TARGET)
 	@echo "Installed: $(DESTDIR)$(BINDIR)/$(TARGET)"
 
 uninstall:
+ifeq ($(IMPLEMENTATION),rust)
+	$(Q)bash scripts/install-rust-licenses.sh --uninstall "$(DESTDIR)$(LICENSEDIR)/rust"
+endif
 	$(Q)rm -f "$(DESTDIR)$(BINDIR)/$(TARGET)"
 	$(Q)rm -f "$(DESTDIR)$(MAN1DIR)/$(MANPAGE_GZ)"
 	$(Q)rm -f "$(DESTDIR)$(BASHCOMPDIR)/$(PROGRAM)"
@@ -487,9 +685,10 @@ dist:
 	test -f "$(SOURCE_AUDIT)" || { echo "ERROR: source-only scanner not found: $(SOURCE_AUDIT)" >&2; exit 1; }; \
 	git rev-parse --verify 'HEAD^{commit}' >/dev/null; \
 	dist_tree=$$(git rev-parse --verify 'HEAD^{tree}'); \
-	status=$$(git status --porcelain --untracked-files=normal); \
+	status=$$(git -c core.quotePath=true status --porcelain --untracked-files=normal); \
 	test -z "$$status" || { \
 		echo "ERROR: dist requires a clean committed source tree" >&2; \
+		printf '%s\n' "$$status" | awk 'NR <= 20 { print substr($$0, 1, 256) } NR == 21 { print "[additional paths omitted]" }' >&2; \
 		exit 1; \
 	}; \
 	tmp=$$(mktemp -d "$${TMPDIR:-/tmp}/zupt-dist.XXXXXXXX"); \
@@ -524,8 +723,21 @@ check: test-threaded-harness
 test-threaded-harness: tests/test_threaded.sh tests/test_threaded_harness.sh
 	$(Q)bash tests/test_threaded_harness.sh
 
-# Optional migration checks; never a dependency of the C CLI or distro check.
+# The Rust checks compare archives with an independent C executable.
+ifeq ($(IMPLEMENTATION),rust)
+check: test-rust-format test-rust-sdk
+endif
+.PHONY: test-build-selection
+check: test-build-selection
+test-build-selection:
+	$(Q)MAKE="$(MAKE)" bash tests/test_build_selection.sh
+
+ZUPT_REFERENCE ?= $(abspath $(C_REFERENCE))
 .PHONY: test-rust-varint audit-rust-varint
+.PHONY: test-rust-format
+test-rust-format: $(if $(filter $(abspath $(C_REFERENCE)),$(ZUPT_REFERENCE)),c-reference)
+	$(Q)ZUPT_REFERENCE="$(ZUPT_REFERENCE)" CARGO="$(CARGO)" $(PYTHON) -B tests/test_rust_format.py
+
 test-rust-varint:
 	$(Q)CC="$(CC)" CPPFLAGS="$(CPPFLAGS)" CFLAGS="$(CFLAGS)" \
 		LDFLAGS="$(LDFLAGS)" LDLIBS="$(LDLIBS)" CARGO="$(CARGO)" \
@@ -572,8 +784,21 @@ clean:
 test: check
 
 # Qt is a separate dependency, not part of the distro-safe CLI check target.
-# Explicit GUI validation must fail if a binding or the workflow is broken.
-check-gui: $(TARGET)
+# Explicit GUI validation must fail if Qt or a real CLI workflow is broken.
+check-gui: gui
+	$(CARGO) test --locked --offline $(RUST_TARGET_FLAG) --jobs $(RUST_BUILD_JOBS) \
+		--manifest-path rust/gui/Cargo.toml --target-dir "$(RUST_TARGET_DIR)" --features desktop --all-targets
+	$(Q)ZUPT_BIN="$(CURDIR)/$(TARGET)" $(CARGO) test --locked --offline $(RUST_TARGET_FLAG) --jobs $(RUST_BUILD_JOBS) \
+		--manifest-path rust/gui/Cargo.toml --target-dir "$(RUST_TARGET_DIR)" --features desktop \
+		--test cli_workflows -- --ignored --test-threads=1
+	$(Q)QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QT_QPA_PLATFORMTHEME= \
+		$(QMLTESTRUNNER) -input rust/gui/tests/qml
+	$(Q)QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QT_QPA_PLATFORMTHEME= \
+		ZUPT_BIN="$(CURDIR)/$(TARGET)" "$(RUST_GUI_BINARY)" --selftest
+
+# Preserve the original GUI oracle for compatibility checks; it is not installed.
+.PHONY: check-gui-reference
+check-gui-reference: $(TARGET)
 	$(Q)QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1 \
 		ZUPT_BIN="$(CURDIR)/$(TARGET)" $(PYTHON) tests/test_gui_workflows.py
 
@@ -637,7 +862,15 @@ release-check: test-all audit-licenses test-dist-source-state test-quick-harness
 #
 # This is the recommended target for OBS %check sections.
 
-check: $(TARGET) test-vectors test-f06 test-vv test-aes-nist test-frama-aes-nist-wrapper test-huffman-estimator test-ans-allocation test-ans-decode-bounds test-entropy-literal-limit test-frama-ans-decode-bounds-wrapper test-frama-ans-reader-wrapper test-frama-ans-log-bounds-wrapper test-jasmin-source-wrapper test-jasmin-wipe-checker test-huffman-allocation test-sdk-adapter test-sdk-build-flags test-pqbox-envelope test-native-envelope test-fuzz-harness test-fuzz-build test-fuzz-build-wrapper test-static-analysis-harness test-worker-start test-windows-thread-start test-ct-timing-harness test-sha256-shani test-hmac-incremental test-crypto-test-wrappers test-codec-exact-size-wrapper test-kdf-transparency-harness test-installed-smoke-harness
+check: check-cli test-vectors test-f06 test-vv test-aes-nist test-frama-aes-nist-wrapper test-huffman-estimator test-ans-allocation test-ans-decode-bounds test-entropy-literal-limit test-frama-ans-decode-bounds-wrapper test-frama-ans-reader-wrapper test-frama-ans-log-bounds-wrapper test-jasmin-source-wrapper test-jasmin-wipe-checker test-huffman-allocation test-sdk-adapter test-sdk-build-flags test-pqbox-envelope test-native-envelope test-fuzz-harness test-fuzz-build test-fuzz-build-wrapper test-static-analysis-harness test-worker-start test-windows-thread-start test-ct-timing-harness test-sha256-shani test-hmac-incremental test-crypto-test-wrappers test-codec-exact-size-wrapper test-kdf-transparency-harness test-installed-smoke-harness
+	$(Q)./test_vectors
+	@echo ""
+	@echo "  ═════════════════════════════════════════"
+	@echo "  All executed distro-safe checks passed (see SKIP lines above)."
+	@echo "  ═════════════════════════════════════════"
+
+.PHONY: check-cli
+check-cli: $(TARGET)
 	$(Q)sh tests/run_quick.sh ./$(TARGET)
 	$(Q)bash tests/test_quick_harness.sh
 	$(Q)bash tests/test_path_traversal.sh ./$(TARGET)
@@ -665,11 +898,6 @@ check: $(TARGET) test-vectors test-f06 test-vv test-aes-nist test-frama-aes-nist
 	$(Q)bash tests/test_vv_decode_slack.sh ./$(TARGET)
 	$(Q)bash tests/test_completions_manpage.sh
 	$(Q)bash tests/test_source_only.sh
-	$(Q)./test_vectors
-	@echo ""
-	@echo "  ═════════════════════════════════════════"
-	@echo "  All executed distro-safe checks passed (see SKIP lines above)."
-	@echo "  ═════════════════════════════════════════"
 
 .PHONY: test-vv-decode-slack-harness
 check: test-vv-decode-slack-harness
@@ -910,12 +1138,25 @@ check: test-legacy-disk-compiler
 test-legacy-disk-compiler:
 	$(Q)bash tests/test_legacy_disk_5_2_1_compiler.sh
 
+.PHONY: test-legacy-envelope-dispatch
+check: test-legacy-envelope-dispatch
+ifeq ($(EXEEXT),.exe)
+# PE can retain unrelated archive operations from the parser translation unit.
+LEGACY_ENVELOPE_OBJECTS = $(filter-out src/zupt_main.o src/zupt_format.o src/zupt_xxh.o,$(ALL_OBJS)) $(JAZZ_O)
+endif
+test-legacy-envelope-dispatch: $(LEGACY_ENVELOPE_OBJECTS)
+	$(Q)CC="$(CC)" CPPFLAGS="$(CPPFLAGS) $(PROJECT_CPPFLAGS) $(FEATURE_CPPFLAGS)" \
+		CFLAGS="$(CFLAGS) $(PROJECT_CFLAGS)" \
+		LDFLAGS="$(LDFLAGS) $(PROJECT_LDFLAGS)" \
+		LDLIBS="$(FEATURE_LDLIBS) $(PROJECT_LDLIBS) $(LDLIBS)" \
+		sh tests/test_legacy_envelope_dispatch.sh $(LEGACY_ENVELOPE_OBJECTS)
+
 # Exercise distro PIE flags even when the caller leaves LDFLAGS empty.
-test-worker-start: $(TARGET)
+test-worker-start: $(C_REFERENCE)
 	$(Q)CC="$(CC)" CPPFLAGS="$(CPPFLAGS) $(PROJECT_CPPFLAGS)" \
 		CFLAGS="$(CFLAGS) $(PROJECT_CFLAGS)" \
 		LDFLAGS="$(LDFLAGS) $(PROJECT_LDFLAGS) -Wl,-pie" LDLIBS="$(LDLIBS)" \
-		sh tests/test_partial_worker_start.sh ./$(TARGET)
+		sh tests/test_partial_worker_start.sh "$(abspath $(C_REFERENCE))"
 
 .PHONY: test-worker-allocation
 check: test-worker-allocation
@@ -950,7 +1191,7 @@ test-crypto-test-wrappers:
 
 .PHONY: test-installed-smoke-harness
 test-installed-smoke-harness: $(TARGET) scripts/test-installed-zupt.sh tests/test_installed_smoke_harness.sh
-	$(Q)bash tests/test_installed_smoke_harness.sh ./$(TARGET)
+	$(Q)bash tests/test_installed_smoke_harness.sh ./$(TARGET) $(if $(filter c,$(IMPLEMENTATION)),--c-reference)
 
 .PHONY: test-portable-gui test-installed-docs
 check: test-installed-docs
@@ -1126,10 +1367,23 @@ fuzz-build: fuzz_decompress fuzz_vv_decompress
 
 help:
 	@echo "ZUPT v$(DIST_VERSION) build targets:"
-	@echo "  make              Build zupt binary"
+	@echo "  make              Build Rust zupt on Linux and macOS"
+	@echo "  make IMPLEMENTATION=c Build and select C for CLI and SDK"
+	@echo "  make c-reference  Build the isolated C compatibility CLI"
+	@echo "  make check-cli    Run original public CLI checks against the selected binary"
+	@echo "  make rust         Build standalone Rust CLI (Rust 1.93+, offline)"
+	@echo "  make test-rust-format  Rust unit and C/Rust archive compatibility tests"
+	@echo "  make audit-rust-format Rust formatting and Clippy checks"
+	@echo "  make rust-sdk     Build the Rust static C-ABI SDK (offline)"
+	@echo "  make rust-sdk-shared Build the versioned Rust SDK shared library"
+	@echo "  make test-rust-sdk Check Rust SDK against the public C ABI"
+	@echo "  make audit-rust-sdk Rust SDK formatting and Clippy checks"
 	@echo "  make V=1          Build with verbose output"
 	@echo "  make check        Distro-safe source-only test suite"
 	@echo "  make test-ci-credentials  CI credential gate failure-path regressions (Git/Bash/Python)"
+	@echo "  make gui               Build the native Rust Qt GUI"
+	@echo "  make install-gui       Install the GUI and dependency notices"
+	@echo "  make check-gui         Qt interaction and real CLI workflow tests"
 	@echo "  make test-portable-gui  Portable GUI .zupt packaging regressions (no Qt)"
 	@echo "  make test-packaging-failures  DEB/RPM tool-failure regressions (no native build)"
 	@echo "  make test-all     Complete runtime suite; unavailable integrations SKIP"
@@ -1146,7 +1400,7 @@ help:
 	@echo "  make clean        Remove build artifacts"
 	@echo ""
 	@echo "Compiler target: $(TARGET_MACHINE)"
-	@echo "Optional integrations (off by default):"
+	@echo "Optional C integrations (IMPLEMENTATION=c):"
 	@echo "  WITH_SDK=1       system libvuptsdk via pkg-config/overrides"
 	@echo "  WITH_PQBOX=1     system libpqvaptvupt via pkg-config/overrides"
 	@echo "  WITH_JASMIN=1    optional textual assembly on x86_64"

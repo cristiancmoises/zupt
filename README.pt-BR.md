@@ -3,14 +3,27 @@
 
 [English](README.md) | [Português do Brasil](README.pt-BR.md)
 
-O ZUPT é um arquivador de backups em C11 com compressão VaptVupt e
+O ZUPT é um arquivador de backups com compressão VaptVupt e
 criptografia autenticada opcional. Reúne arquivos e diretórios em contêineres
 `.zupt`, oferece processamento com múltiplas threads e conta com uma interface
-de desktop em Python/Qt.
+de desktop em Rust/Qt.
+
+Esta árvore de desenvolvimento oferece a CLI, a SDK com ABI C e a interface Qt
+em Rust no Linux, macOS e Windows. Os alvos do Make selecionam Rust por padrão;
+o Windows usa o script nativo com MSVC. As referências de compatibilidade em C e
+os bindings Python da SDK continuam disponíveis. Consulte o [registro de validação Rust](AUDIT.md#rust-cli-and-c-abi-checks)
+para os testes nativos e a qualificação pendente. Pacotes publicados e receitas
+fixadas em versões de lançamento mantêm sua implementação e validação originais.
 
 [Downloads](https://github.com/cristiancmoises/zupt/releases/latest) ·
 [Instalação](INSTALL.md) · [Guia de usuário](docs/GUIA_USUARIO.pt-BR.md) ·
 [Site](https://zupt.securityops.co)
+
+Novas chaves nativas usam ML-KEM-1024, combinado com X25519 no modo
+recomendado `--pq`. Chaves e arquivos ML-KEM-768 continuam legíveis; arquivos
+criptografados com uma chave antiga mantêm seu perfil antigo. Novas chaves e
+arquivos exigem o leitor atualizado. Consulte o [perfil PQ versionado](THREAT_MODEL.md#current-rust-native-pq-profile)
+para migração, compatibilidade e limites de validação.
 
 ## Instalação
 
@@ -59,12 +72,13 @@ pós-quântica e outras opções.
 
 ## Interface de desktop
 
-Execute `zupt-gui` após instalar o pacote da interface gráfica. A GUI usa a
-CLI local e precisa de Python 3 com PySide6 ou PyQt6. Em uma cópia do código-fonte
-com essas dependências instaladas:
+A interface deste checkout usa Rust e Qt Quick. Instale Rust 1.93 ou
+posterior, um compilador C++ e os arquivos de desenvolvimento do Qt 6.
+Compile e abra a interface com:
 
 ```sh
-ZUPT_BIN="$PWD/zupt" python3 gui/src/zupt_gui.py
+make gui
+ZUPT_BIN="$PWD/zupt" gui/zupt-gui
 ```
 
 Consulte o [guia da GUI](gui/README.md) para configuração e uso no desktop.
@@ -78,18 +92,24 @@ a interface de desktop local.
 
 ## Compilação a partir da fonte
 
-A CLI precisa de compilador C11 e GNU Make. Os testes também usam Bash e Python 3.
+Nesta árvore, use Rust e Cargo 1.93 ou posterior, uma toolchain C para a
+ligação e os testes de compatibilidade, GNU Make, Bash e Python 3. As dependências
+são distribuídas como código-fonte; Cargo usa `--locked --offline`.
 
 ```sh
-git clone https://github.com/cristiancmoises/zupt.git
-cd zupt
-git switch 5.2.10
-make -j2 WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0
-make WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0 check
+make -j2
+make check
+make sdk
 ```
 
-Consulte o [guia de compilação](docs/GUIA_USUARIO.pt-BR.md#compilação-a-partir-do-código-fonte)
-para requisitos de plataforma, instalação e integrações opcionais.
+Esses comandos Make se aplicam ao Linux e ao macOS. Para o Windows nativo,
+consulte as [instruções MSVC](INSTALL.md#native-windows-development-build).
+Os artefatos ficam em `build/rust`; `RUST_TARGET_DIR` seleciona outro local.
+`make c-reference` compila a referência C em `build/c-reference/zupt`.
+`make IMPLEMENTATION=c` seleciona explicitamente a CLI e a SDK em C.
+A interface Rust/Qt continua usando a CLI selecionada.
+
+Consulte os [requisitos de compilação](INSTALL.md#build-requirements).
 
 ## Documentação
 

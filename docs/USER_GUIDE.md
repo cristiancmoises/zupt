@@ -66,8 +66,11 @@ The package is maintained downstream by the openSUSE community; thanks to
 
 ## Build from source
 
-The distribution profile requires a C11 compiler, GNU Make, the system C and
-math libraries, and POSIX threads. The build does not download dependencies.
+This development checkout builds Rust by default on Linux. It requires Rust
+and Cargo 1.93 or later, a C toolchain, GNU Make, Bash, Python 3 and the system
+C/threading libraries. Cargo uses bundled sources with `--locked --offline`.
+Windows/macOS Rust builds and the remaining release gates are not yet complete.
+Published tags retain their own implementation and build requirements.
 Choose a signed tag from the [release page](https://github.com/cristiancmoises/zupt/releases).
 Replace `PUBLISHED_TAG` below with that exact tag and verify its signature with
 the independently trusted key described in [INSTALL.md](../INSTALL.md):
@@ -90,9 +93,11 @@ make -j"$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)" \
 make WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0 check
 ```
 
-The default build is source-only and uses the portable C implementation. The
-optional SDK and PQBOX integrations must be supplied by the operating system;
-the Makefile never downloads or loads a library from the repository.
+In the current checkout, `make sdk` builds the Rust C ABI library and
+`make c-reference` builds an independent C compatibility oracle.
+`make IMPLEMENTATION=c` selects the retained C implementation. Its optional
+external SDK/PQBOX providers must be supplied by the operating system.
+The Rust/Qt frontend uses the selected CLI.
 
 For an installation staging directory:
 
@@ -148,7 +153,10 @@ Prefer an interactive terminal or a mode-0600 password file for real backups.
 Do not place production secrets in examples, CI logs or web uploads.
 
 Encrypted archives authenticate metadata and blocks with HMAC-SHA256. The
-`--pq` mode combines ML-KEM-768 and X25519; `--pq-only` uses ML-KEM-768 alone.
+`--pq` mode uses ML-KEM-1024 and X25519 with newly generated keys; `--pq-only`
+uses ML-KEM-1024 alone. Existing version 1 keys select their legacy ML-KEM-768
+profile. New files require an updated reader. See [PQ format and migration](../THREAT_MODEL.md#current-rust-native-pq-profile).
+Use `keygen --ml-kem-768` only when compatibility with old readers is required.
 Unencrypted archives provide corruption detection, not confidentiality or
 authentication.
 
@@ -226,13 +234,13 @@ The comparison checks contents, not executable permissions. Restore only known,
 verified source modes before running build helpers.
 ## GUI workflow
 
-The GUI is a Python/Qt frontend around the local `zupt` executable. Install the
-CLI first, then install PyQt6 or PySide6 from the operating system. From a
-source checkout:
+The Rust desktop frontend runs the local `zupt` executable. Install Rust
+1.93 or later, a C++ compiler and Qt 6 development files with Quick Controls,
+Dialogs and Layouts. From a source checkout:
 
 ```sh
-export ZUPT_BIN="$(command -v zupt)"
-python3 gui/src/zupt_gui.py
+make gui
+ZUPT_BIN="$PWD/zupt" gui/zupt-gui
 ```
 
 The GUI does not bypass CLI verification. Use a new destination directory for
@@ -250,7 +258,7 @@ unfinished sequences use replacement characters instead of failing the job;
 this affects display only, not archived filenames or payload bytes.
 
 To test the current checkout rather than an older installed CLI, build it and
-run the actual GUI workflow suite with the selected interpreter:
+run the GUI workflow suite with the freshly built CLI:
 
 ```sh
 make WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0
@@ -324,14 +332,14 @@ env ZUPT_BIN="$PWD/zupt" DIST_DIR="$release_dir" bash packaging/build-portable-g
 ```
 
 The helper checks the matching CLI, requests unencrypted VaptVupt level 9, tests
-the container and verifies the exact 20-file inventory. Both user guides remain
+the container and verifies every member against the locked GUI dependency inventory and selected application and documentation files. Both user guides remain
 under `docs/`; SECURITY, DISTRIBUTION, AUDIT, INSTALL and THREAT_MODEL remain in
 the bundle root. It scans both source trees and compares all extracted bytes. It
 writes the `.zupt`, its SHA-256 sidecar and a retained `.extracted` directory.
 Existing output targets are refused. A publication error can leave verified
 partial outputs for inspection; the helper does not delete final paths that
 another process may have replaced. This local rehearsal is not a signed release
-or native package approval. Python, Qt and the independently tested CLI remain
+or native package approval. Rust 1.93+, Qt 6 and the independently tested CLI remain
 external dependencies. Source-header and test-script links still require the
 checkout; this is not a complete offline copy of the repository documentation.
 Run an extracted shell launcher through `bash`, not by assuming executable
@@ -428,9 +436,9 @@ are narrower than a whole-program proof. Distribution-friendly `check` and
 
 ### Optional Rust varint checks
 
-The experimental `rust/varint` crate is a separate `no_std` implementation of
-canonical unsigned base-128 integers. It is not linked into the production C11
-CLI and does not verify complete archives. With Rust/Cargo 1.93 or newer,
+The `rust/varint` crate implements canonical unsigned base-128 integers with
+`no_std` and is used by the Rust CLI/SDK. These scalar checks do not verify
+complete archives. With Rust/Cargo 1.93 or newer,
 rustfmt, Clippy and the required C toolchain installed, run:
 
 ```sh
@@ -450,7 +458,7 @@ for prerequisites and checks outside that profile.
   never add the password to the command line.
 - A failed `zupt test`: preserve the original archive and log, then restore
   from a known-good copy. Do not disable integrity checks for a new backup.
-- A GUI startup error: verify `python3`, one supported Qt binding and
+- A GUI startup error: check the Qt 6 runtime, its QML modules and
   `ZUPT_BIN`; run the CLI directly to separate frontend issues from archive
   issues.
 - An openSUSE dependency or signature error: refresh repository metadata and

@@ -68,13 +68,14 @@ The OBS package always builds with:
 WITH_SDK=0 WITH_PQBOX=0
 ```
 
-The resulting CLI retains the in-tree password, ML-KEM-768, X25519 and hybrid
-features. It does not enable the optional libvuptsdk-backed Argon2id/`--pq-sdk`
-integration or the separate libpqvaptvupt-backed `--pq-box` integration. Those
-options may only be enabled in a future package after their complete source or
-system development packages, licenses, ABI and dependencies have been audited.
-The build does not download dependencies and never loads a repository-local
-`.so`, `.a` or `.o` fallback.
+The resulting CLI uses ML-KEM-1024 for new native PQ keys, supports X25519
+hybrid encryption, and retains legacy ML-KEM-768 archive compatibility.
+The native Rust implementation also provides Argon2id password encryption and
+the `--pq-sdk` and `--pq-box` compatibility modes from bundled Rust sources.
+The `WITH_SDK=0 WITH_PQBOX=0` settings disable the external C library
+integrations; they do not disable these native Rust features. The build uses
+locked dependency sources without network downloads and never loads a
+repository-local `.so`, `.a` or `.o` fallback.
 
 ## Archive integrity and compatibility in 5.2.2
 

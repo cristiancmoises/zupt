@@ -26,7 +26,7 @@ check() {
 }
 dry_run() {
     "${MAKE:-make}" --no-print-directory -B -n V=1 "CC=${CC:-cc}" \
-        TARGET_MACHINE=x86_64-linux-gnu WITH_SDK=0 WITH_PQBOX=0 \
+        IMPLEMENTATION=c TARGET_MACHINE=x86_64-linux-gnu WITH_SDK=0 WITH_PQBOX=0 \
         SDK_BUILD_DIR=sdk/build \
         "CPPFLAGS=${CPPFLAGS:-} -DZUPT_TEST_CALLER_CPPFLAGS" "$@" > "$work/recipes" 2>&1 || {
         cat "$work/recipes"; return 1;
@@ -73,6 +73,9 @@ if [[ $fixture_shell != /* || $fixture_shell == *[[:space:]]* || ! -x $fixture_s
     exit 1
 fi
 make_bin=$(command -v "${MAKE:-make}")
+# Some GNU Make builds look up their recipe shell in PATH.
+real_sh=$(command -v sh)
+[[ $real_sh == /* && -x $real_sh ]] || { echo 'FAIL: missing absolute recipe shell' >&2; exit 1; }
 real_awk=$(command -v awk)
 real_sed=$(command -v sed)
 real_sort=$(command -v sort)
@@ -222,7 +225,7 @@ MAP
             "$make_bin" --no-print-directory -rR -f "$root/sdk/Makefile.sdk" \
             -o "$case_dir/prebuilt.so" "SDK_SHARED=$case_dir/prebuilt.so" \
             "SDK_MAP=$case_dir/symbols.map" "SDK_BUILD_DIR=$case_dir/build" \
-            "CC=$symbol_bin/unexpected-cc" Q=@ sdk-verify-symbols
+            "CC=$symbol_bin/unexpected-cc" "SHELL=$real_sh" Q=@ sdk-verify-symbols
     ) > "$case_dir/stdout" 2> "$case_dir/stderr" || status=$?
     if [[ $status != "$expected" ]]; then
         printf '%s: expected make status %s, got %s\n' "$name" "$expected" "$status" >&2
@@ -242,6 +245,13 @@ MAP
         "$real_grep" -Fxq "$fault:73:real=$expected_real" \
             "$case_dir/trace" || ok=0
     fi
+    case $name in
+        missing) "$real_grep" -Fxq -- '-zuptsdk_beta' "$case_dir/stdout" || ok=0 ;;
+        leaked)
+            "$real_grep" -Fxq 'private_hidden' "$case_dir/stdout" || ok=0
+            "$real_grep" -Fxq 'FAIL: non-zuptsdk symbols exported' "$case_dir/stderr" || ok=0
+            ;;
+    esac
     if "$real_grep" -Eq 'unexpected-(build|tool-arguments)' \
         "$case_dir/trace" "$case_dir/stderr"; then
         ok=0

@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+class ZuptRustDev < Formula
+  desc "Development snapshot of the Rust ZUPT CLI and C ABI SDK"
+  homepage "https://github.com/cristiancmoises/zupt"
+  url "https://codeload.github.com/cristiancmoises/zupt/tar.gz/f63172cb1bc63607e8770dee4ef483e1747d97dd"
+  version "5.2.10-rust.f63172cb"
+  sha256 "53ac9aa6417b5f720c06bff8e2dded609b95c126e776561ee9e12f22ec21f6e4"
+  license all_of: ["AGPL-3.0-or-later", "GPL-3.0-or-later", "BSD-2-Clause", "BSD-3-Clause", "CC0-1.0", "MIT", "Unicode-3.0"]
+
+  depends_on "make" => :build
+  depends_on "rust" => :build
+  conflicts_with "zupt", because: "both install the zupt executable"
+
+  def install
+    flags = %W[IMPLEMENTATION=rust WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0 INSTALL_LEGACY_ALIAS=0 PREFIX=#{prefix}]
+    system "gmake", *flags, "all", "sdk"
+    system "gmake", *flags, "test-rust-sdk", "sdk-verify-symbols"
+    system "gmake", *flags, "install", "sdk-install"
+  end
+
+  test do
+    assert_match(/^Implementation: Rust$/, shell_output("#{bin}/zupt version"))
+    assert_path_exists include/"zuptsdk.h"
+    assert_path_exists lib/"pkgconfig/zuptsdk.pc"
+    (testpath/"input.bin").binwrite("ZUPT\x00\xFF".b)
+    system bin/"zupt", "compress", "sample.zupt", "input.bin"
+    system bin/"zupt", "test", "sample.zupt"
+    system bin/"zupt", "extract", "-o", "restored", "sample.zupt"
+    assert_equal (testpath/"input.bin").binread, (testpath/"restored/input.bin").binread
+  end
+end

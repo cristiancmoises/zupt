@@ -70,7 +70,24 @@ hash_tree() {
 
 # ZUPT_BIN is the public override. VAPTVUPT_BIN remains a compatibility
 # fallback for existing automation during the package-name transition.
-candidate=${1:-${ZUPT_BIN:-${VAPTVUPT_BIN:-zupt}}}
+expected_implementation=rust
+candidate_override=
+case $# in
+    0) ;;
+    1)
+        candidate_override=$1
+        ;;
+    2)
+        if [[ $2 == --c-reference ]]; then
+            expected_implementation=c
+            candidate_override=$1
+        else
+            die 'usage: test-installed-zupt.sh [PATH] [--c-reference]'
+        fi
+        ;;
+    *) die 'usage: test-installed-zupt.sh [PATH] [--c-reference]' ;;
+esac
+candidate=${candidate_override:-${ZUPT_BIN:-${VAPTVUPT_BIN:-zupt}}}
 if [[ $candidate == */* ]]; then
     [[ -x $candidate ]] || die "executable not found: $candidate"
     binary=$(cd -- "$(dirname -- "$candidate")" && pwd -P)/$(basename -- "$candidate")
@@ -100,6 +117,18 @@ grep -q '^zupt ' "$test_root/version.log" || {
     show_cli_log "$test_root/version.log" 0 0
     die '--version did not identify zupt'
 }
+if [[ $expected_implementation == rust ]]; then
+    grep -Eq '^Implementation: Rust[[:space:]]*(;.*)?$' "$test_root/version.log" || {
+        show_cli_log "$test_root/version.log" 0 0
+        die '--version did not identify the Rust zupt implementation'
+    }
+else
+    if ! grep -Eq '^zupt [0-9]+\.[0-9]+\.[0-9]+ \(ZUPT\)$' "$test_root/version.log" ||
+       grep -Eq '^Implementation: Rust([[:space:]]|;|$)' "$test_root/version.log"; then
+        show_cli_log "$test_root/version.log" 0 0
+        die '--version did not identify the C ZUPT reference implementation'
+    fi
+fi
 pass '--version'
 
 run_cli 0 "$test_root/help.log" '' "$binary" --help

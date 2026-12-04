@@ -1,6 +1,12 @@
 # Installing ZUPT
 
-This guide covers the ZUPT 5.2.10 CLI and optional Python GUI, using desktop
+The current development checkout defaults to Rust on Linux and macOS and requires
+Rust/Cargo 1.93 or later. Native Windows builds use the MSVC script below.
+Platform and release qualification remain in progress. Release
+downloads and pinned recipe checksums below describe the published 5.2.10
+artifacts; they do not identify a published Rust migration release.
+
+This guide covers the ZUPT 5.2.10 CLI and optional desktop GUI, using desktop
 archive format 1.6. The canonical source is [GitHub](https://github.com/cristiancmoises/zupt).
 Obtain signed tags, official packages and `SHA256SUMS` from the
 [release page](https://github.com/cristiancmoises/zupt/releases), and select the
@@ -95,33 +101,58 @@ summarizes prior outcomes; they do not qualify a different release or package.
 
 The default CLI build requires:
 
-- a C11 compiler;
+- Rust and Cargo 1.93 or later;
+- a C toolchain for linking and the independent C compatibility tests;
 - GNU make;
 - the platform C library, math library, and threading support;
 - standard build utilities including `gzip` for installation and source export.
 
 It does not need a vendored binary, OpenSSL, libargon2, `libvuptsdk`, or
 `libpqvaptvupt`. Dependencies must be installed before the build; `make` does
-not download anything.
+not download anything. Cargo builds the bundled source dependencies with
+`--locked --offline`. The normal build cache is `build/rust`; use
+`RUST_TARGET_DIR` to place it elsewhere. Check `rustc --version` and
+`cargo --version`: older distribution releases may ship an insufficient toolchain.
 
 Typical package-manager commands are:
 
 ```sh
 # Debian / Ubuntu
-sudo apt install build-essential gzip
+sudo apt install build-essential cargo rustc gzip
 
 # Fedora / RHEL family
-sudo dnf install gcc make gzip
+sudo dnf install gcc make rust cargo gzip
 
 # openSUSE
-sudo zypper install gcc make gzip
+sudo zypper install gcc make rust cargo gzip
 
 # Arch Linux
-sudo pacman -S base-devel gzip
+sudo pacman -S base-devel rust gzip
 ```
 
 Package names can differ by distribution release. These commands are examples,
 not a statement that 5.2.10 has been accepted into each distribution repository.
+
+### Native Windows development build
+
+Use PowerShell 7.2 or later in an x64 MSVC developer environment with the Windows
+SDK and Rust 1.93.0 for `x86_64-pc-windows-msvc` already installed. From this source
+checkout, choose a new output directory and run:
+
+```powershell
+./scripts/build-rust-windows.ps1 -OutputDirectory out/windows-rust
+./tests/test_windows_rust_products.ps1 -Products out/windows-rust
+```
+
+The script builds offline with the committed lockfiles. It rejects existing
+output directories and Rust compiler flag overrides, and selects the static CRT.
+Output includes `bin/zupt.exe`, `bin/zuptsdk.dll`, `include/zuptsdk.h`,
+`lib/zuptsdk.lib` (DLL import library), and `lib/zuptsdk-static.lib` (static library).
+Static C consumers use `/MT` and the libraries recorded in
+`lib/native-static-libs.txt`. The product test compiles independent C callers
+against both SDK forms and tests CLI round trips and runtime dependencies.
+Native Windows qualification is still in progress. Redistribution must also
+include the project and dependency notices described in [DISTRIBUTION.md](DISTRIBUTION.md).
 
 ## Build and test from source
 
@@ -224,25 +255,58 @@ recipe. Verify the recipe source URL,
 checksum and exact signed source commit, then build and test it with the
 target package manager.
 
-`packaging/guix/zupt.scm` selects the GUI package, whose launcher pins the
-matching store CLI. A `guix build -f packaging/guix/zupt.scm` check builds a
-store result; it does not install it in the profile. Inspect the result before
-any `guix package -f` transaction. Guix smoke tests do not establish
-AUR/Homebrew/Nix installation support. Never disable checksum verification.
+The Rust development recipes for Arch, Homebrew, Guix and Nix pin the same
+source archive at commit `f63172cb1bc63607e8770dee4ef483e1747d97dd`.
+The Arch and Homebrew development packages install the Rust CLI and C ABI SDK,
+including the bundled dependency notices. Their development package versions
+append the short source revision to the CLI version. The signed v5.2.10
+release recipes remain available separately.
+
+On x86_64 Arch Linux, install the PKGBUILD dependencies and build the package.
+
+```sh
+cd packaging/aur/zupt-rust-dev
+makepkg --cleanbuild
+```
+
+For Homebrew, put the formula in a local tap. From the repository root,
+create the tap once, then install and test its source build.
+
+```sh
+brew tap-new local/zupt-dev
+install -m 0644 packaging/homebrew/zupt-rust-dev.rb "$(brew --repo local/zupt-dev)/Formula/zupt-rust-dev.rb"
+brew install --build-from-source local/zupt-dev/zupt-rust-dev
+brew test local/zupt-dev/zupt-rust-dev
+```
+
+The Guix entry point selects the Qt desktop GUI
+and includes its matching Rust CLI. From the repository root, build the store
+output with `guix build -f packaging/guix/zupt.scm`.
+
+The Nix flake defines separate x86_64 Linux outputs. Build the CLI with
+`nix build ./packaging/nix#zupt` or the desktop GUI with
+`nix build ./packaging/nix#zupt-gui`. The GUI package supplies its CLI on
+the launcher's search path. Set `ZUPT_BIN` to select a different executable.
+Inspect the resulting store output before changing a user profile.
 
 ## Optional system integrations
 
-The SDK and PQBOX integrations are independent and disabled by default:
+Rust implements the supported archive formats directly, including Argon2id and
+SDK/PQBox recipient compatibility. It does not link the optional external
+providers. `make sdk` builds ZUPT's own Rust C ABI library.
+
+For the retained C implementation, the external SDK and PQBOX integrations are
+independent and disabled by default:
 
 ```sh
 # Requires a system libvuptsdk development package or explicit SDK_* flags
-make WITH_SDK=1 WITH_PQBOX=0
+make IMPLEMENTATION=c WITH_SDK=1 WITH_PQBOX=0
 
 # Requires a system libpqvaptvupt development package or explicit PQBOX_* flags
-make WITH_SDK=0 WITH_PQBOX=1
+make IMPLEMENTATION=c WITH_SDK=0 WITH_PQBOX=1
 
 # Enable both only when both system dependencies are installed
-make WITH_SDK=1 WITH_PQBOX=1
+make IMPLEMENTATION=c WITH_SDK=1 WITH_PQBOX=1
 ```
 
 The Makefile normally obtains flags from `pkg-config`. A packager may provide
@@ -259,39 +323,31 @@ actually built and passed its tests.
 
 ## GUI
 
-The GUI invokes the `zupt` CLI; it does not replace the CLI or implement
-archive cryptography in Python. Install and verify the CLI first:
+This checkout builds a Rust/Qt desktop frontend and the matching Rust CLI.
+Use Rust 1.93 or newer, a C++ compiler, qmake and Qt 6 with Qt Quick Controls,
+Dialogs, Layouts and the platform plugin for your desktop. On Apple Silicon
+with Apple Clang 21, use Qt 6.11.1 or a later release containing the
+[Qt ARM yield intrinsic fix](https://github.com/qt/qtbase/blob/v6.11.1/src/corelib/thread/qyieldcpu.h).
 
 ```sh
-zupt --version
-python3 -m venv ~/.local/share/zupt-gui-venv
-~/.local/share/zupt-gui-venv/bin/pip install PySide6
-~/.local/share/zupt-gui-venv/bin/python gui/src/zupt_gui.py
+make gui
+ZUPT_BIN="$PWD/zupt" gui/zupt-gui --version
+QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software ZUPT_BIN="$PWD/zupt" gui/zupt-gui --selftest
+make check-gui
 ```
 
-The GUI can use PySide6 or PyQt6. Prefer a distribution-managed Qt binding when
-available. A package-specific installer may provide launchers and desktop
-integration; consult its release notes instead of assuming a particular GUI
-package version or filename.
+`make install-gui` installs the desktop executable, file-manager entry and
+notices into the selected prefix. For a private staged installation use
+`make DESTDIR=/absolute/path/to/staging PREFIX=/usr install-gui`. Install
+the matching CLI with `make install`.
 
-For the verified portable `.zupt` frontend, extract into a new directory and
-invoke its launcher through `bash`, since execute modes are not preserved:
-
-```sh
-zupt test zupt-gui-5.2.10-portable.zupt
-zupt extract -o gui-check zupt-gui-5.2.10-portable.zupt
-ZUPT_BIN=/absolute/path/to/verified/zupt \
-  bash gui-check/zupt-gui-5.2.10-portable/zupt-gui.sh
-```
-
-Use your external Python/Qt environment; the portable bundle does not ship
-Python, Qt or the CLI.
-
-For a headless sanity check:
+The published 5.2.10 portable frontend has its own instructions. For a Rust
+portable source bundle built from this checkout, verify the archive and
+follow its README.txt. Build from the extracted directory:
 
 ```sh
-python3 gui/src/zupt_gui.py --version
-python3 gui/src/zupt_gui.py --selftest
+cargo build --locked --offline --manifest-path rust/gui/Cargo.toml --features desktop --bin zupt-gui --release --target-dir build/rust
+ZUPT_BIN=/absolute/path/to/verified/zupt bash zupt-gui.sh
 ```
 
 ## Troubleshooting
@@ -305,12 +361,8 @@ printf '%s\n' "$PATH"
 
 If the GUI cannot find it, install the CLI in a directory on `PATH` or set
 `ZUPT_BIN` to its absolute path. `VAPTVUPT_BIN` remains a compatibility
-fallback. For Qt import failures, verify the same
-Python interpreter that starts the GUI:
-
-```sh
-python3 -c 'import PySide6.QtWidgets'
-```
+fallback. For graphical startup errors, check the selected Qt 6 installation
+and its runtime module paths with `qmake -query` and run the headless test above.
 
 For build failures, rerun with `V=1` and include the compiler target, full build
 command, and first error in the issue report. Do not attach credentials,

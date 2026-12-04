@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (c) 2025-2026 Cristian Cezar Moisés
 
-# Build a dependency-light GUI AppImage. The ZUPT CLI is compiled from this
-# tree and bundled; Python 3 plus PySide6 or PyQt6 remain host requirements.
+# Build a dependency-light, architecture-native AppImage. The Rust GUI and CLI
+# are bundled; Qt 6 runtime libraries and QML modules remain host requirements.
 
 set -Eeuo pipefail
 umask 022
@@ -37,7 +37,9 @@ mkdir -p -- "$dist_dir"
 dist_dir=$(cd -- "$dist_dir" && pwd -P)
 case $dist_dir/ in "$repo_root"/*) die 'DIST_DIR must be outside the repository' ;; esac
 output=$dist_dir/ZUPT-GUI-$version-linux-$arch.AppImage
-[[ ! -e $output ]] || die "refusing to overwrite existing output: $output"
+[[ ! -e $output && ! -L $output ]] || die "refusing to overwrite existing output: $output"
+exec {dist_fd}<"$dist_dir/."
+python3 scripts/publish-package.py --check-directory "$dist_fd" "$dist_dir"
 
 appimagetool=${APPIMAGETOOL:-appimagetool}
 appimagetool=$(command -v -- "$appimagetool" 2>/dev/null || true)
@@ -55,9 +57,6 @@ for command_name in make python3 readelf file sha256sum; do
     command -v -- "$command_name" >/dev/null 2>&1 || \
         die "required command not found: $command_name"
 done
-python3 -c 'import PySide6.QtWidgets' 2>/dev/null || \
-python3 -c 'import PyQt6.QtWidgets' 2>/dev/null || \
-    die 'the build/test host needs PySide6 or PyQt6; the AppImage does not download it'
 
 jobs=${JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || printf '1')}
 work=$(mktemp -d "${TMPDIR:-/tmp}/zupt-gui-appimage.XXXXXXXX")
@@ -67,24 +66,33 @@ cleanup() {
     make -C "$repo_root" clean >/dev/null 2>&1 || true
     chmod -R u+rwX "$work" 2>/dev/null || true
     rm -rf -- "$work"
+    exec {dist_fd}<&-
 }
 trap cleanup EXIT HUP INT TERM
 
 make clean
 make -j"$jobs" V=1 WITH_SDK=0 WITH_PQBOX=0 INSTALL_LEGACY_ALIAS=0
 make V=1 WITH_SDK=0 WITH_PQBOX=0 INSTALL_LEGACY_ALIAS=0 check
-make DESTDIR="$appdir" PREFIX=/usr WITH_SDK=0 WITH_PQBOX=0 \
-    INSTALL_LEGACY_ALIAS=0 install
-
-binary=$appdir/usr/bin/zupt
-[[ -x $binary ]] || die 'source-built CLI is missing from AppDir'
-[[ ! -e $appdir/usr/bin/vaptvupt ]] || die 'legacy vaptvupt alias must not be packaged'
-if readelf -d "$binary" 2>/dev/null | grep -Eq '(RPATH|RUNPATH|libvuptsdk|libpqvaptvupt|vendor/)'; then
-    readelf -d "$binary" >&2
+RUSTUP_TOOLCHAIN=1.93.0 CARGO_NET_OFFLINE=true make rust
+RUSTUP_TOOLCHAIN=1.93.0 CARGO_NET_OFFLINE=true make gui
+cli=$repo_root/build/rust/release/zupt
+gui=$repo_root/build/rust/release/zupt-gui
+[[ -x $cli ]] || die 'source-built Rust CLI is missing'
+[[ -x $gui ]] || die 'source-built Rust GUI is missing'
+rust_cli_version=$("$cli" version) || die 'Rust CLI version command failed'
+grep -Fq -- 'Implementation: Rust' <<<"$rust_cli_version" || \
+    die 'selected CLI is not the Rust implementation'
+ZUPT_BIN=$cli QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+    "$gui" --selftest || die 'native GUI self-test failed'
+readelf -h "$cli" >/dev/null || die 'Rust CLI is not a valid ELF binary'
+readelf -h "$gui" >/dev/null || die 'Rust GUI is not a valid ELF binary'
+if readelf -d "$cli" 2>/dev/null | grep -Eq '(RPATH|RUNPATH|libvuptsdk|libpqvaptvupt|vendor/)'; then
+    readelf -d "$cli" >&2
     die 'CLI has RPATH/RUNPATH or an optional-library reference'
 fi
+install -Dm0755 -- "$cli" "$appdir/usr/bin/zupt"
+install -Dm0755 -- "$gui" "$appdir/usr/bin/zupt-gui.bin"
 
-install -Dm0644 gui/src/zupt_gui.py "$appdir/usr/lib/zupt-gui/zupt_gui.py"
 install -Dm0644 gui/assets/zupt-icon.png \
     "$appdir/usr/share/icons/hicolor/256x256/apps/zupt-gui.png"
 install -Dm0644 gui/packaging/zupt-gui.desktop \
@@ -96,6 +104,8 @@ install -m 0644 LICENSE LICENSE-AGPL-3.0 LICENSE-GPL-3.0 \
 install -d "$appdir/usr/share/licenses/zupt-gui"
 install -m 0644 LICENSE-AGPL-3.0 \
     "$appdir/usr/share/licenses/zupt-gui/LICENSE-AGPL-3.0"
+bash scripts/install-rust-licenses.sh --gui \
+    "$appdir/usr/share/licenses/zupt-gui/rust-vendor"
 install -m 0644 gui/LICENSE-GUI \
     "$appdir/usr/share/licenses/zupt-gui/LICENSE-GUI"
 install -m 0644 gui/assets/README.md \
@@ -107,9 +117,9 @@ cp -- "$appdir/usr/share/icons/hicolor/256x256/apps/zupt-gui.png" \
 
 cat >"$appdir/usr/bin/zupt-gui" <<'WRAP'
 #!/bin/sh
-here=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
-export ZUPT_BIN=$here/bin/zupt
-exec python3 "$here/lib/zupt-gui/zupt_gui.py" "$@"
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+export ZUPT_BIN="$here/zupt"
+exec "$here/zupt-gui.bin" "$@"
 WRAP
 chmod 0755 "$appdir/usr/bin/zupt-gui"
 cat >"$appdir/AppRun" <<'APPRUN'
@@ -123,18 +133,26 @@ cp -- "$appdir/usr/share/applications/zupt-gui.desktop" "$appdir/"
 forbidden=$(find "$appdir" -type f \( \
     -name '*.o' -o -name '*.obj' -o -name '*.a' -o -name '*.so' -o \
     -name '*.so.*' -o -name '*.dll' -o -name '*.dylib' \
-    \) -print)
+    \) ! -path "$appdir/usr/bin/zupt" ! -path "$appdir/usr/bin/zupt-gui.bin" -print)
 [[ -z $forbidden ]] || { printf '%s\n' "$forbidden" >&2; die 'compiled library/object in AppDir'; }
 
-QT_QPA_PLATFORM=offscreen "$appdir/AppRun" --version | grep -Fq "zupt-gui $version" || \
+appdir_version=$(QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+    "$appdir/AppRun" --version) || die 'AppDir GUI version command failed'
+grep -Fq -- "zupt-gui $version" <<<"$appdir_version" || \
     die 'AppDir GUI/CLI integration check failed'
+QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$appdir/AppRun" --selftest || \
+    die 'AppDir GUI self-test failed'
 export ARCH=$arch APPIMAGE_EXTRACT_AND_RUN=1
 "$appimagetool" --runtime-file "$runtime_file" "$appdir" "$image_tmp"
 chmod 0755 "$image_tmp"
 file "$image_tmp" | grep -q ELF || die 'generated AppImage does not have ELF magic'
-QT_QPA_PLATFORM=offscreen "$image_tmp" --version | grep -Fq "zupt-gui $version" || \
+image_version=$(QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+    "$image_tmp" --version) || die 'generated AppImage version command failed'
+grep -Fq -- "zupt-gui $version" <<<"$image_version" || \
     die 'generated AppImage execution check failed'
+QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$image_tmp" --selftest || \
+    die 'generated AppImage GUI self-test failed'
 
-mv -- "$image_tmp" "$output"
+python3 scripts/publish-package.py --executable "$dist_fd" "$dist_dir" "$image_tmp"
 sha256sum "$output"
 printf 'PASS: built and execution-tested %s\n' "$output"

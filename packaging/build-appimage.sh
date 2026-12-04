@@ -82,15 +82,16 @@ trap cleanup EXIT HUP INT TERM
 
 printf '[AppImage] source-only build of ZUPT %s (%s)\n' "$version" "$arch"
 make clean
-make -j"$jobs" V=1 WITH_SDK=0 WITH_PQBOX=0 INSTALL_LEGACY_ALIAS=0
+make -j"$jobs" V=1 IMPLEMENTATION=rust WITH_SDK=0 WITH_PQBOX=0 INSTALL_LEGACY_ALIAS=0
 if [[ $run_checks == 1 ]]; then
-    make V=1 WITH_SDK=0 WITH_PQBOX=0 INSTALL_LEGACY_ALIAS=0 check
+    make V=1 IMPLEMENTATION=rust WITH_SDK=0 WITH_PQBOX=0 INSTALL_LEGACY_ALIAS=0 check
 fi
-make DESTDIR="$appdir" PREFIX=/usr WITH_SDK=0 WITH_PQBOX=0 \
+make IMPLEMENTATION=rust DESTDIR="$appdir" PREFIX=/usr WITH_SDK=0 WITH_PQBOX=0 \
     INSTALL_LEGACY_ALIAS=0 install
 
 binary=$appdir/usr/bin/zupt
 [[ -x $binary ]] || die 'AppDir executable is missing'
+"$binary" --version | grep -Eq '^Implementation: Rust[[:space:]]*(;.*)?$' || die 'AppDir executable is not the Rust implementation'
 [[ ! -e $appdir/usr/bin/vaptvupt ]] || die 'legacy vaptvupt alias must not be packaged'
 if readelf -d "$binary" 2>/dev/null | grep -Eq '(RPATH|RUNPATH)'; then
     readelf -d "$binary" | grep -E '(RPATH|RUNPATH)' >&2

@@ -1,0 +1,220 @@
+# Rust migration compatibility gates
+
+These are acceptance contracts, not a record of successful runs. Record the
+exact source revision, command, exit status and artifact digest for each run.
+A skipped or unexecuted required consumer check leaves that consumer unqualified.
+Historical signed C releases retain their original provenance.
+
+## Archive engine and CLI
+
+Downstream consumers: the in-tree C ABI SDK, Qt GUI, package builders and
+`zupt-web` CLI adapter. Android's candidate native decoder uses selected Rust
+codec modules. The independent `libvuptsdk` candidate links the Rust base profile;
+its existing release and full SDK bindings remain separate consumers.
+
+Dependency evidence: `rust/sdk/Cargo.toml`, `rust/gui/src/discovery.rs`, the
+`app.py` subprocess calls in `zupt-web`, and the source/version records in each
+consumer repository. Recheck those records whenever a source pin changes.
+
+Regression acceptance commands:
+
+```sh
+make IMPLEMENTATION=rust WITH_SDK=0 WITH_PQBOX=0 check
+make test-rust-format
+```
+
+Changes to keys, envelopes or archives require both independent C-to-Rust
+legacy restores and Rust-to-C restores for shared formats. New ML-KEM-1024
+envelopes must be rejected by readers that do not support them, without partial
+plaintext publication. Native suite IDs 7/8 and version-2 keys must not be
+silently mapped to ML-KEM-768. Preserve explicit legacy format selection.
+
+## In-tree SDK and GUI
+
+Downstream consumers: C ABI callers, Python CFFI users and packaged applications.
+Dependency evidence: `sdk/include/zuptsdk.h`, `sdk/zuptsdk.map`,
+`sdk/bindings/python/zuptsdk.py`, `rust/gui/src/discovery.rs` and `gui/install.sh`.
+
+Regression acceptance commands:
+
+```sh
+make IMPLEMENTATION=rust test-rust-sdk
+make IMPLEMENTATION=rust sdk-verify-symbols
+python3 -m unittest discover -s sdk/tests -p test_python_loader.py -v
+ZUPTSDK_LIBRARY="${RUST_SDK_LIBRARY:?select the built Rust SDK}" python3 -B sdk/tests/test_python.py
+make IMPLEMENTATION=rust check-gui
+```
+
+Run native Linux, macOS and Windows jobs for a changed ABI or platform adapter.
+Check original symbol versions and Windows ordinals, allocator ownership,
+error handling, actual Qt signals and installed CLI/GUI identity. A Rust GUI
+with a selected C backend does not satisfy the migration contract.
+
+## Independent libvuptsdk
+
+The independently versioned `libvuptsdk-base` has SONAME 2 and extra extraction
+policy setters. The in-tree `libzuptsdk` ABI 1 is not a replacement by renaming.
+The frozen full SDK `easy_*` API is a separate compatibility surface used by its
+Python, Node, Go and Rust bindings.
+
+Dependency evidence: `libvuptsdk/UPSTREAM.json`, its public headers, export maps,
+build rules and binding loaders. Preserve the 16 GiB default extraction limit,
+configurable lower limits, explicit legacy-no-AIT permission and allocator
+contracts when replacing its engine.
+
+The optional `libvuptsdk-base` Cargo feature supplies the independent base
+version and policy setters. It leaves the default in-tree SDK ABI unchanged.
+The trusted legacy reader accepts missing integrity trailers only on historical
+1.0–1.4 layouts. This deliberately rejects stripped modern archives even when
+the old C base reader's legacy opt-in would accept them. Present invalid
+trailers must fail; opting in does not authenticate historical metadata.
+
+Core profile acceptance on Linux, macOS and Windows:
+
+```sh
+cargo test --locked --offline --manifest-path rust/sdk/Cargo.toml --features libvuptsdk-base --all-targets
+cargo clippy --locked --offline --manifest-path rust/sdk/Cargo.toml --features libvuptsdk-base --all-targets -- -D warnings
+```
+
+These unit checks do not establish the downstream SONAME, 57 versioned exports,
+allocator contract or compatibility of the full SDK's additional entry points.
+On Linux, `make test-rust-sdk-base` builds the base profile separately, checks
+the original ELF symbol map and SONAME, and runs shared and static C callers
+with a counted allocator. It also runs as part of `make test-rust-sdk`.
+
+The optional `full-sdk-fields` feature supplies an isolated Linux field preview,
+`libvuptsdk-fields-preview.so.0`. Its nine exports are the two `easy_*_field`
+functions, the two `easy_*_password` buffer functions, `zuptsdk_easy_derive_key`,
+`zuptsdk_easy_random_salt`, `zuptsdk_easy_decrypt`, `zuptsdk_free` and
+`zuptsdk_set_allocator`; it cannot
+replace either
+the base library or the full SDK. The wire format is padded Base64 containing
+a 24-byte nonce followed by XChaCha20-Poly1305 ciphertext and a 16-byte tag,
+with empty associated data. This symmetric field format is separate from
+the CLI's ML-KEM recipient envelopes.
+
+The field key derivation uses raw Argon2id version 0x13 with 256 MiB, three
+passes, one lane, a 16-byte salt and a 32-byte result. It does not apply the
+archive key expansion. Require independent known-answer checks against the
+historical SDK and a separate Argon2id implementation, unchanged archive KDF
+vectors, null-argument rejection and unchanged output on failure. Salt generation
+uses OS entropy and publishes all 16 bytes only after success. Entropy errors
+return an error rather than reproducing the historical process termination.
+
+Password buffers have a distinct format: a little-endian 108-byte header length,
+the complete authenticated header, ciphertext and a 16-byte tag. The writer uses
+Argon2id with 256 MiB, three passes and four lanes, a 32-byte salt, a 24-byte
+nonce, and separate HMAC-SHA3-256 key expansion and key commitment. The reader
+limits untrusted KDF parameters to 19,456–262,144 KiB, two or three passes and
+one to sixteen lanes before allocating KDF memory. This intentionally refuses
+the historical lower-level API's SENSITIVE preset and higher custom budgets;
+it preserves the easy API writer's profile. Passwords contain 1–65,536 bytes
+before the first NUL. Both output slots remain unchanged on error.
+
+The read-only `zuptsdk_easy_decrypt` opens historical ZKEY v1 recipient keys
+and ZSDK v2 XChaCha20-Poly1305 buffers. It does not create legacy recipient
+keys or ciphertext, or change the CLI ML-KEM-1024 default. Historical v1
+headers and the AES-SIV suite remain unsupported. The preview limits plaintext
+to 64 MiB, rejecting larger buffers with -15 before key I/O or cryptographic
+work. Authentication failures use the generic -7 result. Successful payloads
+use the paired SDK allocator; both output slots stay unchanged on error.
+The archive wrapper continues to require an exactly 32-byte wrapped key.
+
+Field preview acceptance commands:
+
+```sh
+make test-rust-sdk-fields
+cargo test --locked --offline --manifest-path rust/format/Cargo.toml --features full-sdk-fields --lib field
+cargo test --locked --offline --manifest-path rust/format/Cargo.toml --features full-sdk-fields --lib pq::sdk::
+cargo test --locked --offline --manifest-path rust/sdk/Cargo.toml --features full-sdk-fields --all-targets
+```
+
+Also run `tests/full_sdk_field_contract.py` and `tests/full_sdk_kdf_contract.py`
+in the independent SDK repository with
+`--candidate "$RUST_FIELD_LIBRARY" --sodium "$SODIUM_LIBRARY"`. They check the
+pinned historical SDK and the candidate against independent AEAD and Argon2id
+implementations. Also run `tests/full_sdk_password_contract.py` with the same
+candidate and sodium arguments plus `--argon2 "$ARGON2_LIBRARY"`. Require
+bidirectional password blobs, independent KDF/key-schedule/AEAD results, exact
+writer parameters, authenticated empty and binary plaintext, cost limits and
+password-length boundaries. The header, commitment and ciphertext mutation
+cases must never publish unauthenticated plaintext.
+Run `tests/full_sdk_pq_read_contract.py --candidate "$RUST_FIELD_LIBRARY"`
+in the independent SDK repository. It creates temporary recipient keys and
+blobs with the digest-pinned historical C runtime and compares arbitrary
+plaintext sizes, malformed keys and authenticated-field mutations. Require
+unchanged input and output slots on failure and preserve the archive-length
+checks. Generated private keys must remain outside published artifacts.
+Require known-answer vectors, malformed and tampered input rejection, entropy
+failure handling, paired custom allocation, allocation failures and unchanged
+output slots on failure. The preview requires canonical Base64 and preserves
+output slots even on allocation failure; these are deliberate differences
+from historical decoder permissiveness and late allocation-failure behavior.
+Native feature unit checks do not qualify a macOS or Windows preview shared
+library. This preview does not establish the full SDK's remaining APIs.
+
+Acceptance commands in that repository:
+
+```sh
+make test
+make test-asan
+make test-proof
+make test-package
+ZUPT="$RUST_ZUPT" make dist
+```
+
+Also require bidirectional archive fixtures between the new backend and the
+independent old implementation. A self-roundtrip alone is insufficient.
+Proof results apply only to the definitions and assumptions actually checked.
+
+## Web consumer
+
+Dependency evidence: `zupt-web/app.py`, `build-zupt.sh`, `Dockerfile` and its
+vendored-source manifest. Preserve HTTP behavior, CLI exit codes, password
+file-descriptor transport and the non-root, read-only container runtime.
+
+Acceptance commands in that repository:
+
+```sh
+python3 -m unittest discover -s tests -v
+shellcheck setup.sh build-zupt.sh
+./build-zupt.sh --verify-only
+docker compose config --quiet
+python3 tests/container_http_smoke.py --base-url http://127.0.0.1:8181 --expected-cli-version "$RUST_CLI_VERSION"
+python3 tests/live_smoke.py --base-url http://127.0.0.1:8181 --expected-cli-version "$RUST_CLI_VERSION"
+```
+
+Qualify the image built from the exact reviewed Rust source. Test new keys and
+legacy ML-KEM-768 archives; update advertised PQ capabilities to match the CLI.
+
+## Android consumer
+
+Dependency evidence: `zupt-android/SPEC.md`, `app/src/main/jni/Android.mk` and
+`app/src/main/java/co/securityops/zupt/core/archive/ArchiveInput.kt`.
+The Kotlin Android format, desktop-format reader and native VaptVupt decoder
+are distinct compatibility surfaces. Android's existing ZUP3 key suites must
+not be reinterpreted as desktop ML-KEM-1024 keys.
+
+Acceptance commands in that repository:
+
+```sh
+python3 -m unittest discover -s ci -v
+./gradlew --no-daemon --max-workers=2 --no-build-cache --rerun-tasks -Pandroid.builder.sdkDownload=false :app:testDebugUnitTest :app:testReleaseUnitTest :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleRelease :app:bundleRelease :app:assembleDebugAndroidTest
+python3 ci/android_device_tests.py --api 26
+python3 ci/android_device_tests.py --api 36
+```
+
+Require Rust-produced fixtures for every supported desktop codec, malformed and
+truncated inputs, and explicit rejection of unsupported encryption/layouts.
+Actual device tests must exercise native decoding for all supported ABIs and
+retain 16 KiB page alignment checks. JVM bounds tests do not qualify JNI decoding.
+
+## Propagation and release
+
+An externally visible engine, format, ABI or CLI change requires the affected
+consumer commands above. An internal change may omit a consumer only with
+documented dependency evidence showing that its contract is unaffected.
+Changing a dependency or source pin invalidates earlier artifact qualification.
+Unverified dependency edges require the related consumer checks before an
+all-green verdict. Build recipes, interface stubs and source scans alone do not
+establish a complete Rust migration or authorize a release.

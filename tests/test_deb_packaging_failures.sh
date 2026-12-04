@@ -20,14 +20,30 @@ for name in include/zupt.h packaging/build-deb.sh packaging/build-gui-deb.sh \
     README.md README.pt-BR.md DOCUMENTACAO.pt-BR.md CHANGELOG.md SECURITY.md \
     DISTRIBUTION.md AUDIT.md INSTALL.md THREAT_MODEL.md NOTICE THIRD-PARTY-NOTICES.md LICENSE \
     LICENSE-AGPL-3.0 LICENSE-GPL-3.0 LICENSE-BSD-2-Clause LICENSE-BSD-3-Clause \
-    LICENSE-CC0-1.0 docs/USER_GUIDE.md docs/GUIA_USUARIO.pt-BR.md; do
+    LICENSE-CC0-1.0 docs/USER_GUIDE.md docs/GUIA_USUARIO.pt-BR.md \
+    SECURITY.md DISTRIBUTION.md AUDIT.md INSTALL.md THREAT_MODEL.md; do
     mkdir -p -- "$source/$(dirname -- "$name")"
     cp -- "$root/$name" "$source/$name"
 done
 printf '1\n' > "$source/.source-date-epoch"
 cat > "$work/cli" <<'STUB'
 #!/usr/bin/env bash
-printf 'zupt %s\n' "$DEB_TEST_VERSION"
+printf 'zupt %s\nImplementation: Rust\n' "$DEB_TEST_VERSION"
+STUB
+cat > "$work/gui" <<'STUB'
+#!/usr/bin/env bash
+case ${1:-} in
+    --version) printf 'zupt-gui %s\n' "$DEB_TEST_VERSION" ;;
+    --selftest) exit 0 ;;
+    *) exit 2 ;;
+esac
+STUB
+cat > "$source/scripts/install-rust-licenses.sh" <<'STUB'
+#!/usr/bin/env bash
+set -eu
+destination=${@: -1}
+mkdir -p -- "$destination/test-crate"
+printf 'test bundled notice\n' > "$destination/test-crate/LICENSE-MIT"
 STUB
 cat > "$source/scripts/test-installed-zupt.sh" <<'STUB'
 #!/usr/bin/env bash
@@ -46,11 +62,13 @@ case $name in
         for arg in "$@"; do
             case $arg in DESTDIR=*) stage=${arg#DESTDIR=} ;; esac
         done
-        if [[ ${*: -1} == install ]]; then
-            install -Dm0755 "$DEB_TEST_CLI" "$stage/usr/bin/zupt"
-        elif [[ $* != *clean* ]]; then
-            install -m0755 "$DEB_TEST_CLI" ./zupt
-        fi ;;
+        case ${*: -1} in
+            rust) install -Dm0755 "$DEB_TEST_CLI" build/rust/release/zupt ;;
+            gui) install -Dm0755 "$DEB_TEST_GUI" build/rust/release/zupt-gui ;;
+            install) install -Dm0755 "$DEB_TEST_CLI" "$stage/usr/bin/zupt" ;;
+            clean|check) ;;
+            *) install -m0755 "$DEB_TEST_CLI" ./zupt ;;
+        esac ;;
     readelf)
         if [[ $DEB_TEST_MODE == readelf-* ]]; then
             printf 'DEB-FAULT: readelf-dynamic exit=73 mode=%s\n' "$DEB_TEST_MODE" >> "$DEB_TEST_TRACE"
@@ -85,11 +103,17 @@ case $name in
                 esac ;;
             *) exit 91 ;;
         esac ;;
+    dpkg-architecture)
+        case $1 in
+            -qDEB_HOST_ARCH|-qDEB_BUILD_ARCH) printf 'testarch\n' ;;
+            *) exit 93 ;;
+        esac ;;
+    dpkg-shlibdeps) printf 'shlibs:Depends=libc6, libqt6core6\n' ;;
     *) exit 92 ;;
 esac
 STUB
-chmod 0755 "$work/bin/tool" "$work/cli"
-for name in make dpkg dpkg-deb readelf; do
+chmod 0755 "$work/bin/tool" "$work/cli" "$work/gui" "$source/scripts/install-rust-licenses.sh"
+for name in make dpkg dpkg-deb dpkg-architecture dpkg-shlibdeps readelf; do
     ln -s tool "$work/bin/$name"
 done
 passed=0
@@ -105,7 +129,7 @@ run_case() (
     case_dir=$work/$helper-$mode-$kind
     mkdir -p -- "$case_dir/dist" "$case_dir/tmp"
     output=$case_dir/dist/zupt_${version}_testarch.deb
-    [[ $helper != gui ]] || output=$case_dir/dist/zupt-gui_${version}_all.deb
+    [[ $helper != gui ]] || output=$case_dir/dist/zupt-gui_${version}_testarch.deb
     script=$source/packaging/build-deb.sh
     [[ $helper != gui ]] || script=$source/packaging/build-gui-deb.sh
     : > "$case_dir/trace"
@@ -122,7 +146,8 @@ run_case() (
         DEB_TEST_MODE="$mode" DEB_TEST_TRACE="$case_dir/trace" \
         DEB_TEST_OUTPUT="$output" DEB_TEST_TARGET="$target" \
         DEB_TEST_VERSION="$version" \
-        DEB_TEST_CLI="$work/cli" DEB_TEST_STAGE="$case_dir/staged" \
+        DEB_TEST_CLI="$work/cli" DEB_TEST_GUI="$work/gui" \
+        DEB_TEST_STAGE="$case_dir/staged" \
         timeout 15 bash "$script" \
         > "$evidence/$helper-$mode-$kind.log" 2>&1; then
         status=0

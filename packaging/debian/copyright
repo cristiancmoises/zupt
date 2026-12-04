@@ -35,6 +35,45 @@ Files: debian/*
 Copyright: 2025-2026 Cristian Cezar Moisés <sac@securityops.co>
 License: AGPL-3.0-or-later
 
+Files: rust/format/src/vv*.rs
+Copyright: 2025-2026 Cristian Cezar Moisés (VaptVupt codec)
+License: GPL-3.0-or-later
+
+Files: rust/format/src/checksum.rs
+Copyright: 2012-2021 Yann Collet
+           2025-2026 Cristian Cezar Moisés
+License: AGPL-3.0-or-later and BSD-2-Clause
+
+Files: rust/vendor/*
+Copyright: The upstream copyright holders recorded in each crate's LICENSE*,
+           COPYRIGHT and NOTICE files.
+License: MIT
+Comment: The MIT option is selected for crates offering alternative licenses.
+ Original copyright and license texts, including alternative licenses, are
+ installed per crate under /usr/share/licenses/zupt/rust/. The following
+ stanzas identify crates with different or additional license terms.
+
+Files: rust/vendor/curve25519-dalek-5.1.0/*
+Copyright: Copyright (c) 2016-2021 isis agora lovecruft. All rights reserved.
+           Copyright (c) 2016-2021 Henry de Valence. All rights reserved.
+           Copyright (c) 2025-2026 The Beneficial AI Foundation. All rights reserved.
+License: BSD-3-Clause
+
+Files: rust/vendor/subtle-2.6.1/*
+Copyright: Copyright (c) 2016-2017 Isis Agora Lovecruft, Henry de Valence. All rights reserved.
+           Copyright (c) 2016-2024 Isis Agora Lovecruft. All rights reserved.
+License: BSD-3-Clause
+
+Files: rust/vendor/x25519-dalek-3.0.0/*
+Copyright: Copyright (c) 2017-2021 isis agora lovecruft. All rights reserved.
+           Copyright (c) 2019-2021 DebugSteven. All rights reserved.
+License: BSD-3-Clause
+
+Files: rust/vendor/unicode-ident-1.0.27/*
+Copyright: 1991-2023 Unicode, Inc.
+License: MIT and Unicode-3.0
+Comment: Original notices are installed with the crate's license texts.
+
 License: AGPL-3.0-or-later
  This program is free software: you can redistribute it and/or modify
  it under the terms of the GNU Affero General Public License as
@@ -101,3 +140,69 @@ License: BSD-3-Clause
  .
  The complete BSD-3-Clause notice and disclaimer are shipped in
  `/usr/share/doc/zupt/LICENSE-BSD-3-Clause`.
+
+License: MIT
+ Permission is hereby granted, free of charge, to any
+ person obtaining a copy of this software and associated
+ documentation files (the "Software"), to deal in the
+ Software without restriction, including without
+ limitation the rights to use, copy, modify, merge,
+ publish, distribute, sublicense, and/or sell copies of
+ the Software, and to permit persons to whom the Software
+ is furnished to do so, subject to the following
+ conditions:
+ .
+ The above copyright notice and this permission notice
+ shall be included in all copies or substantial portions
+ of the Software.
+ .
+ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+ TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+ PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+ SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+ DEALINGS IN THE SOFTWARE.
+
+License: Unicode-3.0
+ UNICODE LICENSE V3
+ .
+ COPYRIGHT AND PERMISSION NOTICE
+ .
+ Copyright © 1991-2023 Unicode, Inc.
+ .
+ NOTICE TO USER: Carefully read the following legal agreement. BY
+ DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR
+ SOFTWARE, YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL OF THE
+ TERMS AND CONDITIONS OF THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT
+ DOWNLOAD, INSTALL, COPY, DISTRIBUTE OR USE THE DATA FILES OR SOFTWARE.
+ .
+ Permission is hereby granted, free of charge, to any person obtaining a
+ copy of data files and any associated documentation (the "Data Files") or
+ software and any associated documentation (the "Software") to deal in the
+ Data Files or Software without restriction, including without limitation
+ the rights to use, copy, modify, merge, publish, distribute, and/or sell
+ copies of the Data Files or Software, and to permit persons to whom the
+ Data Files or Software are furnished to do so, provided that either (a)
+ this copyright and permission notice appear with all copies of the Data
+ Files or Software, or (b) this copyright and permission notice appear in
+ associated Documentation.
+ .
+ THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
+ KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+ MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF
+ THIRD PARTY RIGHTS.
+ .
+ IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS NOTICE
+ BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL DAMAGES,
+ OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
+ WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+ ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE DATA
+ FILES OR SOFTWARE.
+ .
+ Except as contained in this notice, the name of a copyright holder shall
+ not be used in advertising or otherwise to promote the sale, use or other
+ dealings in these Data Files or Software without prior written
+ authorization of the copyright holder.

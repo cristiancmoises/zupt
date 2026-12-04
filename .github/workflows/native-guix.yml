@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+name: Guix Rust CLI and GUI
+
+on:
+  push:
+    branches: [rust-migration/native-port]
+    paths:
+      - .github/workflows/native-guix.yml
+      - packaging/guix/**
+      - packaging/nix/source-audit-classifier.patch
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  guix:
+    if: github.repository == 'cristiancmoises/zupt' && github.ref == 'refs/heads/rust-migration/native-port'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and test the pinned Guix CLI and GUI
+        run: bash packaging/guix/ci/check.sh

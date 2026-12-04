@@ -4,9 +4,16 @@
 name: target release packages
 
 on:
+  push:
+    branches:
+      - 'rust-migration/**'
   workflow_call:
   workflow_dispatch:
     inputs:
+      rust_checks_only:
+        description: Run Rust native library and SDK development checks without release artifacts
+        type: boolean
+        default: false
       paths_only:
         description: Run Windows argument and extraction-path diagnostics only
         type: boolean
@@ -20,9 +27,235 @@ permissions:
   contents: read
 
 jobs:
+  rust-native-checks:
+    name: Rust library and SDK development (${{ matrix.os }})
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/rust-migration/')) || (github.event_name == 'workflow_dispatch' && inputs.rust_checks_only)
+    runs-on: ${{ matrix.os }}
+    # Windows source auditing can take 55 minutes before native checks begin.
+    timeout-minutes: ${{ matrix.os == 'windows-latest' && 90 || 60 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    env:
+      RUSTUP_TOOLCHAIN: 1.93.0
+      CARGO_BUILD_JOBS: 2
+    steps:
+      - name: Check out the reviewed source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Provision the pinned Rust toolchain
+        run: |
+          rustup toolchain install 1.93.0 --profile minimal --component rustfmt --component clippy
+          rustc --version --verbose
+          cargo --version
+      - name: Provision Windows compile target on macOS
+        if: runner.os == 'macOS'
+        run: rustup target add x86_64-pc-windows-msvc
+      - name: Audit source before building
+        run: bash scripts/check-source-only.sh
+      - name: Windows product script syntax
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($script in @('scripts/build-rust-windows.ps1', 'scripts/build-rust-gui-windows.ps1', 'tests/inspect_windows_gui_runtime.ps1', 'tests/test_windows_rust_products.ps1', 'tests/test_windows_gui_installer.ps1')) {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD $script), [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors.Count -ne 0) { throw ($errors | Out-String) }
+          }
+      - name: Rust library and command tests
+        run: cargo test --locked --offline --manifest-path rust/format/Cargo.toml --all-targets
+      - name: Native ML-KEM-1024 key and archive checks
+        run: |
+          set -euo pipefail
+          if [ "$RUNNER_OS" = Windows ]; then
+            python rust/format/tests/pq1024_native.py "$PWD/rust/format/target/debug/zupt.exe"
+          else
+            python3 rust/format/tests/pq1024_native.py "$PWD/rust/format/target/debug/zupt"
+          fi
+      - name: Native filesystem and entropy API tests
+        if: runner.os != 'Windows'
+        run: cargo test --locked --offline --manifest-path rust/format/Cargo.toml -p zupt-linux-io --lib
+      - name: Windows filesystem, entropy and SDK header ABI tests
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $installation = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if ($LASTEXITCODE -ne 0 -or -not $installation) { throw 'MSVC installation not found' }
+          & "$installation\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+          & cargo test --locked --offline --manifest-path rust/format/Cargo.toml -p zupt-linux-io --lib
+          if ($LASTEXITCODE -ne 0) { throw 'Native Windows API tests failed' }
+      - name: Rust library formatting and warnings
+        run: |
+          cargo fmt --manifest-path rust/format/Cargo.toml --check
+          cargo clippy --locked --offline --manifest-path rust/format/Cargo.toml --all-targets -- -D warnings
+      - name: macOS C and Rust archive compatibility
+        if: runner.os == 'macOS'
+        run: |
+          make -j2 WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0 c-reference
+          cargo build --locked --offline --manifest-path rust/format/Cargo.toml --bin zupt --examples
+          python3 rust/format/tests/native.py rust/format/target/debug/examples/inspect \
+            --reference "$PWD/build/c-reference/zupt" --lister "$PWD/rust/format/target/debug/examples/list"
+          python3 rust/format/tests/pq_native.py "$PWD/rust/format/target/debug/zupt" \
+            --reference "$PWD/build/c-reference/zupt"
+      - name: Rust SDK platform compilation and API tests
+        run: |
+          cargo check --locked --offline --manifest-path rust/sdk/Cargo.toml --all-targets
+          cargo test --locked --offline --manifest-path rust/sdk/Cargo.toml --all-targets
+          cargo fmt --manifest-path rust/sdk/Cargo.toml --check
+          cargo clippy --locked --offline --manifest-path rust/sdk/Cargo.toml --all-targets -- -D warnings
+      - name: Rust libvuptsdk base profile policy tests
+        run: |
+          cargo test --locked --offline --manifest-path rust/sdk/Cargo.toml --features libvuptsdk-base --all-targets
+          cargo clippy --locked --offline --manifest-path rust/sdk/Cargo.toml --features libvuptsdk-base --all-targets -- -D warnings
+      - name: Rust full SDK field preview tests
+        run: |
+          cargo test --locked --offline --manifest-path rust/format/Cargo.toml --features full-sdk-fields --lib field
+          cargo test --locked --offline --manifest-path rust/format/Cargo.toml --features full-sdk-fields --lib pq::sdk::
+          cargo clippy --locked --offline --manifest-path rust/format/Cargo.toml --features full-sdk-fields --all-targets -- -D warnings
+          cargo test --locked --offline --manifest-path rust/sdk/Cargo.toml --features full-sdk-fields --all-targets
+          cargo clippy --locked --offline --manifest-path rust/sdk/Cargo.toml --features full-sdk-fields --all-targets -- -D warnings
+      - name: macOS C callers against the Rust SDK
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d "${RUNNER_TEMP}/zupt-sdk-c.XXXXXX")
+          export TMPDIR="$work"
+          # Ask rustc for this target's system libraries; never evaluate its output.
+          cargo rustc --locked --offline --manifest-path rust/sdk/Cargo.toml --lib \
+            -- --print native-static-libs 2>&1 | tee "$work/build.log"
+          libraries=$(sed -n 's/^note: native-static-libs: //p' "$work/build.log")
+          test -n "$libraries"
+          read -r -a native_libraries <<< "$libraries"
+          library="$PWD/rust/sdk/target/debug/libzuptsdk.a"
+          for source in rust/sdk/tests/abi.c rust/sdk/tests/files.c sdk/tests/test_sdk_roundtrip.c; do
+            binary="$work/$(basename "$source" .c)"
+            cc -std=c11 -D_DARWIN_C_SOURCE -Wall -Wextra -Isdk/include \
+              "$source" "$library" "${native_libraries[@]}" -o "$binary"
+            "$binary"
+          done
+
+      - name: macOS native build and installed products
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          make -j2 WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0 all sdk
+          make WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0 test-rust-sdk sdk-verify-symbols
+          bash tests/test_build_selection.sh
+          stage=$(mktemp -d "${RUNNER_TEMP}/zupt-installed.XXXXXX")
+          make WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0 DESTDIR="$stage" PREFIX=/usr/local install sdk-install
+          bash scripts/test-installed-zupt.sh "$stage/usr/local/bin/zupt"
+          library="$stage/usr/local/lib/libzuptsdk.1.0.0.dylib"
+          test "$(readlink "$stage/usr/local/lib/libzuptsdk.dylib")" = libzuptsdk.1.dylib
+          test "$(readlink "$stage/usr/local/lib/libzuptsdk.1.dylib")" = libzuptsdk.1.0.0.dylib
+          otool -D "$library" > "$stage/install-name"
+          grep -Fx '@rpath/libzuptsdk.1.dylib' "$stage/install-name"
+          cc -std=c11 -Wall -Wextra -I"$stage/usr/local/include" rust/sdk/tests/abi.c \
+            -L"$stage/usr/local/lib" -lzuptsdk -Wl,-rpath,"$stage/usr/local/lib" -o "$stage/installed-sdk-abi"
+          "$stage/installed-sdk-abi"
+
+      - name: Provision Python 3.13 for SDK callers
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+      - name: macOS Python callers against the Rust SDK
+        if: runner.os == 'macOS'
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d "${RUNNER_TEMP}/zupt-python.XXXXXX")
+          python3 -m venv "$work/venv"
+          "$work/venv/bin/python" -m pip --isolated install --disable-pip-version-check --only-binary=:all: --require-hashes -r sdk/tests/requirements.txt
+          "$work/venv/bin/python" -B sdk/tests/test_python_loader.py
+          ZUPTSDK_LIBRARY="$PWD/sdk/build/libzuptsdk.1.dylib" "$work/venv/bin/python" -B sdk/tests/test_python.py
+
+      - name: macOS raw disk I/O on owned virtual images
+        if: runner.os == 'macOS'
+        timeout-minutes: 6
+        run: python3 tests/test_macos_virtual_disk.py "$PWD/zupt"
+
+      - name: Windows native products and C callers
+        if: runner.os == 'Windows'
+        timeout-minutes: 15
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $installation = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if ($LASTEXITCODE -ne 0 -or -not $installation) { throw 'MSVC installation not found' }
+          & "$installation\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+          $work = Join-Path $env:RUNNER_TEMP ("zupt-sdk-c-" + [guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $work | Out-Null
+          $env:TMPDIR = $work
+          $buildOutput = & cargo rustc --locked --offline --manifest-path rust/sdk/Cargo.toml --lib -- --print native-static-libs 2>&1
+          $buildStatus = $LASTEXITCODE
+          $buildOutput | Tee-Object -FilePath (Join-Path $work 'build.log')
+          if ($buildStatus -ne 0) { throw "Rust SDK build failed: $buildStatus" }
+          $libraryNotes = @($buildOutput | ForEach-Object { $_.ToString() } | Select-String '^note: native-static-libs: (.+)$')
+          if ($libraryNotes.Count -ne 1) { throw 'Expected one native library list from rustc' }
+          $nativeLibraries = $libraryNotes[0].Matches[0].Groups[1].Value -split '\s+'
+          $library = Join-Path $PWD 'rust/sdk/target/debug/zuptsdk.lib'
+          foreach ($source in @('rust/sdk/tests/abi.c', 'rust/sdk/tests/files.c')) {
+            $name = [System.IO.Path]::GetFileNameWithoutExtension($source)
+            $binary = Join-Path $work "$name.exe"
+            $object = Join-Path $work "$name.obj"
+            & cl.exe /nologo /std:c11 /MD /W4 /D_CRT_SECURE_NO_WARNINGS /Isdk/include $source $library "/Fe$binary" "/Fo$object" /link @nativeLibraries
+            if ($LASTEXITCODE -ne 0) { throw "C caller $name build failed: $LASTEXITCODE" }
+            & $binary
+            if ($LASTEXITCODE -ne 0) { throw "C caller $name failed: $LASTEXITCODE" }
+          }
+          $products = Join-Path $work 'products'
+          & ./scripts/build-rust-windows.ps1 -OutputDirectory $products
+          & ./tests/test_windows_rust_products.ps1 -Products $products
+          $pythonEnvironment = Join-Path $work 'python'
+          & python -m venv $pythonEnvironment
+          if ($LASTEXITCODE -ne 0) { throw 'Python test environment creation failed' }
+          $python = Join-Path $pythonEnvironment 'Scripts/python.exe'
+          & $python -m pip --isolated install --disable-pip-version-check --only-binary=:all: --require-hashes -r sdk/tests/requirements.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Pinned Python test dependencies failed' }
+          & $python -B sdk/tests/test_python_loader.py
+          if ($LASTEXITCODE -ne 0) { throw 'Python library discovery checks failed' }
+          $env:ZUPTSDK_LIBRARY = Join-Path $products 'bin/zuptsdk.dll'
+          try {
+            & $python -B sdk/tests/test_python.py
+            if ($LASTEXITCODE -ne 0) { throw 'Python SDK caller tests failed' }
+          } finally {
+            Remove-Item Env:ZUPTSDK_LIBRARY
+          }
+          $diskFixture = Join-Path $work 'virtual-disk.exe'
+          $diskObject = Join-Path $work 'virtual-disk.obj'
+          & cl.exe /nologo /TC /std:c11 /W4 /WX "/Fe$diskFixture" "/Fo$diskObject" tests/test_windows_virtual_disk.c /link virtdisk.lib ole32.lib
+          if ($LASTEXITCODE -ne 0) { throw 'Virtual disk fixture build failed' }
+          $cli = Join-Path $products 'bin/zupt.exe'
+          $version = & $cli --version
+          if ($LASTEXITCODE -ne 0 -or ($version -join "`n") -notmatch '(?m)^Implementation: Rust(?:;|$)') {
+            throw 'Virtual disk verification requires the Rust CLI'
+          }
+          & $diskFixture $cli
+          if ($LASTEXITCODE -ne 0) { throw 'Read-only owned VHD verification failed' }
+
+      - name: Check Windows adapters from macOS
+        if: runner.os == 'macOS'
+        run: |
+          # Type and lint checks complement the Windows runtime jobs below.
+          cargo clippy --locked --offline --target x86_64-pc-windows-msvc \
+            --manifest-path rust/format/Cargo.toml -p zupt-format -p zupt-linux-io --all-targets -- -D warnings
+          cargo clippy --locked --offline --target x86_64-pc-windows-msvc \
+            --manifest-path rust/sdk/Cargo.toml --all-targets -- -D warnings
+
   macos-checks:
     name: macOS source-check diagnostics
-    if: github.event_name == 'workflow_dispatch' && inputs.macos_checks_only
+    if: github.event_name == 'workflow_dispatch' && inputs.macos_checks_only && !inputs.rust_checks_only
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
@@ -43,7 +276,7 @@ jobs:
 
   windows-paths:
     name: Windows argument and extraction-path diagnostics
-    if: github.event_name == 'workflow_dispatch' && inputs.paths_only
+    if: github.event_name == 'workflow_dispatch' && inputs.paths_only && !inputs.rust_checks_only
     runs-on: windows-latest
     timeout-minutes: 20
     defaults:
@@ -96,7 +329,7 @@ jobs:
           CC=gcc bash tests/test_path_traversal.sh "$binary"
 
   windows-x86_64:
-    if: github.event_name != 'workflow_dispatch' || (!inputs.paths_only && !inputs.macos_checks_only)
+    if: github.event_name != 'workflow_dispatch' || (!inputs.paths_only && !inputs.macos_checks_only && !inputs.rust_checks_only)
     name: Windows x86_64 package and smoke test
     runs-on: windows-latest
     defaults:
@@ -135,27 +368,61 @@ jobs:
       - name: Audit source before building
         run: bash scripts/check-source-only.sh
 
-      - name: Build from source
+      - name: Build the C compatibility reference
         run: |
           test "$(uname -m)" = x86_64
           make clean
-          make -j2 CC=gcc V=1 WITH_SDK=0 WITH_PQBOX=0 INSTALL_LEGACY_ALIAS=0
+          make -j2 IMPLEMENTATION=c CC=gcc V=1 WITH_SDK=0 WITH_PQBOX=0 INSTALL_LEGACY_ALIAS=0
 
       - name: Run the source-only distribution checks on Windows
-        run: make CC=gcc V=1 WITH_SDK=0 WITH_PQBOX=0 INSTALL_LEGACY_ALIAS=0 check
+        run: make IMPLEMENTATION=c CC=gcc V=1 WITH_SDK=0 WITH_PQBOX=0 INSTALL_LEGACY_ALIAS=0 check
+
+      - name: Build and verify the Rust Windows products
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:CARGO_BUILD_TARGET = 'x86_64-pc-windows-msvc'
+          & rustup toolchain install 1.93.0 --profile minimal --component rustfmt --component clippy
+          if ($LASTEXITCODE -ne 0) { throw 'Pinned Rust toolchain installation failed' }
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $installation = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if ($LASTEXITCODE -ne 0 -or -not $installation) { throw 'MSVC installation not found' }
+          & "$installation\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+          foreach ($manifest in @('rust/format/Cargo.toml', 'rust/sdk/Cargo.toml')) {
+            & cargo +1.93.0 test --locked --offline --jobs 2 --manifest-path $manifest --all-targets
+            if ($LASTEXITCODE -ne 0) { throw "Rust tests failed: $manifest" }
+            & cargo +1.93.0 fmt --manifest-path $manifest --check
+            if ($LASTEXITCODE -ne 0) { throw "Rust formatting failed: $manifest" }
+            & cargo +1.93.0 clippy --locked --offline --jobs 2 --manifest-path $manifest --all-targets -- -D warnings
+            if ($LASTEXITCODE -ne 0) { throw "Rust warnings failed: $manifest" }
+          }
+          & cargo +1.93.0 test --locked --offline --jobs 2 --manifest-path rust/sdk/Cargo.toml --features libvuptsdk-base --all-targets
+          if ($LASTEXITCODE -ne 0) { throw 'Rust libvuptsdk base profile tests failed' }
+          & cargo +1.93.0 clippy --locked --offline --jobs 2 --manifest-path rust/sdk/Cargo.toml --features libvuptsdk-base --all-targets -- -D warnings
+          if ($LASTEXITCODE -ne 0) { throw 'Rust libvuptsdk base profile warnings failed' }
+          & cargo +1.93.0 test --locked --offline --jobs 2 --manifest-path rust/format/Cargo.toml --features full-sdk-fields --lib field
+          if ($LASTEXITCODE -ne 0) { throw 'Rust field wire tests failed' }
+          & cargo +1.93.0 test --locked --offline --jobs 2 --manifest-path rust/format/Cargo.toml --features full-sdk-fields --lib pq::sdk::
+          if ($LASTEXITCODE -ne 0) { throw 'Rust historical recipient blob tests failed' }
+          & cargo +1.93.0 clippy --locked --offline --jobs 2 --manifest-path rust/format/Cargo.toml --features full-sdk-fields --all-targets -- -D warnings
+          if ($LASTEXITCODE -ne 0) { throw 'Rust field wire warnings failed' }
+          & cargo +1.93.0 test --locked --offline --jobs 2 --manifest-path rust/sdk/Cargo.toml --features full-sdk-fields --all-targets
+          if ($LASTEXITCODE -ne 0) { throw 'Rust full SDK field preview tests failed' }
+          & cargo +1.93.0 clippy --locked --offline --jobs 2 --manifest-path rust/sdk/Cargo.toml --features full-sdk-fields --all-targets -- -D warnings
+          if ($LASTEXITCODE -ne 0) { throw 'Rust full SDK field preview warnings failed' }
+          & cargo +1.93.0 test --locked --offline --jobs 2 --manifest-path rust/format/Cargo.toml -p zupt-linux-io --lib
+          if ($LASTEXITCODE -ne 0) { throw 'Native Windows filesystem tests failed' }
+          $products = Join-Path $PWD 'out/native-rust'
+          & ./scripts/build-rust-windows.ps1 -OutputDirectory $products
+          & ./tests/test_windows_rust_products.ps1 -Products $products
 
       - name: Native CLI smoke and round-trip
         run: |
           version=$(sed -n 's/^#define ZUPT_VERSION_STRING "\([^"]*\)".*/\1/p' include/zupt.h)
-          if [[ -x ./zupt.exe ]]; then
-            exe=$PWD/zupt.exe
-          elif [[ -x ./zupt ]]; then
-            exe=$PWD/zupt
-          else
-            echo 'ZUPT executable was not produced' >&2
-            exit 1
-          fi
+          exe=$PWD/out/native-rust/bin/zupt.exe
+          test -x "$exe"
           version_output=$("$exe" --version)
+          grep -Fq 'Implementation: Rust' <<< "$version_output"
           version_line=${version_output%%$'\n'*}
           read -r product reported_version _ <<< "$version_line"
           if [[ $product != zupt || $reported_version != "$version" ]]; then
@@ -218,7 +485,7 @@ jobs:
           version=$(sed -n 's/^#define ZUPT_VERSION_STRING "\([^"]*\)".*/\1/p' include/zupt.h)
           bundle="out/work/zupt-$version-windows-x86_64"
           mkdir -p out "$bundle/docs"
-          if [[ -x ./zupt.exe ]]; then source_exe=./zupt.exe; else source_exe=./zupt; fi
+          source_exe=out/native-rust/bin/zupt.exe
           install -m 0755 "$source_exe" "$bundle/zupt.exe"
           install -m 0644 README.md README.pt-BR.md DOCUMENTACAO.pt-BR.md \
             CHANGELOG.md AUDIT.md INSTALL.md SECURITY.md DISTRIBUTION.md \
@@ -226,6 +493,7 @@ jobs:
             LICENSE-BSD-2-Clause LICENSE-BSD-3-Clause LICENSE-CC0-1.0 \
             NOTICE THIRD-PARTY-NOTICES.md "$bundle/"
           install -m 0644 docs/USER_GUIDE.md docs/GUIA_USUARIO.pt-BR.md "$bundle/docs/"
+          bash scripts/install-rust-licenses.sh "$bundle/licenses/rust"
           toolchain_prefix=${MINGW_PREFIX:-/ucrt64}
           install -m 0644 \
             "$toolchain_prefix/share/licenses/crt/COPYING" \
@@ -265,11 +533,26 @@ jobs:
               GCC-RUNTIME-LIBRARY-EXCEPTION.txt; do
             test -s "$extract_root/zupt-$version-windows-x86_64/$notice"
           done
+          python3 - "$extract_root/zupt-$version-windows-x86_64/licenses/rust" <<'PY'
+          from pathlib import Path
+          import sys
+
+          installed = Path(sys.argv[1])
+          for manifest in Path('rust/vendor').glob('*/Cargo.toml'):
+              package = manifest.parent
+              for pattern in ('LICENSE*', 'COPYING*', 'COPYRIGHT*', 'NOTICE*', 'ZUPT-PATCH.md'):
+                  for source in package.glob(pattern):
+                      if source.is_file():
+                          target = installed / package.name / source.name
+                          if target.read_bytes() != source.read_bytes():
+                              raise SystemExit(f'Changed Rust notice: {package.name}/{source.name}')
+          PY
           packaged_exe=$extract_root/zupt-$version-windows-x86_64/zupt.exe
           test -x "$packaged_exe"
           version_output=$(env PATH='/c/Windows/System32:/c/Windows' \
             "$packaged_exe" --version)
           version_line=${version_output%%$'\n'*}
+          grep -Fq 'Implementation: Rust' <<< "$version_output"
           read -r product reported_version _ <<< "$version_line"
           if [[ $product != zupt || $reported_version != "$version" ]]; then
             echo 'Windows ZIP executable version does not match include/zupt.h' >&2
@@ -291,6 +574,7 @@ jobs:
             "$extract_root/smoke/saída-安全/input/payload-ação-😀.txt"
 
       - name: Upload tested Windows files
+        if: ${{ !startsWith(github.ref, 'refs/heads/rust-migration/') }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: release-windows-x86_64
@@ -299,9 +583,12 @@ jobs:
           retention-days: 7
 
   macos-native:
-    if: github.event_name != 'workflow_dispatch' || (!inputs.paths_only && !inputs.macos_checks_only)
+    if: github.event_name != 'workflow_dispatch' || (!inputs.paths_only && !inputs.macos_checks_only && !inputs.rust_checks_only)
     name: macOS native DMG and installed-image test
     runs-on: macos-latest
+    env:
+      RUSTUP_TOOLCHAIN: 1.93.0
+      CARGO_BUILD_JOBS: 2
     steps:
       - name: Check out the audited source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -313,6 +600,9 @@ jobs:
 
       - name: Audit source before building
         run: bash scripts/check-source-only.sh
+
+      - name: Provision the pinned Rust toolchain
+        run: rustup toolchain install 1.93.0 --profile minimal --component rustfmt --component clippy
 
       - name: Build and validate the native DMG
         run: |
@@ -332,10 +622,25 @@ jobs:
           trap cleanup EXIT HUP INT TERM
           hdiutil attach -nobrowse -readonly -mountpoint "$mount_point" "$dmg" >/dev/null
           python3 scripts/check-installed-docs.py "$PWD" "$mount_point" macos
+          python3 - "$mount_point/ZUPT.app/Contents/Resources/licenses/rust" <<'PYLICENSE'
+          from pathlib import Path
+          import sys
+
+          installed = Path(sys.argv[1])
+          for manifest in Path('rust/vendor').glob('*/Cargo.toml'):
+              package = manifest.parent
+              for pattern in ('LICENSE*', 'COPYING*', 'COPYRIGHT*', 'NOTICE*', 'ZUPT-PATCH.md'):
+                  for source in package.glob(pattern):
+                      if source.is_file():
+                          target = installed / package.name / source.name
+                          if target.read_bytes() != source.read_bytes():
+                              raise SystemExit(f'Changed Rust notice: {package.name}/{source.name}')
+          PYLICENSE
           version=$(sed -n 's/^#define ZUPT_VERSION_STRING "\([^"]*\)".*/\1/p' \
             include/zupt.h)
           packaged_binary=$mount_point/ZUPT.app/Contents/MacOS/zupt
           version_output=$("$packaged_binary" --version)
+          grep -Fq 'Implementation: Rust' <<< "$version_output"
           version_line=${version_output%%$'\n'*}
           read -r product reported_version _ <<< "$version_line"
           if [[ $product != zupt || $reported_version != "$version" ]]; then
@@ -349,9 +654,289 @@ jobs:
           rmdir "$mount_point"
 
       - name: Upload tested macOS DMG
+        if: ${{ !startsWith(github.ref, 'refs/heads/rust-migration/') }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: release-macos-native
           path: out/*.dmg
           if-no-files-found: error
           retention-days: 7
+
+  rust-gui-native-checks:
+    name: Rust Qt GUI (${{ matrix.os }})
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/rust-migration/')) || (github.event_name == 'workflow_dispatch' && inputs.rust_checks_only)
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: ${{ matrix.timeout }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            timeout: 60
+            qt-arch: linux_gcc_64
+            qt-version: 6.8.3
+          - os: macos-latest
+            timeout: 60
+            qt-arch: clang_64
+            # Includes the ARM yield intrinsic fix for current Apple Clang.
+            qt-version: 6.11.1
+          - os: windows-latest
+            timeout: 90
+            qt-arch: win64_msvc2022_64
+            qt-version: 6.8.3
+    defaults:
+      run:
+        shell: bash
+    env:
+      RUSTUP_TOOLCHAIN: 1.93.0
+      CARGO_BUILD_JOBS: 2
+      EXPECTED_QT_VERSION: ${{ matrix.qt-version }}
+      QT_QPA_PLATFORM: offscreen
+      QT_QUICK_BACKEND: software
+      QT_QPA_PLATFORMTHEME: ""
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_PROFILE_TEST_DEBUG: 0
+    steps:
+      - name: Check out reviewed GUI sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Audit source before building
+        run: bash scripts/check-source-only.sh
+      - name: Provision the pinned Rust toolchain
+        run: |
+          rustup toolchain install 1.93.0 --profile minimal --component rustfmt --component clippy
+          rustc --version --verbose
+          cargo --version
+      - name: Provision Python for the Qt installer
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: '3.14'
+      - name: Install Linux Qt runtime prerequisites
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgl1-mesa-dev libxkbcommon-x11-0 libxcb-cursor0
+      - name: Install Qt ${{ matrix.qt-version }}
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+        with:
+          dir: ${{ runner.temp }}/zupt-qt
+          version: ${{ matrix.qt-version }}
+          target: desktop
+          arch: ${{ matrix.qt-arch }}
+          aqtversion: '==3.3.0'
+          py7zrversion: '==1.1.0'
+          setup-python: false
+          cache: false
+          use-official: false
+      - name: Build and exercise the Rust GUI on Linux and macOS
+        if: runner.os != 'Windows'
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d "${RUNNER_TEMP}/zupt-gui.XXXXXX")
+          export CARGO_TARGET_DIR="$work/target"
+          export ZUPT_BIN="$CARGO_TARGET_DIR/debug/zupt"
+          test "$(qmake -query QT_VERSION)" = "$EXPECTED_QT_VERSION"
+          if [[ $RUNNER_OS == macOS ]]; then
+            export DYLD_FRAMEWORK_PATH="$(qmake -query QT_INSTALL_LIBS)"
+          else
+            export LD_LIBRARY_PATH="$(qmake -query QT_INSTALL_LIBS)${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          fi
+          cargo build --locked --offline --manifest-path rust/format/Cargo.toml --bin zupt
+          "$ZUPT_BIN" --version
+          cargo test --locked --offline --manifest-path rust/gui/Cargo.toml --features desktop --all-targets
+          cargo test --locked --offline --manifest-path rust/gui/Cargo.toml --features desktop --test cli_workflows -- --ignored --test-threads=1
+          qmltestrunner -input rust/gui/tests/qml
+          cargo fmt --manifest-path rust/gui/Cargo.toml --check
+          cargo clippy --locked --offline --manifest-path rust/gui/Cargo.toml --features desktop --all-targets -- -D warnings
+          cargo build --locked --offline --manifest-path rust/gui/Cargo.toml --features desktop --bin zupt-gui
+          "$CARGO_TARGET_DIR/debug/zupt-gui" --version
+          "$CARGO_TARGET_DIR/debug/zupt-gui" --selftest
+          status=0
+          ZUPT_BIN="$work/missing-cli" "$CARGO_TARGET_DIR/debug/zupt-gui" --selftest || status=$?
+          test "$status" -eq 1
+          make RUST_TARGET_DIR="$CARGO_TARGET_DIR" RUST_BUILD_JOBS=2 \
+            DESTDIR="$work/stage" PREFIX='/opt/zupt gui' install-gui
+          installed="$work/stage/opt/zupt gui/bin/zupt-gui"
+          cmp "$CARGO_TARGET_DIR/release/zupt-gui" "$installed"
+          "$installed" --version
+          "$installed" --selftest
+          bash tests/test_rust_gui_install.sh
+          printf 'ZUPT_NATIVE_GUI_WORK=%s\n' "$work" >> "$GITHUB_ENV"
+      - name: Build and exercise the Rust GUI on Windows
+        if: runner.os == 'Windows'
+        timeout-minutes: 15
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $installation = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if ($LASTEXITCODE -ne 0 -or -not $installation) { throw 'MSVC installation not found' }
+          & "$installation\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+          & ./tests/inspect_windows_gui_runtime.ps1
+          $work = Join-Path $env:RUNNER_TEMP ("zupt-gui-" + [guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $work | Out-Null
+          $env:CARGO_TARGET_DIR = Join-Path $work 'target'
+          $env:ZUPT_BIN = Join-Path $env:CARGO_TARGET_DIR 'debug/zupt.exe'
+          $qtVersion = & qmake -query QT_VERSION
+          if ($LASTEXITCODE -ne 0 -or $qtVersion.Trim() -ne $env:EXPECTED_QT_VERSION) { throw 'Qt toolchain check failed' }
+          & cargo build --locked --offline --manifest-path rust/format/Cargo.toml --bin zupt
+          if ($LASTEXITCODE -ne 0) { throw 'Rust CLI build failed' }
+          & $env:ZUPT_BIN --version
+          if ($LASTEXITCODE -ne 0) { throw 'Rust CLI execution failed' }
+          & cargo test --locked --offline --manifest-path rust/gui/Cargo.toml --features desktop --all-targets
+          if ($LASTEXITCODE -ne 0) { throw 'Rust GUI tests failed' }
+          & cargo test --locked --offline --manifest-path rust/gui/Cargo.toml --features desktop --test cli_workflows -- --ignored --test-threads=1
+          if ($LASTEXITCODE -ne 0) { throw 'Rust GUI CLI workflows failed' }
+          $qmlLog = Join-Path $work 'qml-tests.txt'
+          $qmlRunner = (Get-Command qmltestrunner -CommandType Application).Source
+          $qmlInput = (Resolve-Path -LiteralPath 'rust/gui/tests/qml').Path
+          $qmlProcess = Start-Process -FilePath $qmlRunner -ArgumentList @(
+            '-input', "`"$qmlInput`"", '-o', "`"$qmlLog,txt`"") -PassThru
+          try {
+            if (-not $qmlProcess.WaitForExit(120000)) {
+              $qmlProcess.Kill($true)
+              $null = $qmlProcess.WaitForExit(5000)
+              throw 'QML interaction tests timed out'
+            }
+            $qmlProcess.Refresh()
+            $qmlOutput = [IO.File]::ReadAllText($qmlLog)
+            Write-Output $qmlOutput
+            if ($qmlProcess.ExitCode -ne 0 -or $qmlOutput -notmatch 'Totals: 10 passed, 0 failed, 0 skipped') {
+              throw 'QML interaction tests did not pass all eight workflows and their setup/cleanup checks'
+            }
+          } finally { $qmlProcess.Dispose() }
+          & cargo fmt --manifest-path rust/gui/Cargo.toml --check
+          if ($LASTEXITCODE -ne 0) { throw 'Rust GUI formatting failed' }
+          & cargo clippy --locked --offline --manifest-path rust/gui/Cargo.toml --features desktop --all-targets -- -D warnings
+          if ($LASTEXITCODE -ne 0) { throw 'Rust GUI warnings check failed' }
+          & cargo build --locked --offline --manifest-path rust/gui/Cargo.toml --features desktop --bin zupt-gui
+          if ($LASTEXITCODE -ne 0) { throw 'Rust GUI build failed' }
+          $gui = Join-Path $env:CARGO_TARGET_DIR 'debug/zupt-gui.exe'
+          # GUI subsystem executables need explicit redirected handles and exit waits.
+          foreach ($case in @(
+            @{ Name = 'version'; Argument = '--version'; ExitCode = 0; Pattern = '^zupt-gui ' },
+            @{ Name = 'selftest'; Argument = '--selftest'; ExitCode = 0; Pattern = 'selftest OK' },
+            @{ Name = 'missing-cli'; Argument = '--selftest'; ExitCode = 1; Pattern = 'GUI self-test failed' }
+          )) {
+            if ($case.Name -eq 'missing-cli') { $env:ZUPT_BIN = Join-Path $work 'missing-cli.exe' }
+            $stdout = Join-Path $work ($case.Name + '.stdout.txt')
+            $stderr = Join-Path $work ($case.Name + '.stderr.txt')
+            $process = Start-Process -FilePath $gui -ArgumentList $case.Argument -PassThru `
+              -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+            try {
+              if (-not $process.WaitForExit(60000)) {
+                $process.Kill($true)
+                $null = $process.WaitForExit(5000)
+                throw "GUI $($case.Name) timed out"
+              }
+              $process.Refresh()
+              $output = [IO.File]::ReadAllText($stdout) + [IO.File]::ReadAllText($stderr)
+              Write-Output $output
+              if ($process.ExitCode -ne $case.ExitCode -or $output -notmatch $case.Pattern) {
+                throw "GUI $($case.Name) returned an unexpected exit code or output"
+              }
+            } finally { $process.Dispose() }
+          }
+          exit 0
+      - name: Prepare original Qt notices for the Windows installer
+        if: runner.os == 'Windows'
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          python -B tests/test_qt_runtime_notices.py
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          import runpy
+          import shutil
+          import subprocess
+          import sys
+          import tempfile
+          import urllib.request
+
+          helper = Path('scripts/prepare-qt-runtime-notices.py')
+          pins = runpy.run_path(str(helper))['ARCHIVES']
+          work = Path(tempfile.mkdtemp(prefix='zupt-inno-inputs-', dir=os.environ['RUNNER_TEMP']))
+          archives = work / 'archives'
+          archives.mkdir()
+          for pin in pins.values():
+              with urllib.request.urlopen(pin.url, timeout=60) as response, (archives / pin.filename).open('xb') as output:
+                  total = 0
+                  while chunk := response.read(1024 * 1024):
+                      total += len(chunk)
+                      if total > pin.size:
+                          raise SystemExit(f'Qt archive exceeds its pinned size: {pin.filename}')
+                      output.write(chunk)
+                  if total != pin.size:
+                      raise SystemExit(f'Qt archive is incomplete: {pin.filename}')
+          prepared = work / 'prepared'
+          subprocess.run([sys.executable, str(helper), '--archives', str(archives), '--output', str(prepared)], check=True)
+          provided = work / 'provided'
+          provided.mkdir()
+          for name in ('MANIFEST.txt', 'QT-NOTICE.txt'):
+              shutil.copyfile(prepared / name, provided / name)
+          shutil.copyfile('packaging/windows/MSVC-RUNTIME-NOTICE.txt', provided / 'MSVC-RUNTIME-NOTICE.txt')
+          with open(os.environ['GITHUB_ENV'], 'a', encoding='utf-8') as environment:
+              environment.write(f'ZUPT_QT_LICENSES_DIR={prepared / "qt-licenses"}\n')
+              environment.write(f'ZUPT_WINDOWS_RUNTIME_NOTICES_DIR={provided}\n')
+              environment.write(f'ZUPT_WINDOWS_INSTALLER_WORK={work}\n')
+          PY
+      - name: Build, install and verify the Rust Windows GUI installer
+        if: runner.os == 'Windows'
+        timeout-minutes: 20
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $installation = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if ($LASTEXITCODE -ne 0 -or -not $installation) { throw 'MSVC installation not found' }
+          & "$installation\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+          $product = Join-Path $env:ZUPT_WINDOWS_INSTALLER_WORK 'product'
+          $negative = Join-Path $env:ZUPT_WINDOWS_INSTALLER_WORK 'prerequisite-test'
+          & ./scripts/build-rust-gui-windows.ps1 -OutputDirectory $product -PrerequisiteTestOutputDirectory $negative
+          if (-not $?) { throw 'Windows GUI installer build failed' }
+          $header = [IO.File]::ReadAllText((Join-Path $env:GITHUB_WORKSPACE 'include/zupt.h'))
+          if ($header -notmatch '(?m)^#define ZUPT_VERSION_STRING "([0-9.]+)"\s*$') { throw 'Source version is missing' }
+          $filename = "ZUPT-Setup-$($Matches[1]).exe"
+          $installer = Join-Path $product $filename
+          $negativeInstaller = Join-Path $negative $filename
+          $installerHash = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash
+          $negativeHash = (Get-FileHash -LiteralPath $negativeInstaller -Algorithm SHA256).Hash
+          & ./tests/test_windows_gui_installer.ps1 -Installer $installer -InstallerSha256 $installerHash `
+            -PrerequisiteTestInstaller $negativeInstaller -PrerequisiteTestInstallerSha256 $negativeHash `
+            -RuntimeNotices $env:ZUPT_WINDOWS_RUNTIME_NOTICES_DIR
+          if (-not $?) { throw 'Windows GUI installer checks failed' }
+          exit 0
+      - name: Linux raw disk I/O on owned loop images
+        if: runner.os == 'Linux'
+        timeout-minutes: 6
+        run: |
+          set -euo pipefail
+          python3 -B tests/test_linux_virtual_disk_harness.py
+          sudo --non-interactive env \
+            GITHUB_ACTIONS="$GITHUB_ACTIONS" \
+            RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" \
+            python3 -B tests/test_linux_virtual_disk.py \
+            "$ZUPT_NATIVE_GUI_WORK/target/debug/zupt"
+      - name: Build and verify the full portable Rust GUI source on Linux
+        if: runner.os == 'Linux'
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          work=$ZUPT_NATIVE_GUI_WORK
+          export ZUPT_BIN="$work/target/debug/zupt"
+          export LD_LIBRARY_PATH="$(qmake -query QT_INSTALL_LIBS)${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          version=$(sed -n 's/^#define ZUPT_VERSION_STRING "\([^" ]*\)".*/\1/p' include/zupt.h)
+          test -n "$version"
+          DIST_DIR="$work/portable" bash packaging/build-portable-gui.sh
+          extract="$work/portable/zupt-gui-$version-portable.extracted/zupt-gui-$version-portable"
+          cargo build --locked --offline --release --jobs 2 \
+            --manifest-path "$extract/rust/gui/Cargo.toml" \
+            --target-dir "$extract/build/rust" --features desktop --bin zupt-gui
+          bash "$extract/zupt-gui.sh" --version
+          bash "$extract/zupt-gui.sh" --selftest
+          (cd "$work/portable" && sha256sum --check "zupt-gui-$version-portable.zupt.sha256")

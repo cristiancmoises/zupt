@@ -8,9 +8,12 @@ import sys
 import tempfile
 
 # Add path so we can import without installing
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-os.environ.setdefault("ZUPTSDK_LIBRARY",
-    os.path.join(os.path.dirname(__file__), "..", "..", "build", "libzuptsdk.so.1"))
+sys.path.insert(
+    0,
+    os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "..", "bindings", "python"
+    ),
+)
 
 import zuptsdk
 

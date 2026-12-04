@@ -3950,7 +3950,10 @@ zupt_error_t read_enc_header(FILE *f, zupt_archive_header_t *hdr, zupt_options_t
             free(eb.payload);
             return ZUPT_ERR_AUTH_FAIL;
         }
-        if (eb.compressed_size < 52) { free(eb.payload); return ZUPT_ERR_CORRUPT; }
+        /* Only the exact historical salt/nonce/iteration layout is untyped.
+         * A newer recipient envelope must not feed ciphertext to PBKDF2 as
+         * an iteration count when opened with a password. */
+        if (eb.compressed_size != 52) { free(eb.payload); return ZUPT_ERR_CORRUPT; }
         uint8_t salt[32], nonce[16]; uint32_t iter;
         memcpy(salt, eb.payload, 32);
         memcpy(nonce, eb.payload + 32, 16);

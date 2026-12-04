@@ -2,8 +2,11 @@ Package: zupt-gui
 Version: 5.2.10
 Section: utils
 Priority: optional
-Architecture: all
-Depends: python3 (>= 3.9), python3-pyqt6 | python3-pyside6.qtwidgets, zupt (= 5.2.10)
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, zupt (= ${binary:Version}), qt6-qpa-plugins,
+ qml6-module-qtqml, qml6-module-qtqml-models, qml6-module-qtqml-workerscript,
+ qml6-module-qtquick, qml6-module-qtquick-controls, qml6-module-qtquick-dialogs,
+ qml6-module-qtquick-layouts, qml6-module-qtquick-templates, qml6-module-qtquick-window
 Maintainer: Cristian Cezar Moisés <sac@securityops.co>
 Homepage: https://github.com/cristiancmoises/zupt
 Description: Qt graphical interface for the ZUPT backup utility
