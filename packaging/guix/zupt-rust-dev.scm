@@ -16,7 +16,7 @@
              (gnu packages qt))
 
 (define %zupt-rust-version "5.2.10")
-(define %zupt-rust-revision "5629fe0f8575e9cf8a8fecce183c77104a0b865f")
+(define %zupt-rust-revision "f63172cb1bc63607e8770dee4ef483e1747d97dd")
 (define %zupt-rust-origin
   (origin
     (method url-fetch)
@@ -25,7 +25,7 @@
           %zupt-rust-revision))
     (file-name (string-append "zupt-" %zupt-rust-revision ".tar.gz"))
     (sha256
-     (base32 "07qdz005fipd5hgmkkxci28myc3bf714mb4vw4hp24309dfxnqk8"))))
+     (base32 "1r7n47n24bz1x4g5cxp74v0rb6v0xpfy5y5z0q674pvv86k9mb2k"))))
 
 (define %rust-toolchain-inputs
   (list (list "rust" rust)
@@ -118,8 +118,8 @@ package and full reference checks remain available separately.")
                 (let ((sh (search-input-file
                            (append (or native-inputs '()) (or inputs '()))
                            "/bin/sh")))
-                  ;; The installer check executes its freshly generated GUI.
-                  (substitute* "tests/test_rust_gui_install.sh"
+                  ;; Both tests create executable shell fixtures after unpacking.
+                  (substitute* '("tests/test_rust_gui_install.sh" "rust/gui/src/discovery.rs")
                     (("#!/bin/sh") (string-append "#!" sh)))))))
           (add-before 'build 'set-native-rust-qt-environment
             (lambda* (#:key inputs native-inputs #:allow-other-keys)

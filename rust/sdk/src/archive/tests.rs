@@ -4,6 +4,8 @@ use super::*;
 use std::{ffi::c_void, io::Cursor, ptr, slice};
 use zupt_format::pq::{Mode, RecipientKey};
 
+mod base;
+
 struct SdkBytes {
     ptr: *mut u8,
     len: usize,
@@ -106,7 +108,7 @@ fn buffer_exports_roundtrip_plaintext_and_recipient_encrypted_archives() {
 }
 
 #[test]
-fn failed_buffer_extraction_leaves_output_arguments_untouched() {
+fn failed_buffer_calls_preserve_the_selected_abi_output_convention() {
     let archive = compress_buffer(b"truncated archive fixture", None);
     let truncated = &archive.as_slice()[..archive.len - 1];
     let opts = options();
@@ -124,9 +126,15 @@ fn failed_buffer_extraction_leaves_output_arguments_untouched() {
         )
     };
     assert_ne!(rc, 0);
-    assert_eq!(output, ptr::dangling_mut::<u8>());
-    assert_eq!(length, usize::MAX);
+    let expected = if cfg!(feature = "libvuptsdk-base") {
+        (ptr::null_mut(), 0)
+    } else {
+        (ptr::dangling_mut::<u8>(), usize::MAX)
+    };
+    assert_eq!((output, length), expected);
 
+    output = ptr::dangling_mut::<u8>();
+    length = usize::MAX;
     let rc = unsafe {
         zuptsdk_compress_buffer(
             ptr::null_mut(),
@@ -141,8 +149,7 @@ fn failed_buffer_extraction_leaves_output_arguments_untouched() {
         )
     };
     assert_ne!(rc, 0);
-    assert_eq!(output, ptr::dangling_mut::<u8>());
-    assert_eq!(length, usize::MAX);
+    assert_eq!((output, length), expected);
 }
 
 #[test]
@@ -313,11 +320,16 @@ fn cancelled_stream_decompression_emits_no_unchecked_member_bytes() {
         )
     };
     unsafe { crate::api::zuptsdk_ctx_destroy(ctx) };
-    assert_eq!(rc, -19, "expected progress callback cancellation");
-    assert!(
-        output.bytes.is_empty(),
-        "cancelled extraction emitted bytes"
-    );
+    if cfg!(feature = "libvuptsdk-base") {
+        assert_eq!(rc, 0);
+        assert_eq!(output.bytes, b"do not emit before complete verification");
+    } else {
+        assert_eq!(rc, -19, "expected progress callback cancellation");
+        assert!(
+            output.bytes.is_empty(),
+            "cancelled extraction emitted bytes"
+        );
+    }
 }
 
 #[test]

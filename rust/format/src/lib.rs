@@ -113,6 +113,31 @@ impl LegacyDiskIntegrity {
 }
 
 impl UnverifiedMetadata {
+    /// Validate the header of an explicitly trusted trailerless v1.0–1.4
+    /// archive. A present trailer always belongs to the normal verified reader.
+    #[cfg(feature = "trusted-legacy-reader")]
+    pub fn is_trusted_legacy_layout(&self) -> io::Result<bool> {
+        if self.integrity_trailer.is_some() {
+            return Ok(false);
+        }
+        let encrypted = self.flags & 1 != 0;
+        let solid = self.flags & 2 != 0;
+        let disk = self.flags & 64 != 0;
+        let dedup = self.flags & 128 != 0;
+        // MULTITHREADED and FORMAT_STABLE are informational. Only encryption
+        // may select PQ_HYBRID or the historical AAD_SEQ block MAC transcript.
+        let allowed = 2 | 4 | 16 | 64 | 128 | if encrypted { 1 | 8 | 256 } else { 0 };
+        if self.minor_version > 4
+            || self.flags & !allowed != 0
+            || (!encrypted && self.encryption_header_offset != 0)
+            || (solid && (disk || dedup))
+            || (encrypted && dedup)
+        {
+            return Err(invalid("unsupported trusted legacy archive layout"));
+        }
+        Ok(true)
+    }
+
     /// Return format-level legacy disk integrity indicators from the header.
     pub const fn legacy_disk_integrity(&self) -> LegacyDiskIntegrity {
         LegacyDiskIntegrity::from_flags(self.flags)
@@ -218,13 +243,13 @@ fn read_wire(input: &mut (impl Read + Seek)) -> io::Result<WireMetadata> {
 }
 
 impl WireMetadata {
-    fn decode(self) -> UnverifiedMetadata {
+    fn decode(&self) -> UnverifiedMetadata {
         let Self {
             header,
             footer,
             integrity_trailer,
         } = self;
-        let fields = info::Header::decode(&header);
+        let fields = info::Header::decode(header);
         UnverifiedMetadata {
             minor_version: fields.minor_version,
             flags: fields.flags,
@@ -235,7 +260,7 @@ impl WireMetadata {
             index_offset: u64::from_le_bytes(footer[..8].try_into().unwrap()),
             total_blocks: u64::from_le_bytes(footer[8..16].try_into().unwrap()),
             archive_checksum: u64::from_le_bytes(footer[16..24].try_into().unwrap()),
-            integrity_trailer,
+            integrity_trailer: *integrity_trailer,
         }
     }
 }

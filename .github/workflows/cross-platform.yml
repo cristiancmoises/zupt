@@ -113,6 +113,10 @@ jobs:
           cargo test --locked --offline --manifest-path rust/sdk/Cargo.toml --all-targets
           cargo fmt --manifest-path rust/sdk/Cargo.toml --check
           cargo clippy --locked --offline --manifest-path rust/sdk/Cargo.toml --all-targets -- -D warnings
+      - name: Rust libvuptsdk base profile policy tests
+        run: |
+          cargo test --locked --offline --manifest-path rust/sdk/Cargo.toml --features libvuptsdk-base --all-targets
+          cargo clippy --locked --offline --manifest-path rust/sdk/Cargo.toml --features libvuptsdk-base --all-targets -- -D warnings
       - name: macOS C callers against the Rust SDK
         if: runner.os == 'macOS'
         run: |
@@ -384,6 +388,10 @@ jobs:
             & cargo +1.93.0 clippy --locked --offline --jobs 2 --manifest-path $manifest --all-targets -- -D warnings
             if ($LASTEXITCODE -ne 0) { throw "Rust warnings failed: $manifest" }
           }
+          & cargo +1.93.0 test --locked --offline --jobs 2 --manifest-path rust/sdk/Cargo.toml --features libvuptsdk-base --all-targets
+          if ($LASTEXITCODE -ne 0) { throw 'Rust libvuptsdk base profile tests failed' }
+          & cargo +1.93.0 clippy --locked --offline --jobs 2 --manifest-path rust/sdk/Cargo.toml --features libvuptsdk-base --all-targets -- -D warnings
+          if ($LASTEXITCODE -ne 0) { throw 'Rust libvuptsdk base profile warnings failed' }
           & cargo +1.93.0 test --locked --offline --jobs 2 --manifest-path rust/format/Cargo.toml -p zupt-linux-io --lib
           if ($LASTEXITCODE -ne 0) { throw 'Native Windows filesystem tests failed' }
           $products = Join-Path $PWD 'out/native-rust'

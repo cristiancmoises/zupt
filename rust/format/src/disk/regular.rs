@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! macOS disk images, with staged regular outputs and verified raw-device restores.
 use crate::{
-    password::PasswordKeyring,
-    store::restore_disk_image,
+    password::{EncryptedBlocks, PasswordKeyring},
+    store::restore_disk_blocks,
     writer::{disk_image_label, write_disk_image, DiskEncryption, DiskImageSummary, WriteOptions},
 };
 use std::{
@@ -313,8 +313,8 @@ fn snapshot(input: &mut Input, mut copy: File) -> io::Result<File> {
 
 fn unlock_disk(
     input: &mut File,
-    unlock: impl FnOnce(&mut File) -> io::Result<Option<PasswordKeyring>>,
-) -> io::Result<Option<PasswordKeyring>> {
+    unlock: impl FnOnce(&mut File) -> io::Result<Option<EncryptedBlocks>>,
+) -> io::Result<Option<EncryptedBlocks>> {
     if crate::read_metadata(input)?.flags & 64 == 0 {
         return Err(invalid("archive does not contain a disk image"));
     }
@@ -330,6 +330,27 @@ pub fn restore(
     credential: Option<&Metadata>,
     policy: OutputPolicy,
     unlock: impl FnOnce(&mut File) -> io::Result<Option<PasswordKeyring>>,
+    before_publish: impl FnOnce(u64) -> io::Result<()>,
+) -> io::Result<DiskImageSummary> {
+    restore_with_blocks(
+        archive_path,
+        target,
+        allow_legacy,
+        credential,
+        policy,
+        |input| unlock(input).map(|key| key.map(PasswordKeyring::into_blocks)),
+        before_publish,
+    )
+}
+
+/// Restore from verified encrypted blocks, or a caller-trusted legacy source.
+pub fn restore_with_blocks(
+    archive_path: &Path,
+    target: &Path,
+    allow_legacy: bool,
+    credential: Option<&Metadata>,
+    policy: OutputPolicy,
+    unlock: impl FnOnce(&mut File) -> io::Result<Option<EncryptedBlocks>>,
     before_publish: impl FnOnce(u64) -> io::Result<()>,
 ) -> io::Result<DiskImageSummary> {
     let mut source = open_input(archive_path, credential, false)?;
@@ -372,7 +393,7 @@ pub fn restore(
     }
     let mut staged = output.staged_file()?;
     let mut writer = BufWriter::new(staged.file_mut());
-    let summary = restore_disk_image(&mut snapshot, &mut writer, allow_legacy, key.as_ref())?;
+    let summary = restore_disk_blocks(&mut snapshot, &mut writer, allow_legacy, key.as_ref())?;
     writer.flush()?;
     drop(writer);
     before_publish(summary.size)?;

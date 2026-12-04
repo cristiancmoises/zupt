@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Windows regular disk images with handle-based alias checks and publication.
 use crate::{
-    password::PasswordKeyring,
-    store::restore_disk_image,
+    password::{EncryptedBlocks, PasswordKeyring},
+    store::restore_disk_blocks,
     writer::{
         disk_image_label, write_disk_image, write_disk_image_with_size, DiskEncryption,
         DiskImageSummary, WriteOptions,
@@ -167,6 +167,27 @@ pub fn restore(
     unlock: impl FnOnce(&mut File) -> io::Result<Option<PasswordKeyring>>,
     before_publish: impl FnOnce(u64) -> io::Result<()>,
 ) -> io::Result<DiskImageSummary> {
+    restore_with_blocks(
+        archive,
+        target,
+        allow_legacy,
+        credential,
+        policy,
+        |input| unlock(input).map(|key| key.map(PasswordKeyring::into_blocks)),
+        before_publish,
+    )
+}
+
+/// Restore from verified encrypted blocks, or a caller-trusted legacy source.
+pub fn restore_with_blocks(
+    archive: &Path,
+    target: &Path,
+    allow_legacy: bool,
+    credential: Option<&FileIdentity>,
+    policy: OutputPolicy,
+    unlock: impl FnOnce(&mut File) -> io::Result<Option<EncryptedBlocks>>,
+    before_publish: impl FnOnce(u64) -> io::Result<()>,
+) -> io::Result<DiskImageSummary> {
     let mut input = Input::open(archive, credential)?;
     let destination = FileDestination::new(target)?;
     let mode = output_mode(&destination, policy, Some(input.identity), credential)?;
@@ -189,7 +210,7 @@ pub fn restore(
     let key = unlock(&mut snapshot)?;
     destination.publish(mode, |output| {
         let mut output = BufWriter::new(output);
-        let summary = restore_disk_image(&mut snapshot, &mut output, allow_legacy, key.as_ref())?;
+        let summary = restore_disk_blocks(&mut snapshot, &mut output, allow_legacy, key.as_ref())?;
         output.flush()?;
         before_publish(summary.size)?;
         input.verify(archive)?;

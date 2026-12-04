@@ -242,10 +242,15 @@ pub unsafe extern "C" fn zuptsdk_secure_buf_get(
     len: *mut usize,
 ) -> i32 {
     guard(|| {
-        let buf = required(buf)?;
         if out.is_null() || len.is_null() {
             return Err(invalid("null output pointer or length"));
         }
+        #[cfg(feature = "libvuptsdk-base")]
+        {
+            out.write(ptr::null_mut());
+            len.write(0);
+        }
+        let buf = required(buf)?;
         out.write(buf.data.as_ptr());
         len.write(buf.len);
         Ok(())

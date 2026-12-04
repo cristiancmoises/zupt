@@ -255,8 +255,31 @@ recipe. Verify the recipe source URL,
 checksum and exact signed source commit, then build and test it with the
 target package manager.
 
-For the development build, the Guix and Nix recipes pin the Rust source
-revision and archive digest. The Guix entry point selects the Qt desktop GUI
+The Rust development recipes for Arch, Homebrew, Guix and Nix pin the same
+source archive at commit `f63172cb1bc63607e8770dee4ef483e1747d97dd`.
+The Arch and Homebrew development packages install the Rust CLI and C ABI SDK,
+including the bundled dependency notices. Their development package versions
+append the short source revision to the CLI version. The signed v5.2.10
+release recipes remain available separately.
+
+On x86_64 Arch Linux, install the PKGBUILD dependencies and build the package.
+
+```sh
+cd packaging/aur/zupt-rust-dev
+makepkg --cleanbuild
+```
+
+For Homebrew, put the formula in a local tap. From the repository root,
+create the tap once, then install and test its source build.
+
+```sh
+brew tap-new local/zupt-dev
+install -m 0644 packaging/homebrew/zupt-rust-dev.rb "$(brew --repo local/zupt-dev)/Formula/zupt-rust-dev.rb"
+brew install --build-from-source local/zupt-dev/zupt-rust-dev
+brew test local/zupt-dev/zupt-rust-dev
+```
+
+The Guix entry point selects the Qt desktop GUI
 and includes its matching Rust CLI. From the repository root, build the store
 output with `guix build -f packaging/guix/zupt.scm`.
 

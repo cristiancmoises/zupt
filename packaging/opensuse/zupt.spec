@@ -28,6 +28,7 @@ BuildRequires:  bash
 BuildRequires:  cargo >= 1.93
 BuildRequires:  coreutils
 BuildRequires:  diffutils
+BuildRequires:  fdupes
 BuildRequires:  file
 BuildRequires:  findutils
 BuildRequires:  gawk
@@ -74,6 +75,7 @@ bash scripts/check-source-only.sh --tree .
     BINDIR=%{_bindir} \
     MANDIR=%{_mandir}
 bash scripts/install-rust-licenses.sh "%{buildroot}%{_datadir}/licenses/%{name}/rust"
+%fdupes "%{buildroot}%{_datadir}/licenses/%{name}/rust"
 
 %files
 %license LICENSE LICENSE-AGPL-3.0 LICENSE-GPL-3.0 LICENSE-BSD-2-Clause LICENSE-BSD-3-Clause LICENSE-CC0-1.0 NOTICE THIRD-PARTY-NOTICES.md

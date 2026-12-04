@@ -10,12 +10,15 @@ publish = false
 name = "zuptsdk"
 crate-type = ["staticlib"]
 
+[features]
+libvuptsdk-base = ["zupt-format/trusted-legacy-reader"]
+
 [dependencies]
 zupt-format = { path = "../format" }
 libc = { version = "=0.2.191", default-features = false }
 zeroize = { path = "../vendor/zeroize-1.9.0", default-features = false, features = ["alloc"] }
 
-[target.'cfg(windows)'.dependencies]
+[target.'cfg(any(unix, windows))'.dependencies]
 zupt-linux-io = { path = "../format/linux-io" }
 
 [patch.crates-io]

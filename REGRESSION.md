@@ -8,8 +8,9 @@ Historical signed C releases retain their original provenance.
 ## Archive engine and CLI
 
 Downstream consumers: the in-tree C ABI SDK, Qt GUI, package builders and
-`zupt-web` CLI adapter. Android and the independent `libvuptsdk` exchange archive
-data but do not currently link this Rust engine.
+`zupt-web` CLI adapter. Android's candidate native decoder uses selected Rust
+codec modules. The independent `libvuptsdk` candidate links the Rust base profile;
+its existing release and full SDK bindings remain separate consumers.
 
 Dependency evidence: `rust/sdk/Cargo.toml`, `rust/gui/src/discovery.rs`, the
 `app.py` subprocess calls in `zupt-web`, and the source/version records in each
@@ -60,6 +61,26 @@ Dependency evidence: `libvuptsdk/UPSTREAM.json`, its public headers, export maps
 build rules and binding loaders. Preserve the 16 GiB default extraction limit,
 configurable lower limits, explicit legacy-no-AIT permission and allocator
 contracts when replacing its engine.
+
+The optional `libvuptsdk-base` Cargo feature supplies the independent base
+version and policy setters. It leaves the default in-tree SDK ABI unchanged.
+The trusted legacy reader accepts missing integrity trailers only on historical
+1.0–1.4 layouts. This deliberately rejects stripped modern archives even when
+the old C base reader's legacy opt-in would accept them. Present invalid
+trailers must fail; opting in does not authenticate historical metadata.
+
+Core profile acceptance on Linux, macOS and Windows:
+
+```sh
+cargo test --locked --offline --manifest-path rust/sdk/Cargo.toml --features libvuptsdk-base --all-targets
+cargo clippy --locked --offline --manifest-path rust/sdk/Cargo.toml --features libvuptsdk-base --all-targets -- -D warnings
+```
+
+These unit checks do not establish the downstream SONAME, 57 versioned exports,
+allocator contract or compatibility of the full SDK's additional entry points.
+On Linux, `make test-rust-sdk-base` builds the base profile separately, checks
+the original ELF symbol map and SONAME, and runs shared and static C callers
+with a counted allocator. It also runs as part of `make test-rust-sdk`.
 
 Acceptance commands in that repository:
 

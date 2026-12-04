@@ -486,7 +486,7 @@ jobs:
             zypper --non-interactive remove busybox-gawk
           fi
           zypper --non-interactive install --no-recommends \
-            bash binutils cargo cpio coreutils diffutils file findutils gawk gcc git-core grep gzip \
+            bash binutils cargo cpio coreutils diffutils fdupes file findutils gawk gcc git-core grep gzip \
             libxml2-tools make osc obs-service-obs_scm obs-service-recompress \
             obs-service-tar python3-base rpm-build rpmlint rust sed \
             shadow spec-cleaner tar unzip util-linux

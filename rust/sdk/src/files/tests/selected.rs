@@ -78,18 +78,23 @@ fn exported_extraction_pins_selected_alias_and_honors_late_cancellation() -> io:
     };
 
     symlink(&other, &state.replacement)?;
-    assert_eq!(extract(&mut state), -19);
-    assert!(state.retargeted);
-    assert!(!selected.join("nested").exists());
-    assert!(!other.join("nested").exists());
-
-    symlink(&selected, &state.replacement)?;
-    fs::rename(&state.replacement, &state.alias)?;
-    symlink(&other, &state.replacement)?;
-    state.cancel = false;
-    state.retargeted = false;
-    assert_eq!(extract(&mut state), 0);
-    assert!(state.retargeted);
+    if cfg!(feature = "libvuptsdk-base") {
+        assert_eq!(extract(&mut state), 0);
+        assert!(!state.retargeted);
+        fs::rename(&state.replacement, &state.alias)?;
+    } else {
+        assert_eq!(extract(&mut state), -19);
+        assert!(state.retargeted);
+        assert!(!selected.join("nested").exists());
+        assert!(!other.join("nested").exists());
+        symlink(&selected, &state.replacement)?;
+        fs::rename(&state.replacement, &state.alias)?;
+        symlink(&other, &state.replacement)?;
+        state.cancel = false;
+        state.retargeted = false;
+        assert_eq!(extract(&mut state), 0);
+        assert!(state.retargeted);
+    }
     assert_eq!(fs::read(selected.join("nested/member"))?, data);
     assert!(!other.join("nested").exists());
 

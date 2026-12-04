@@ -335,6 +335,8 @@ endif
 test-rust-sdk: rust-sdk-shared
 	$(CARGO) test --locked --offline $(RUST_TARGET_FLAG) --jobs $(RUST_BUILD_JOBS) \
 		--manifest-path rust/sdk/Cargo.toml --target-dir "$(RUST_TARGET_DIR)" --all-targets
+	$(CARGO) test --locked --offline $(RUST_TARGET_FLAG) --jobs $(RUST_BUILD_JOBS) \
+		--manifest-path rust/sdk/Cargo.toml --target-dir "$(RUST_TARGET_DIR)" --features libvuptsdk-base --all-targets
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isdk/include $(LDFLAGS) rust/sdk/tests/abi.c \
 		-L"$(RUST_RELEASE_DIR)" -lzuptsdk $(LDLIBS) -o "$(RUST_RELEASE_DIR)/test_sdk_abi"
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isdk/include $(LDFLAGS) rust/sdk/tests/files.c \
@@ -347,6 +349,31 @@ test-rust-sdk: rust-sdk-shared
 		"$(RUST_RELEASE_DIR)/test_sdk_abi"; \
 		"$(RUST_RELEASE_DIR)/test_sdk_files"; \
 		"$(RUST_RELEASE_DIR)/test_sdk_roundtrip"
+
+# The independent base profile has its own SONAME and versioned export map.
+# Keep its artifacts separate from the default SDK, including under parallel make.
+RUST_BASE_RELEASE_DIR = $(RUST_TARGET_DIR)/base-profile/$(if $(RUST_TARGET),$(RUST_TARGET)/)release
+.PHONY: test-rust-sdk-base
+ifneq ($(findstring linux,$(TARGET_MACHINE)),)
+test-rust-sdk: test-rust-sdk-base
+test-rust-sdk-base: rust-platform
+	$(CARGO) build --locked --offline --release $(RUST_TARGET_FLAG) --jobs $(RUST_BUILD_JOBS) \
+		--manifest-path rust/sdk/Cargo.toml --features libvuptsdk-base --target-dir "$(RUST_TARGET_DIR)/base-profile"
+	$(CC) $(LDFLAGS) -shared -Wl,-z,relro,-z,now,-z,defs -Wl,-soname,libvuptsdk-base.so.2 \
+		-Wl,--version-script=rust/sdk/tests/base/zuptsdk.map -Wl,--whole-archive \
+		"$(RUST_BASE_RELEASE_DIR)/libzuptsdk.a" -Wl,--no-whole-archive \
+		$(SDK_RUST_SYSTEM_LIBS) $(LDLIBS) -o "$(RUST_BASE_RELEASE_DIR)/libvuptsdk-base.so.2"
+	python3 tests/test_rust_base_sdk.py "$(RUST_BASE_RELEASE_DIR)/libvuptsdk-base.so.2" rust/sdk/tests/base/zuptsdk.map
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Isdk/include $(LDFLAGS) rust/sdk/tests/base/base_allocator.c \
+		"$(RUST_BASE_RELEASE_DIR)/libvuptsdk-base.so.2" $(LDLIBS) -o "$(RUST_BASE_RELEASE_DIR)/base_shared"
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Isdk/include $(LDFLAGS) rust/sdk/tests/base/base_allocator.c \
+		"$(RUST_BASE_RELEASE_DIR)/libzuptsdk.a" $(SDK_RUST_SYSTEM_LIBS) $(LDLIBS) -o "$(RUST_BASE_RELEASE_DIR)/base_static"
+	LD_LIBRARY_PATH="$(abspath $(RUST_BASE_RELEASE_DIR))" "$(RUST_BASE_RELEASE_DIR)/base_shared"
+	"$(RUST_BASE_RELEASE_DIR)/base_static"
+else
+test-rust-sdk-base:
+	@echo "The libvuptsdk-base ELF contract requires a native Linux toolchain" >&2; exit 2
+endif
 
 
 audit-rust-sdk: rust-platform
@@ -385,6 +412,8 @@ audit-licenses:
 	             -not -path './build_obj/*' \
 	             -not -path './sdk/build/*' -print); do \
 	    case "$$f" in \
+	        ./rust/sdk/tests/base/base_allocator.c|./rust/sdk/tests/base/zuptsdk.map) \
+	            EXPECTED_ID="Apache-2.0" ;; \
 	        ./src/zupt_mlkem.c) \
 	            EXPECTED_ID="AGPL-3.0-or-later AND CC0-1.0" ;; \
 	        ./src/zupt_x25519.c) \

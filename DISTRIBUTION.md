@@ -43,6 +43,13 @@ retain their original implementation and evidence; do not describe those C
 artifacts as Rust builds. The release requirements below still apply to newly
 proposed artifacts.
 
+Arch and Homebrew have separate development recipes at
+`packaging/aur/zupt-rust-dev/PKGBUILD` and
+`packaging/homebrew/zupt-rust-dev.rb`. They share a fixed source archive with
+the Guix and Nix Rust recipes. Build and installation commands are in
+[INSTALL.md](INSTALL.md#downstream-recipe-validation). The historical Arch
+and Homebrew release recipes continue to identify the signed C source.
+
 ## Historical validation (not 5.2.10 evidence)
 
 Historical releases retain their immutable tags, original formats, signatures

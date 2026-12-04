@@ -265,6 +265,17 @@ pub fn extract_to_selected_dir_with_callbacks(
     on_member: impl FnMut(&crate::index::Entry) -> io::Result<()>,
     on_progress: impl FnMut(u64, u64) -> io::Result<()>,
 ) -> io::Result<crate::store::RestoreSummary> {
+    extract_to_selected_dir_with_blocks(input, path, options.into_blocks(), on_member, on_progress)
+}
+
+/// Restore encrypted blocks using the same staged destination and output quota.
+pub fn extract_to_selected_dir_with_blocks(
+    input: &mut (impl Read + Seek),
+    path: &Path,
+    options: ExtractOptions<'_, crate::password::EncryptedBlocks>,
+    on_member: impl FnMut(&crate::index::Entry) -> io::Result<()>,
+    on_progress: impl FnMut(u64, u64) -> io::Result<()>,
+) -> io::Result<crate::store::RestoreSummary> {
     let destination = Destination::resolve(path)?;
     let mut tree = Tree::new(&destination.parent)?;
     tree.mkdirs(&destination.suffix)?;

@@ -2,9 +2,25 @@
 use super::*;
 pub(super) type Progress = Option<unsafe extern "C" fn(*mut c_void, u64, u64) -> i32>;
 type Log = Option<unsafe extern "C" fn(*mut c_void, i32, *const c_char)>;
+pub(super) const DEFAULT_MAX_DECOMPRESSED: u64 = 16 << 30;
+
+#[derive(Clone, Copy)]
+pub(super) struct ReaderPolicy {
+    pub max_decompressed: u64,
+    pub allow_legacy_no_ait: bool,
+}
+impl Default for ReaderPolicy {
+    fn default() -> Self {
+        Self {
+            max_decompressed: DEFAULT_MAX_DECOMPRESSED,
+            allow_legacy_no_ait: false,
+        }
+    }
+}
 #[derive(Default)]
 pub(super) struct Ctx {
     pub threads: usize,
+    pub reader: ReaderPolicy,
     pub progress: Progress,
     pub progress_ud: *mut c_void,
     log: Log,
@@ -18,6 +34,26 @@ pub unsafe extern "C" fn zuptsdk_ctx_create(out: *mut *mut Ctx) -> i32 {
 #[no_mangle]
 pub unsafe extern "C" fn zuptsdk_ctx_destroy(p: *mut Ctx) {
     destroy(p)
+}
+#[cfg(feature = "libvuptsdk-base")]
+#[no_mangle]
+pub unsafe extern "C" fn zuptsdk_ctx_set_max_decompressed(ctx: *mut Ctx, n: u64) -> i32 {
+    guard(|| {
+        required_mut(ctx)?.reader.max_decompressed = n;
+        Ok(())
+    })
+}
+#[cfg(feature = "libvuptsdk-base")]
+#[no_mangle]
+pub unsafe extern "C" fn zuptsdk_ctx_set_allow_legacy_no_ait(ctx: *mut Ctx, allow: i32) -> i32 {
+    guard(|| {
+        let policy = &mut required_mut(ctx)?.reader;
+        if !matches!(allow, 0 | 1) {
+            return Err(invalid("legacy AIT opt-in must be 0 or 1"));
+        }
+        policy.allow_legacy_no_ait = allow == 1;
+        Ok(())
+    })
 }
 #[no_mangle]
 pub unsafe extern "C" fn zuptsdk_ctx_set_threads(ctx: *mut Ctx, n: i32) -> i32 {
@@ -52,7 +88,7 @@ pub unsafe extern "C" fn zuptsdk_ctx_set_log_callback(
 ) -> i32 {
     guard(|| {
         let ctx = required_mut(ctx)?;
-        if !(0..=3).contains(&level) {
+        if !cfg!(feature = "libvuptsdk-base") && !(0..=3).contains(&level) {
             return Err(invalid("bad log level"));
         }
         ctx.log = cb;
@@ -63,7 +99,7 @@ pub unsafe extern "C" fn zuptsdk_ctx_set_log_callback(
 }
 pub(super) unsafe fn operation(ctx: *const Ctx, call: impl FnOnce() -> Result<()>) -> i32 {
     let rc = guard(call);
-    if rc != 0 {
+    if rc != 0 && !cfg!(feature = "libvuptsdk-base") {
         if let Some(Ctx {
             log: Some(log),
             log_ud,
@@ -96,7 +132,7 @@ impl Default for Options {
             block: 0,
             dedup: false,
             solid: false,
-            max_decompressed: 16 << 30,
+            max_decompressed: DEFAULT_MAX_DECOMPRESSED,
         }
     }
 }

@@ -3,6 +3,7 @@
 
 """Run the real CI recipe check without contacting a forge."""
 
+import base64
 import os
 import subprocess
 import tempfile
@@ -211,6 +212,51 @@ shutil.copyfile("download.tar.gz", args[args.index("--output") + 1])
         )
         result = self.run_check()
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+
+
+class RustDevelopmentRecipes(unittest.TestCase):
+    def test_four_recipes_and_build_plan_pin_the_same_source_archive(self):
+        revision = "f63172cb1bc63607e8770dee4ef483e1747d97dd"
+        sha = "53ac9aa6417b5f720c06bff8e2dded609b95c126e776561ee9e12f22ec21f6e4"
+        url = f"https://codeload.github.com/cristiancmoises/zupt/tar.gz/{revision}"
+        archive = f"zupt-{revision}.tar.gz"
+        aur = ROOT / "packaging/aur/zupt-rust-dev/PKGBUILD"
+        values = subprocess.check_output(
+            [
+                "bash",
+                "-eu",
+                "-c",
+                'source "$1"; printf "%s\\n" "${source[@]}" "${sha256sums[@]}"',
+                "bash",
+                str(aur),
+            ],
+            text=True,
+        ).splitlines()
+        self.assertEqual(values, [f"{archive}::{url}", sha])
+
+        brew = (ROOT / "packaging/homebrew/zupt-rust-dev.rb").read_text()
+        self.assertIn(f'url "{url}"', brew)
+        self.assertIn(f'sha256 "{sha}"', brew)
+
+        nix = (ROOT / "packaging/nix/flake.nix").read_text()
+        digest = bytes.fromhex(sha)
+        self.assertIn(f'revision = "{revision}";', nix)
+        self.assertIn(
+            'url = "https://codeload.github.com/cristiancmoises/zupt/tar.gz/${revision}";',
+            nix,
+        )
+        self.assertIn(f'hash = "sha256-{base64.b64encode(digest).decode()}";', nix)
+
+        guix = (ROOT / "packaging/guix/zupt-rust-dev.scm").read_text()
+        alphabet = "0123456789abcdfghijklmnpqrsvwxyz"
+        number = int.from_bytes(digest, "little")
+        base32 = "".join(
+            alphabet[(number >> bit) & 31] for bit in reversed(range(0, 256, 5))
+        )
+        self.assertIn(f'(define %zupt-rust-revision "{revision}")', guix)
+        self.assertIn(f'(base32 "{base32}")', guix)
+        plan = (ROOT / "packaging/guix/ci/plan.scm").read_text()
+        self.assertIn(f'(source "zupt-{revision}")', plan)
 
 
 if __name__ == "__main__":

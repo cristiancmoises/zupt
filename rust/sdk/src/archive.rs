@@ -118,10 +118,15 @@ fn member(name: &Path, path: PathBuf) -> Result<StoreInput> {
         path,
     })
 }
-fn output_ready(out: *mut *mut u8, size: *mut usize) -> Result<()> {
+unsafe fn output_ready(out: *mut *mut u8, size: *mut usize) -> Result<()> {
     if out.is_null() || size.is_null() {
         Err(invalid("null output pointer or length"))
     } else {
+        #[cfg(feature = "libvuptsdk-base")]
+        {
+            out.write(ptr::null_mut());
+            size.write(0);
+        }
         Ok(())
     }
 }
@@ -256,7 +261,7 @@ impl Write for BufferWriter<'_> {
     }
 }
 fn extract(ops: &Ops<'_>, input: &mut (impl Read + Seek)) -> Result<Zeroizing<Vec<u8>>> {
-    let key = ops.authenticate(input)?;
+    let key = ops.read_key(input)?;
     let data = RefCell::new(Zeroizing::new(Vec::new()));
     let mut opened = false;
     let mut limit = false;
@@ -267,7 +272,7 @@ fn extract(ops: &Ops<'_>, input: &mut (impl Read + Seek)) -> Result<Zeroizing<Ve
                 "single-file archive required",
             ));
         }
-        if ops.opts.max_decompressed != 0 && entry.original_size > ops.opts.max_decompressed {
+        if ops.reader.max_decompressed != 0 && entry.original_size > ops.reader.max_decompressed {
             limit = true;
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
@@ -283,8 +288,13 @@ fn extract(ops: &Ops<'_>, input: &mut (impl Read + Seek)) -> Result<Zeroizing<Ve
     };
     ops.progress(0, 0)?;
     let result = match &key {
-        Some(key) => zupt_format::store::restore_with_password(input, open, key),
-        None => zupt_format::store::restore_with_policy(input, open, ops.threads, false),
+        Some(key) => zupt_format::store::restore_with_blocks(input, open, key),
+        None => zupt_format::store::restore_with_policy(
+            input,
+            open,
+            ops.threads,
+            ops.reader.allow_legacy_no_ait,
+        ),
     };
     if limit {
         return Err(Error::new(-17, "decompressed size exceeds limit"));
@@ -415,10 +425,10 @@ pub unsafe extern "C" fn zuptsdk_verify(
                 failure = r.err();
             }
         };
-        if let Some(key) = ops.authenticate(&mut archive)? {
+        if let Some(key) = ops.read_key(&mut archive)? {
             key.test_archive(&mut archive, report)?;
         } else {
-            zupt_format::test_archive(&mut archive, false, report)?;
+            zupt_format::test_archive(&mut archive, ops.reader.allow_legacy_no_ait, report)?;
         }
         if let Some(err) = failure {
             return Err(err.into());

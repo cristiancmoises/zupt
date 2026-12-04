@@ -680,7 +680,8 @@
             (copy-file path dest)))
         (append
          '("scripts/check-source-only.sh" "tests/test_source_only.sh"
-           "tests/test_rust_gui_install.sh" "rust/format/tests/source-data.tsv"
+           "tests/test_rust_gui_install.sh" "rust/gui/src/discovery.rs"
+           "rust/format/tests/source-data.tsv"
            "rust/format/tests/fixtures/ctx-literals.bin")
          (map (lambda (hash)
                 (string-append "rust/vendor/hmac-0.13.0/tests/data/hmac_"
@@ -701,6 +702,8 @@
                  (error "unpatched generated fixture interpreter" script)))))
           (list (list "tests/test_source_only.sh" "#!/usr/bin/env bash"
                       (string-append "#!" shell "/bin/bash"))
+                (list "rust/gui/src/discovery.rs" "#!/bin/sh"
+                      (string-append "#!" shell "/bin/sh"))
                 (list "tests/test_rust_gui_install.sh" "#!/bin/sh"
                       (string-append "#!" shell "/bin/sh"))))
          (invoke "env" "GIT_CONFIG_GLOBAL=/dev/null" "GIT_CONFIG_NOSYSTEM=1"
@@ -710,12 +713,12 @@
              (string=? (origin-uri rust-origin)
                        (string-append
                         "https://codeload.github.com/cristiancmoises/zupt/tar.gz/"
-                        "5629fe0f8575e9cf8a8fecce183c77104a0b865f"))
+                        "f63172cb1bc63607e8770dee4ef483e1747d97dd"))
              (string=? (origin-file-name rust-origin)
-                       "zupt-5629fe0f8575e9cf8a8fecce183c77104a0b865f.tar.gz")
+                       "zupt-f63172cb1bc63607e8770dee4ef483e1747d97dd.tar.gz")
              (string=? (bytevector->nix-base32-string
                         (content-hash-value (origin-hash rust-origin)))
-                       "07qdz005fipd5hgmkkxci28myc3bf714mb4vw4hp24309dfxnqk8"))
+                       "1r7n47n24bz1x4g5cxp74v0rb6v0xpfy5y5z0q674pvv86k9mb2k"))
   (error "Rust Guix packages do not share the reviewed, fixed source archive"))
 
 (unless (and (member "rust" (map input-package-name

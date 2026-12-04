@@ -14,7 +14,7 @@ use std::{
     ptr, slice,
 };
 use zupt_format::{
-    password::{KdfLimits, PasswordKdf, PasswordKeyring},
+    password::{EncryptedBlocks, KdfLimits, PasswordKdf},
     pq::RecipientKey,
     writer::{Compression, DiskEncryption, Layout, WriteOptions},
 };
@@ -152,7 +152,11 @@ pub extern "C" fn zuptsdk_last_error_detail() -> *const c_char {
 }
 #[no_mangle]
 pub extern "C" fn zuptsdk_version_string() -> *const c_char {
-    c"1.0.0".as_ptr()
+    if cfg!(feature = "libvuptsdk-base") {
+        c"2.1.0-base.1".as_ptr()
+    } else {
+        c"1.0.0".as_ptr()
+    }
 }
 #[no_mangle]
 pub extern "C" fn zuptsdk_implementation() -> *const c_char {
@@ -161,8 +165,18 @@ pub extern "C" fn zuptsdk_implementation() -> *const c_char {
 #[no_mangle]
 pub extern "C" fn zuptsdk_version_check(major: i32, minor: i32, patch: i32) -> i32 {
     guard(|| {
-        if (major, minor, patch) > (1, 0, 0) {
-            Err(Error::new(-15, "requested version exceeds 1.0.0"))
+        let version = if cfg!(feature = "libvuptsdk-base") {
+            (2, 1, 0)
+        } else {
+            (1, 0, 0)
+        };
+        if (major, minor, patch) > version {
+            let detail = if cfg!(feature = "libvuptsdk-base") {
+                "requested version exceeds 2.1.0"
+            } else {
+                "requested version exceeds 1.0.0"
+            };
+            Err(Error::new(-15, detail))
         } else {
             Ok(())
         }
@@ -212,6 +226,7 @@ unsafe fn path<'a>(p: *const c_char) -> Result<&'a Path> {
 }
 struct Ops<'a> {
     ctx: Option<&'a Ctx>,
+    reader: api::ReaderPolicy,
     opts: Options,
     pw: Option<&'a [u8]>,
     key: Option<&'a RecipientKey>,
@@ -230,9 +245,15 @@ impl<'a> Ops<'a> {
         if pw.is_some_and(|p| p.len() > 255 || p.contains(&0)) {
             return Err(invalid("password must contain 1 to 255 non-NUL bytes"));
         }
+        let opts = opts.as_ref().copied().unwrap_or_default();
+        let reader = ctx.map(|ctx| ctx.reader).unwrap_or(api::ReaderPolicy {
+            max_decompressed: opts.max_decompressed,
+            ..Default::default()
+        });
         Ok(Self {
             ctx,
-            opts: opts.as_ref().copied().unwrap_or_default(),
+            reader,
+            opts,
             pw,
             key: key.as_ref().map(|k| &k.0),
             threads: ctx.map_or(0, |c| c.threads),
@@ -283,13 +304,33 @@ impl<'a> Ops<'a> {
             DiskEncryption::Plain
         }
     }
-    fn authenticate(&self, input: &mut (impl Read + Seek)) -> Result<Option<PasswordKeyring>> {
+    fn read_key(&self, input: &mut (impl Read + Seek)) -> Result<Option<EncryptedBlocks>> {
         let info = zupt_format::info::read_info(input)?;
         if info.header.major_version != 1 {
             return Err(Error::new(-8, "unsupported archive major version"));
         }
+        #[cfg(feature = "libvuptsdk-base")]
+        let missing_legacy_trailer = self.reader.allow_legacy_no_ait
+            && zupt_format::read_metadata(input)?.is_trusted_legacy_layout()?;
         if info.header.flags & 1 == 0 {
             return Ok(None);
+        }
+        #[cfg(feature = "libvuptsdk-base")]
+        if missing_legacy_trailer {
+            use zupt_format::password::{open_trusted_legacy_blocks, LegacyCredential};
+            let credential = if info.header.flags & 8 != 0 {
+                LegacyCredential::Recipient(
+                    self.key
+                        .ok_or_else(|| Error::new(-13, "recipient key required"))?,
+                )
+            } else {
+                LegacyCredential::Password(
+                    self.pw
+                        .ok_or_else(|| Error::new(-12, "password required"))?,
+                    KdfLimits::STANDARD,
+                )
+            };
+            return Ok(Some(open_trusted_legacy_blocks(input, credential)?));
         }
         let key = if info.header.flags & 8 != 0 {
             let key = self
@@ -302,9 +343,13 @@ impl<'a> Ops<'a> {
                 .ok_or_else(|| Error::new(-12, "password required"))?;
             zupt_format::password::authenticate_with_limits(input, pw, KdfLimits::STANDARD)
         };
-        Ok(Some(key?))
+        Ok(Some(key?.into_blocks()))
     }
     fn progress(&self, done: u64, total: u64) -> Result<()> {
+        // The base prerelease accepts reserved callbacks without invoking them.
+        if cfg!(feature = "libvuptsdk-base") {
+            return Ok(());
+        }
         if let Some(c) = self.ctx {
             if let Some(cb) = c.progress {
                 let done = self.staged_bytes.saturating_add(done);

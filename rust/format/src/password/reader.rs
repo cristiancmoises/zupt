@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-use super::{BlockHeader, PasswordKeyring};
+use super::{BlockHeader, EncryptedBlocks};
 use crate::{
     index::{self, EncodedBlock, Entry, Frame},
     invalid,
@@ -8,8 +8,32 @@ use crate::{
 use std::io::{self, Read, Seek, SeekFrom};
 const LIMIT: usize = 256 << 20;
 
-impl PasswordKeyring {
-    /// Fixed metadata authenticated by this keyring.
+impl super::PasswordKeyring {
+    /// Read the authenticated INDEX and COMMENT after metadata authentication.
+    pub fn read_index(&self, input: &mut (impl Read + Seek)) -> io::Result<Vec<Entry>> {
+        self.0.read_index(input)
+    }
+
+    /// Read the exact historical disk profile with a plaintext index.
+    pub fn read_unverified_legacy_disk_index(
+        &self,
+        input: &mut (impl Read + Seek),
+    ) -> io::Result<Vec<Entry>> {
+        self.0.read_unverified_legacy_disk_index(input)
+    }
+
+    /// Verify this archive after authenticating its fixed metadata.
+    pub fn test_archive(
+        &self,
+        input: &mut (impl Read + Seek),
+        report: impl FnMut(&str, io::Result<()>),
+    ) -> io::Result<TestSummary> {
+        self.0.test_archive(input, report)
+    }
+}
+
+impl EncryptedBlocks {
+    /// Metadata of this source. Historical header/footer fields may be unauthenticated.
     pub fn metadata(&self) -> &crate::UnverifiedMetadata {
         &self.metadata
     }
@@ -103,7 +127,12 @@ impl PasswordKeyring {
                 "legacy disk index requires explicit unverified compatibility API",
             ));
         }
-        let end = input.seek(SeekFrom::End(-64))?;
+        let tail = if meta.integrity_trailer.is_some() {
+            64
+        } else {
+            32
+        };
+        let end = input.seek(SeekFrom::End(-tail))?;
         let comment = if meta.comment_offset != 0 {
             if meta.comment_offset >= meta.index_offset {
                 return Err(invalid("invalid comment boundary"));
@@ -132,6 +161,9 @@ impl PasswordKeyring {
                 u64::MAX,
             )?
             .decode()?;
+        if meta.integrity_trailer.is_none() && input.stream_position()? != end {
+            return Err(invalid("legacy encrypted index does not end at footer"));
+        }
         Ok((
             index::parse(&data, meta.flags & (64 | 2048) == 64)?,
             comment,
@@ -158,9 +190,13 @@ impl PasswordKeyring {
             let label = entries
                 .first()
                 .map_or("disk image", |entry| entry.path.as_str());
-            let result =
-                crate::store::restore_disk_image(input, &mut io::sink(), false, Some(self))
-                    .map(|_| ());
+            let result = crate::store::restore_disk_blocks(
+                input,
+                &mut io::sink(),
+                meta.integrity_trailer.is_none(),
+                Some(self),
+            )
+            .map(|_| ());
             let summary = TestSummary {
                 passed: usize::from(result.is_ok()),
                 failed: usize::from(result.is_err()),
@@ -180,7 +216,7 @@ impl PasswordKeyring {
         let mut summary = TestSummary {
             passed: 0,
             failed: 0,
-            legacy_without_trailer: false,
+            legacy_without_trailer: meta.integrity_trailer.is_none(),
             legacy_disk_integrity: meta.legacy_disk_integrity(),
         };
         let mut record = |name: &str, result: io::Result<()>| {

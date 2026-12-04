@@ -49,7 +49,7 @@ pub(super) fn stream_with_key<W: Write>(
     entries: &[Entry],
     mut open: impl FnMut(&Entry) -> io::Result<W>,
     mut finish: impl FnMut(&Entry, io::Result<()>) -> io::Result<()>,
-    key: Option<&crate::password::PasswordKeyring>,
+    key: Option<&crate::password::EncryptedBlocks>,
 ) -> io::Result<()> {
     if meta.flags & 2 == 0 || meta.flags & (64 | 128) != 0 || (meta.flags & 1 != 0 && key.is_none())
     {

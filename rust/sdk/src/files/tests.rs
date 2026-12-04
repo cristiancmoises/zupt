@@ -71,6 +71,24 @@ fn exported_regular_disk_operations_roundtrip_and_preserve_target_on_failure() -
             ptr::null(),
         )
     };
+    #[cfg(feature = "libvuptsdk-base")]
+    {
+        let mut ctx = Ctx::default();
+        ctx.reader.max_decompressed = data.len() as u64 - 1;
+        assert_eq!(
+            unsafe {
+                zuptsdk_disk_restore(
+                    &mut ctx,
+                    archive.as_ptr(),
+                    target.as_ptr(),
+                    ptr::null_mut(),
+                    ptr::null(),
+                )
+            },
+            -17
+        );
+        assert_eq!(fs::read(scratch.0.join("restore"))?, b"prior");
+    }
     assert_eq!(restore(), 0);
     assert_eq!(fs::read(scratch.0.join("restore"))?, data);
     fs::write(scratch.0.join("archive"), b"truncated archive")?;
@@ -112,6 +130,25 @@ fn exported_directory_extraction_stages_nested_members_and_rejects_an_existing_l
     }
     let buffer = Owned(buffer);
     let output = scratch.path("output");
+    #[cfg(feature = "libvuptsdk-base")]
+    {
+        let mut ctx = Ctx::default();
+        ctx.reader.max_decompressed = data.len() as u64 - 1;
+        assert_eq!(
+            unsafe {
+                zuptsdk_extract_to_dir(
+                    &mut ctx,
+                    buffer.0,
+                    size,
+                    output.as_ptr(),
+                    ptr::null_mut(),
+                    ptr::null(),
+                )
+            },
+            -17
+        );
+        assert!(!scratch.0.join("output/nested/member").exists());
+    }
     let extract = || unsafe {
         zuptsdk_extract_to_dir(
             ptr::null_mut(),

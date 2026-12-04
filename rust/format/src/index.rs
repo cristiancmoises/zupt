@@ -107,6 +107,10 @@ pub(super) fn read_index_and_comment(
         crate::ArchiveComment::default()
     };
     let (data, _) = read_block(input, meta.index_offset, end, Frame::Index, LIMIT, LIMIT)?;
+    #[cfg(feature = "trusted-legacy-reader")]
+    if meta.integrity_trailer.is_none() && input.stream_position()? != end {
+        return Err(invalid("legacy plaintext index does not end at footer"));
+    }
     let entries = parse(&data, meta.flags & (64 | 2048) == 64)?;
     Ok(ArchiveIndex {
         metadata: meta,

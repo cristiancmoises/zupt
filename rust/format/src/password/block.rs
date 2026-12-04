@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // MAC transcript and counter layout from src/zupt_crypto.c and src/zupt_format.c.
-use super::PasswordKeyring;
+use super::EncryptedBlocks;
 use crate::invalid;
 use aes::cipher::{KeyIvInit, StreamCipher};
 use hmac::{Hmac, KeyInit, Mac};
@@ -31,13 +31,28 @@ impl BlockHeader {
     }
 }
 
-impl PasswordKeyring {
+impl super::PasswordKeyring {
+    /// Authenticate and decrypt an encoded package within the caller's budget.
+    pub fn decrypt_block(
+        &self,
+        header: &BlockHeader,
+        sequence: u64,
+        package: &[u8],
+        max_plaintext: usize,
+    ) -> io::Result<Zeroizing<Vec<u8>>> {
+        self.0
+            .decrypt_block(header, sequence, package, max_plaintext)
+    }
+}
+
+impl EncryptedBlocks {
     /// Authenticate then decrypt one package. The result is still codec-encoded.
     /// The caller must enforce frame kind, codec, decoded size and checksum, and
     /// supply the expected sequence from the archive layout, never from the package.
     ///
     /// Legacy archives without preface binding accept C's two MAC transcripts.
-    /// This compatibility behavior is selected solely by the authenticated header.
+    /// Header flags select the compatible transcripts. Only the strict reader
+    /// authenticates that header. The trusted legacy reader verifies block MACs.
     pub fn decrypt_block(
         &self,
         header: &BlockHeader,
@@ -91,7 +106,7 @@ mod tests {
     fn counter_wraps_only_the_low_64_bits_and_handles_a_partial_block() {
         // AES-ECB keystream computed independently with OpenSSL for four
         // explicit counter blocks, including low-64-bit rollover.
-        let keyring = PasswordKeyring {
+        let keyring = EncryptedBlocks {
             keys: Zeroizing::new([0; 64]),
             flags: 512,
             body_start: 134,

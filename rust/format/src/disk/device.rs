@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Full validation and capacity checks before writing to a raw device.
-use crate::{password::PasswordKeyring, store::restore_disk_image, writer::DiskImageSummary};
+use crate::{password::EncryptedBlocks, store::restore_disk_blocks, writer::DiskImageSummary};
 use std::{
     fs::File,
     io::{self, Write},
@@ -137,7 +137,7 @@ fn check_capacity(size: u64, capacity: u64, sector: u32) -> io::Result<usize> {
 pub(crate) fn restore_device(
     input: &mut File,
     allow_legacy: bool,
-    key: Option<&PasswordKeyring>,
+    key: Option<&EncryptedBlocks>,
     before_publish: impl FnOnce(u64) -> io::Result<()>,
     open: impl FnOnce() -> io::Result<(File, u64, u32)>,
 ) -> io::Result<DiskImageSummary> {
@@ -147,12 +147,12 @@ pub(crate) fn restore_device(
 fn restore_device_with_sync(
     input: &mut File,
     allow_legacy: bool,
-    key: Option<&PasswordKeyring>,
+    key: Option<&EncryptedBlocks>,
     before_publish: impl FnOnce(u64) -> io::Result<()>,
     open: impl FnOnce() -> io::Result<(File, u64, u32)>,
     sync: impl FnOnce(&File) -> io::Result<()>,
 ) -> io::Result<DiskImageSummary> {
-    let verified = restore_disk_image(input, &mut io::sink(), allow_legacy, key)?;
+    let verified = restore_disk_blocks(input, &mut io::sink(), allow_legacy, key)?;
     before_publish(verified.size)?;
     let (mut device, capacity, sector) = open()?;
     let sector = check_capacity(verified.size, capacity, sector)?;
@@ -167,7 +167,7 @@ fn restore_device_with_sync(
     };
     // Both passes consume the same private snapshot. The target is touched
     // only after every block, reference, index and available hash is verified.
-    let result = restore_disk_image(input, &mut output, allow_legacy, key).map_err(|error| {
+    let result = restore_disk_blocks(input, &mut output, allow_legacy, key).map_err(|error| {
         io::Error::new(
             error.kind(),
             format!(
@@ -261,7 +261,7 @@ mod tests {
             sector: 8,
             pending: Zeroizing::new(Vec::new()),
         };
-        restore_disk_image(&mut archive, &mut writer, false, None)?;
+        restore_disk_blocks(&mut archive, &mut writer, false, None)?;
         assert_eq!(target.0, input);
         assert!(check_capacity(size - 1, size, 8).is_err());
         assert!(check_capacity(size, size - 1, 8).is_err());

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! v5.2.1 stored disk dedup offsets in plaintext. Its DATA packages use their
 //! physical block numbers, including reference frames in the sequence count.
-use super::PasswordKeyring;
+use super::EncryptedBlocks;
 use crate::{
     index::{fixed, varint, Entry, Frame},
     invalid,
@@ -18,7 +18,7 @@ pub(crate) fn visit_legacy_disk(
     input: &mut (impl Read + Seek),
     entry: &Entry,
     end: u64,
-    key: &PasswordKeyring,
+    key: &EncryptedBlocks,
     mut consume: impl FnMut(&[u8]) -> io::Result<()>,
 ) -> io::Result<()> {
     if key.metadata().flags != 0xc1

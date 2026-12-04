@@ -314,7 +314,7 @@ pub fn extract_to_dir_with_callbacks<R: Read + Seek>(
     restore(
         input,
         Destination::new(destination_path)?,
-        options,
+        options.into_blocks(),
         on_member,
         on_progress,
     )
@@ -342,6 +342,23 @@ pub fn extract_to_selected_dir_with_callbacks<R: Read + Seek>(
     on_member: impl FnMut(&crate::index::Entry) -> io::Result<()>,
     on_progress: impl FnMut(u64, u64) -> io::Result<()>,
 ) -> io::Result<crate::store::RestoreSummary> {
+    extract_to_selected_dir_with_blocks(
+        input,
+        destination_path,
+        options.into_blocks(),
+        on_member,
+        on_progress,
+    )
+}
+
+/// Restore encrypted blocks using the same staged destination and output quota.
+pub fn extract_to_selected_dir_with_blocks<R: Read + Seek>(
+    input: &mut R,
+    destination_path: &Path,
+    options: ExtractOptions<'_, crate::password::EncryptedBlocks>,
+    on_member: impl FnMut(&crate::index::Entry) -> io::Result<()>,
+    on_progress: impl FnMut(u64, u64) -> io::Result<()>,
+) -> io::Result<crate::store::RestoreSummary> {
     restore(
         input,
         Destination::resolve(destination_path, true)?,
@@ -354,7 +371,7 @@ pub fn extract_to_selected_dir_with_callbacks<R: Read + Seek>(
 fn restore<R: Read + Seek>(
     input: &mut R,
     destination: Destination,
-    options: ExtractOptions<'_>,
+    options: ExtractOptions<'_, crate::password::EncryptedBlocks>,
     on_member: impl FnMut(&crate::index::Entry) -> io::Result<()>,
     on_progress: impl FnMut(u64, u64) -> io::Result<()>,
 ) -> io::Result<crate::store::RestoreSummary> {

@@ -12,11 +12,11 @@
       system = "x86_64-linux";
       pkgs = import nixpkgs { inherit system; };
       version = "5.2.10";
-      revision = "5629fe0f8575e9cf8a8fecce183c77104a0b865f";
+      revision = "f63172cb1bc63607e8770dee4ef483e1747d97dd";
       src = pkgs.fetchurl {
         name = "zupt-${revision}.tar.gz";
         url = "https://codeload.github.com/cristiancmoises/zupt/tar.gz/${revision}";
-        hash = "sha256-aGLbXUtgEHEh4ZusSsJxazBfkYisz1kfLO1GVwD4DR8=";
+        hash = "sha256-U6yapkF7X3IMBr/44t3tYJuVwSbndlYe6eEvIuwh9uQ=";
       };
       tools = with pkgs; [ rustc cargo gnumake python3 ];
       meta = {
@@ -49,7 +49,7 @@
         postInstall = ''
           mkdir -p "$out/share/doc/zupt"
           cp README.md README.pt-BR.md DOCUMENTACAO.pt-BR.md SECURITY.md CHANGELOG.md "$out/share/doc/zupt/"
-          "$out/bin/zupt" --version | grep -F 'Implementation: Rust'
+          "$out/bin/zupt" --version | grep -Fx 'Implementation: Rust'
           test -f "$out/share/licenses/zupt/LICENSE-BSD-3-Clause"
           test -f "$out/share/licenses/zupt/LICENSE-CC0-1.0"
           test -d "$out/share/licenses/zupt/rust"
@@ -73,6 +73,7 @@
         QMAKE = "${qt}/bin/qmake6";
         postPatch = ''
           patchShebangs gui/install.sh scripts/install-rust-licenses.sh
+          substituteInPlace rust/gui/src/discovery.rs --replace-fail '#!/bin/sh' '#!${pkgs.runtimeShell}'
         '';
         buildPhase = ''
           runHook preBuild

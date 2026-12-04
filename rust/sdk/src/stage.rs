@@ -43,7 +43,17 @@ pub(super) fn publish_file(
     output.sync_all()?;
     // Surface delayed writer-close errors before exposing the completed file.
     close(output)?;
-    Ok(stage.publish_replace(&parent, &leaf, || Ok(()))?)
+    Ok(stage.publish_replace(&parent, &leaf, || {
+        #[cfg(feature = "libvuptsdk-base")]
+        match zupt_linux_io::posix::stat(&parent, &leaf) {
+            Ok(entry) if entry.st_mode & libc::S_IFMT != libc::S_IFREG => {
+                return Err(io::Error::other("base key output must be a regular file"));
+            }
+            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+            _ => {}
+        }
+        Ok(())
+    })?)
 }
 
 #[cfg(unix)]
@@ -72,6 +82,12 @@ pub(super) fn publish_file(
     // a prior leaf is a hard link or symlink. Its referent is never written.
     let destination = FileDestination::new(destination)?;
     let mode = match destination.existing_entry()? {
+        Some(entry)
+            if cfg!(feature = "libvuptsdk-base")
+                && entry.referent_identity() != Some(entry.entry_identity()) =>
+        {
+            return Err(Error::new(-3, "base key output must be a regular file"));
+        }
         Some(entry) => PublishMode::ReplaceEntry(entry),
         None => PublishMode::CreateNew,
     };

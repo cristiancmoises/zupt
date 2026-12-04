@@ -90,7 +90,23 @@ pub fn restore_with_password<W: Write>(
     open: impl FnMut(&Entry) -> io::Result<W>,
     key: &crate::password::PasswordKeyring,
 ) -> io::Result<RestoreSummary> {
-    restore(input, open, true, 1, false, Some(key))
+    restore_with_blocks(input, open, key)
+}
+
+/// Decode and authenticate encrypted file blocks. Legacy sources have no AIT.
+pub fn restore_with_blocks<W: Write>(
+    input: &mut (impl Read + Seek),
+    open: impl FnMut(&Entry) -> io::Result<W>,
+    key: &crate::password::EncryptedBlocks,
+) -> io::Result<RestoreSummary> {
+    restore(
+        input,
+        open,
+        true,
+        1,
+        key.metadata().integrity_trailer.is_none(),
+        Some(key),
+    )
 }
 
 /// Restore a disk image after checking its single-entry disk index. Callers
@@ -108,6 +124,15 @@ pub fn restore_disk_image(
     sink: &mut impl Write,
     allow_legacy: bool,
     key: Option<&crate::password::PasswordKeyring>,
+) -> io::Result<crate::writer::DiskImageSummary> {
+    restore_disk_blocks(input, sink, allow_legacy, key.map(|key| &**key))
+}
+
+pub(crate) fn restore_disk_blocks(
+    input: &mut (impl Read + Seek),
+    sink: &mut impl Write,
+    allow_legacy: bool,
+    key: Option<&crate::password::EncryptedBlocks>,
 ) -> io::Result<crate::writer::DiskImageSummary> {
     let plaintext;
     let (meta, entries, comment) = if let Some(key) = key {
@@ -235,7 +260,7 @@ fn check_disk_index_extent(
 fn validate_disk_entry_extent(
     meta: &UnverifiedMetadata,
     entry: &Entry,
-    key: Option<&crate::password::PasswordKeyring>,
+    key: Option<&crate::password::EncryptedBlocks>,
 ) -> io::Result<u64> {
     let extents = FlatExtents::new(meta, std::slice::from_ref(entry))?;
     let end = extents.end_for(entry)?;
@@ -258,7 +283,7 @@ fn restore_disk_payload(
     entry: &Entry,
     end: u64,
     verify_hash: bool,
-    key: Option<&crate::password::PasswordKeyring>,
+    key: Option<&crate::password::EncryptedBlocks>,
     sink: &mut impl Write,
 ) -> io::Result<()> {
     if let Some(key) = key.filter(|_| meta.flags == (1 | 64 | 128)) {
@@ -296,7 +321,7 @@ fn restore<W: Write>(
     allow_compression: bool,
     threads: usize,
     allow_legacy: bool,
-    key: Option<&crate::password::PasswordKeyring>,
+    key: Option<&crate::password::EncryptedBlocks>,
 ) -> io::Result<RestoreSummary> {
     let plaintext;
     let (meta, mut entries, comment) = if let Some(key) = key {
@@ -561,7 +586,7 @@ pub(super) fn visit_authenticated(
     input: &mut (impl Read + Seek),
     entry: &Entry,
     end: u64,
-    key: &crate::password::PasswordKeyring,
+    key: &crate::password::EncryptedBlocks,
     prefix: u64,
 ) -> io::Result<()> {
     visit_with_pool_hash(
@@ -588,7 +613,7 @@ struct VisitContext<'a> {
     end: u64,
     frame: Frame,
     pool: Option<&'a parallel::Pool>,
-    key: Option<(&'a crate::password::PasswordKeyring, u64)>,
+    key: Option<(&'a crate::password::EncryptedBlocks, u64)>,
     verify_hash: bool,
 }
 

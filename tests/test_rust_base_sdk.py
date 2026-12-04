@@ -1,0 +1,86 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Check the independent base SDK's ELF ABI against its original export map."""
+
+import hashlib
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+
+def check(library: Path, symbol_map: Path) -> None:
+    source = symbol_map.read_bytes()
+    # libvuptsdk 76e99e705d9606d3e86e5f8997453f1024aa491e, zuptsdk.map.
+    if hashlib.sha256(source).hexdigest() != (
+        "e252e99e7453dd7fef04d91122da2a08e175c978ee398cc2c3fbd7fbd804f672"
+    ):
+        raise ValueError("base ABI map differs from the original independent SDK")
+    text = re.sub(r"#.*", "", source.decode("utf-8"))
+    environment = dict(os.environ, LC_ALL="C")
+    expected: set[tuple[str, str]] = set()
+    for version, body in re.findall(r"(ZUPTSDK_\d+\.\d+)\s*\{([^}]*)\}", text):
+        expected.add((version, "A"))
+        for name in re.findall(r"\b(zuptsdk_\w+)\s*;", body):
+            expected.add((f"{name}@@{version}", "T"))
+    if len(expected) != 60 or sum(kind == "T" for _, kind in expected) != 57:
+        raise ValueError(
+            "expected the original 57 base exports and three version nodes"
+        )
+    result = subprocess.run(
+        ["nm", "-D", "--defined-only", "--format=posix", str(library)],
+        check=True,
+        capture_output=True,
+        text=True,
+        env=environment,
+    )
+    actual = {(row.split()[0], row.split()[1]) for row in result.stdout.splitlines()}
+    if actual != expected:
+        raise ValueError(
+            f"base ABI mismatch: missing={sorted(expected - actual)}, "
+            f"unexpected={sorted(actual - expected)}"
+        )
+    dynamic = subprocess.run(
+        ["readelf", "-d", str(library)],
+        check=True,
+        capture_output=True,
+        text=True,
+        env=environment,
+    ).stdout
+    if re.findall(r"\(SONAME\).*?\[([^]]+)\]", dynamic) != ["libvuptsdk-base.so.2"]:
+        raise ValueError("base SONAME must remain libvuptsdk-base.so.2")
+    versions = subprocess.run(
+        ["readelf", "--version-info", str(library)],
+        check=True,
+        capture_output=True,
+        text=True,
+        env=environment,
+    ).stdout
+    parents: dict[str, list[str]] = {}
+    current = None
+    for line in versions.splitlines():
+        definition = re.search(r"Rev:.*Name: (\S+)", line)
+        if definition:
+            current = definition[1]
+            if current.startswith("ZUPTSDK_"):
+                if current in parents:
+                    raise ValueError("duplicate base version definition")
+                parents[current] = []
+        elif line.startswith("Version needs section"):
+            current = None
+        parent = re.search(r"Parent \d+: (\S+)", line)
+        if parent and current in parents:
+            parents[current].append(parent[1])
+    if parents != {
+        "ZUPTSDK_1.0": [],
+        "ZUPTSDK_1.1": ["ZUPTSDK_1.0"],
+        "ZUPTSDK_1.2": ["ZUPTSDK_1.1"],
+    }:
+        raise ValueError(f"base version inheritance changed: {parents}")
+    print("PASS: base SONAME, 57 versioned exports and original version inheritance")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 3:
+        raise SystemExit("usage: test_rust_base_sdk.py LIBRARY SYMBOL_MAP")
+    check(Path(sys.argv[1]), Path(sys.argv[2]))

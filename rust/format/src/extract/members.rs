@@ -19,16 +19,27 @@ impl Write for StagedFile {
 
 /// Restore a verified archive into a directory, publishing its staged tree only
 /// after every member has passed archive integrity checks.
-pub struct ExtractOptions<'a> {
+pub struct ExtractOptions<'a, K = crate::password::PasswordKeyring> {
     pub threads: usize,
     pub allow_legacy: bool,
-    pub key: Option<&'a crate::password::PasswordKeyring>,
+    pub key: Option<&'a K>,
     pub max_decompressed: u64,
+}
+
+impl<'a> ExtractOptions<'a> {
+    pub(crate) fn into_blocks(self) -> ExtractOptions<'a, crate::password::EncryptedBlocks> {
+        ExtractOptions {
+            threads: self.threads,
+            key: self.key.map(|key| &**key),
+            allow_legacy: self.allow_legacy,
+            max_decompressed: self.max_decompressed,
+        }
+    }
 }
 
 pub(crate) fn restore(
     input: &mut (impl Read + Seek),
-    options: ExtractOptions<'_>,
+    options: ExtractOptions<'_, crate::password::EncryptedBlocks>,
     mut on_member: impl FnMut(&crate::index::Entry) -> io::Result<()>,
     mut on_progress: impl FnMut(u64, u64) -> io::Result<()>,
     mut create: impl FnMut(&crate::index::Entry) -> io::Result<File>,
@@ -55,7 +66,7 @@ pub(crate) fn restore(
         create(entry).map(StagedFile)
     };
     let result = match key {
-        Some(key) => crate::store::restore_with_password(input, open, key)?,
+        Some(key) => crate::store::restore_with_blocks(input, open, key)?,
         None => crate::store::restore_with_policy(input, open, threads, allow_legacy)?,
     };
     on_progress(processed, processed)?;

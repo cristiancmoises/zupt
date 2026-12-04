@@ -88,7 +88,30 @@ pub fn authenticate_metadata(
 
 /// Keys whose archive header and footer have passed authentication.
 /// Key material is wiped on drop and is never exposed through Debug or accessors.
-pub struct PasswordKeyring {
+pub struct PasswordKeyring(EncryptedBlocks);
+
+impl PasswordKeyring {
+    /// Transfer the block keys without granting the recipient a metadata-authentication claim.
+    pub fn into_blocks(self) -> EncryptedBlocks {
+        self.0
+    }
+
+    /// Fixed metadata whose header and footer passed HMAC verification.
+    pub fn metadata(&self) -> &crate::UnverifiedMetadata {
+        &self.0.metadata
+    }
+}
+impl std::ops::Deref for PasswordKeyring {
+    type Target = EncryptedBlocks;
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+/// Keys for verifying encrypted blocks. A trusted legacy source can lack a
+/// header/footer authenticator. This type alone makes no metadata trust claim.
+/// Instances can only come from the strict reader or the explicit legacy API.
+pub struct EncryptedBlocks {
     keys: Zeroizing<[u8; 64]>,
     flags: u32,
     pub(crate) metadata: crate::UnverifiedMetadata,
@@ -121,28 +144,41 @@ pub fn authenticate_with_limits(
     password: &[u8],
     limits: KdfLimits,
 ) -> io::Result<PasswordKeyring> {
+    validate_password(password)?;
+    authenticate_envelope(input, None, |envelope| {
+        password_keys(password, limits, envelope)
+    })
+}
+
+fn validate_password(password: &[u8]) -> io::Result<()> {
     if password.is_empty() || password.len() > 255 || password.contains(&0) {
         return Err(invalid("password must contain 1 to 255 non-NUL bytes"));
     }
-    authenticate_envelope(input, None, |envelope| {
-        Ok(match (envelope[0], envelope.len()) {
-            (1, 53) => derive(
-                password,
-                envelope[1..33].try_into().unwrap(),
-                u32::from_le_bytes(envelope[49..53].try_into().unwrap()),
-                limits.pbkdf2_iterations,
-            )?,
-            (4, 33 | 34) => {
-                if envelope.len() == 34 && !matches!(envelope[33], 0 | 1) {
-                    return Err(io::Error::new(
-                        io::ErrorKind::Unsupported,
-                        "unsupported Argon2id profile",
-                    ));
-                }
-                argon2::derive(password, &envelope[1..17], limits)?
+    Ok(())
+}
+
+fn password_keys(
+    password: &[u8],
+    limits: KdfLimits,
+    envelope: &[u8],
+) -> io::Result<Zeroizing<[u8; 64]>> {
+    Ok(match (envelope[0], envelope.len()) {
+        (1, 53) => derive(
+            password,
+            envelope[1..33].try_into().unwrap(),
+            u32::from_le_bytes(envelope[49..53].try_into().unwrap()),
+            limits.pbkdf2_iterations,
+        )?,
+        (4, 33 | 34) => {
+            if envelope.len() == 34 && !matches!(envelope[33], 0 | 1) {
+                return Err(io::Error::new(
+                    io::ErrorKind::Unsupported,
+                    "unsupported Argon2id profile",
+                ));
             }
-            _ => return Err(invalid("unsupported password envelope")),
-        })
+            argon2::derive(password, &envelope[1..17], limits)?
+        }
+        _ => return Err(invalid("unsupported password envelope")),
     })
 }
 
@@ -162,11 +198,59 @@ fn authenticate_envelope(
     recipient: Option<crate::pq::Mode>,
     derive: impl FnOnce(&[u8]) -> io::Result<Zeroizing<[u8; 64]>>,
 ) -> io::Result<PasswordKeyring> {
-    let pq = recipient.is_some();
     let wire = read_wire(input)?;
     let tag = wire
         .integrity_trailer
         .ok_or_else(|| invalid("missing authentication trailer"))?;
+    let blocks = read_envelope(input, &wire, recipient, derive)?;
+    let mut mac = Hmac::<Sha256>::new_from_slice(&blocks.keys[32..])
+        .map_err(|_| invalid("invalid MAC key"))?;
+    mac.update(&wire.header);
+    mac.update(&wire.footer[..24]);
+    mac.verify_slice(&tag)
+        .map_err(|_| crate::ArchiveError::MetadataAuthentication)?;
+    Ok(PasswordKeyring(blocks))
+}
+
+#[cfg(feature = "trusted-legacy-reader")]
+pub enum LegacyCredential<'a> {
+    Password(&'a [u8], KdfLimits),
+    Recipient(&'a crate::pq::RecipientKey),
+}
+
+/// Open encrypted blocks of a caller-trusted historical v1.0–1.4 archive.
+/// The header and footer are unauthenticated. Each INDEX, COMMENT and DATA
+/// block still requires a valid MAC before its contents can be decoded.
+/// A present or unrecognizable trailer cannot enter this path.
+#[cfg(feature = "trusted-legacy-reader")]
+pub fn open_trusted_legacy_blocks(
+    input: &mut (impl Read + Seek),
+    credential: LegacyCredential<'_>,
+) -> io::Result<EncryptedBlocks> {
+    let wire = read_wire(input)?;
+    if !wire.decode().is_trusted_legacy_layout()? {
+        return Err(invalid(
+            "expected a trusted legacy archive without an integrity trailer",
+        ));
+    }
+    match credential {
+        LegacyCredential::Password(pw, limits) => {
+            validate_password(pw)?;
+            read_envelope(input, &wire, None, |e| password_keys(pw, limits, e))
+        }
+        LegacyCredential::Recipient(key) => {
+            read_envelope(input, &wire, Some(key.mode()), |e| key.decapsulate(e))
+        }
+    }
+}
+
+fn read_envelope(
+    input: &mut (impl Read + Seek),
+    wire: &crate::WireMetadata,
+    recipient: Option<crate::pq::Mode>,
+    derive: impl FnOnce(&[u8]) -> io::Result<Zeroizing<[u8; 64]>>,
+) -> io::Result<EncryptedBlocks> {
+    let pq = recipient.is_some();
     let flags = u32::from_le_bytes(wire.header[8..12].try_into().unwrap());
     if flags & 1 == 0 || (flags & 8 != 0) != pq {
         return Err(io::Error::new(
@@ -180,7 +264,12 @@ fn authenticate_envelope(
         return Err(invalid("inconsistent authenticated archive flags"));
     }
     let offset = u64::from_le_bytes(wire.header[36..44].try_into().unwrap());
-    let end = input.seek(SeekFrom::End(-64))?;
+    let tail = if wire.integrity_trailer.is_some() {
+        64
+    } else {
+        32
+    };
+    let end = input.seek(SeekFrom::End(-tail))?;
     if offset < 64 || offset.checked_add(17).is_none_or(|stop| stop > end) {
         return Err(invalid("encryption header outside archive body"));
     }
@@ -223,13 +312,7 @@ fn authenticate_envelope(
         return Err(invalid("encryption header checksum mismatch"));
     }
     let keys = derive(&envelope)?;
-    let mut mac =
-        Hmac::<Sha256>::new_from_slice(&keys[32..]).map_err(|_| invalid("invalid MAC key"))?;
-    mac.update(&wire.header);
-    mac.update(&wire.footer[..24]);
-    mac.verify_slice(&tag)
-        .map_err(|_| crate::ArchiveError::MetadataAuthentication)?;
-    Ok(PasswordKeyring {
+    Ok(EncryptedBlocks {
         keys,
         flags,
         metadata: wire.decode(),

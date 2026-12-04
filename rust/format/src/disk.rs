@@ -3,8 +3,8 @@
 use crate::{
     disk_device::restore_device,
     extract::Stage,
-    password::PasswordKeyring,
-    store::restore_disk_image,
+    password::{EncryptedBlocks, PasswordKeyring},
+    store::restore_disk_blocks,
     writer::{disk_image_label, write_disk_image, DiskEncryption, DiskImageSummary, WriteOptions},
 };
 use std::{
@@ -375,6 +375,27 @@ pub fn restore(
     unlock: impl FnOnce(&mut File) -> io::Result<Option<PasswordKeyring>>,
     before_publish: impl FnOnce(u64) -> io::Result<()>,
 ) -> io::Result<DiskImageSummary> {
+    restore_with_blocks(
+        archive,
+        target,
+        allow_legacy,
+        credential,
+        policy,
+        |input| unlock(input).map(|key| key.map(PasswordKeyring::into_blocks)),
+        before_publish,
+    )
+}
+
+/// Restore from verified encrypted blocks, or a caller-trusted legacy source.
+pub fn restore_with_blocks(
+    archive: &Path,
+    target: &Path,
+    allow_legacy: bool,
+    credential: Option<&Metadata>,
+    policy: OutputPolicy,
+    unlock: impl FnOnce(&mut File) -> io::Result<Option<EncryptedBlocks>>,
+    before_publish: impl FnOnce(u64) -> io::Result<()>,
+) -> io::Result<DiskImageSummary> {
     let mut source = open_input(archive, false, credential)?;
     let mut destination = Output::new(target, policy, Some(&source.metadata()?), credential, true)?;
     let temporary = std::env::var_os("ZUPT_TMPDIR").filter(|value| !value.is_empty());
@@ -397,7 +418,7 @@ pub fn restore(
         );
     }
     let mut output = BufWriter::new(destination.scratch("payload")?);
-    let result = restore_disk_image(&mut archive, &mut output, allow_legacy, key.as_ref())?;
+    let result = restore_disk_blocks(&mut archive, &mut output, allow_legacy, key.as_ref())?;
     output.flush()?;
     before_publish(result.size)?;
     destination.publish(output.get_ref())?;
@@ -406,8 +427,8 @@ pub fn restore(
 
 fn unlock_disk(
     input: &mut File,
-    unlock: impl FnOnce(&mut File) -> io::Result<Option<PasswordKeyring>>,
-) -> io::Result<Option<PasswordKeyring>> {
+    unlock: impl FnOnce(&mut File) -> io::Result<Option<EncryptedBlocks>>,
+) -> io::Result<Option<EncryptedBlocks>> {
     if crate::read_metadata(input)?.flags & 64 == 0 {
         return Err(invalid("archive does not contain a disk image"));
     }
