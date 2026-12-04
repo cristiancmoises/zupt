@@ -10,6 +10,8 @@ int zuptsdk_easy_encrypt_field(const uint8_t key[32], const char *plain, char **
 int zuptsdk_easy_decrypt_field(const uint8_t key[32], const char *encoded, char **out);
 int zuptsdk_easy_derive_key(const char *password, const uint8_t salt[16], uint8_t key_out[32]);
 int zuptsdk_easy_random_salt(uint8_t out[16]);
+int zuptsdk_easy_decrypt(const char *private_path, const uint8_t *blob, size_t len,
+                         uint8_t **out, size_t *out_len);
 int zuptsdk_easy_encrypt_password(const char *pw, const uint8_t *data, size_t len,
                                   uint8_t **out, size_t *out_len);
 int zuptsdk_easy_decrypt_password(const char *pw, const uint8_t *data, size_t len,
@@ -56,6 +58,22 @@ static void *resize(void *state, void *ptr, size_t len) {
         }
     }
     return NULL;
+}
+
+static int check_recipient_reader_bounds(void) {
+    uint8_t marker = 0, *out = &marker;
+    size_t out_len = 91;
+    if (zuptsdk_easy_decrypt(NULL, &marker, 0, &out, &out_len) != -1 ||
+        zuptsdk_easy_decrypt("", &marker, 0, &out, &out_len) != -4 ||
+        out != &marker || out_len != 91) return 1;
+    const size_t over = 4 + 1408 + (size_t)64 * 1024 * 1024 + 16 + 1;
+    uint8_t *input = calloc(over, 1);
+    if (!input) return 1;
+    input[0] = 0x80;
+    input[1] = 5;
+    int result = zuptsdk_easy_decrypt("", input, over, &out, &out_len);
+    free(input);
+    return result != -15 || out != &marker || out_len != 91;
 }
 
 static int check_password_blobs(struct tracker *t) {
@@ -134,7 +152,7 @@ int main(void) {
     struct tracker t = {0};
     zuptsdk_allocator_t hooks = { allocate, release, resize, &t };
     if (zuptsdk_set_allocator(&hooks) != 0) return 1;
-    if (check_password_blobs(&t) != 0) return 1;
+    if (check_recipient_reader_bounds() != 0 || check_password_blobs(&t) != 0) return 1;
     t.deny = 1;
     if (check_key_setup() != 0 || check_entropy_failure() != 0) return 1;
     if (zuptsdk_easy_encrypt_field(key, "synthetic", &encoded) != -2 || encoded != &marker) return 1;

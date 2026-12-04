@@ -39,6 +39,12 @@ fn open_key(path: &Path) -> Result<(File, KeyIdentity)> {
     Ok((input, identity))
 }
 
+#[cfg(feature = "full-sdk-fields")]
+pub(super) fn legacy_sdk_private(path: &Path) -> Result<RecipientKey> {
+    let (input, _) = open_key(path)?;
+    RecipientKey::read(input, Mode::Sdk, true).map_err(|err| Error::new(-6, err.to_string()))
+}
+
 unsafe fn read(path_ptr: *const c_char, private: bool) -> Result<Key> {
     let (input, identity) = open_key(path(path_ptr)?)?;
     let key = Key(

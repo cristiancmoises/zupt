@@ -135,6 +135,29 @@ pub unsafe extern "C" fn zuptsdk_easy_decrypt_password(
     )
 }
 
+#[no_mangle]
+pub unsafe extern "C" fn zuptsdk_easy_decrypt(
+    private_path: *const c_char,
+    blob: *const u8,
+    size: usize,
+    plaintext_out: *mut *mut u8,
+    plaintext_len: *mut usize,
+) -> i32 {
+    use zupt_format::pq::{LegacySdkBlob, LegacySdkReadError};
+    let failure =
+        |err: LegacySdkReadError| Error::new(err as i32, format!("SDK recipient blob: {err:?}"));
+    guard(|| {
+        if private_path.is_null() || plaintext_out.is_null() || plaintext_len.is_null() {
+            return Err(invalid("null recipient blob argument"));
+        }
+        let framed = LegacySdkBlob::parse(bytes(blob, size)?).map_err(failure)?;
+        let path = path(private_path).map_err(|_| Error::new(-3, "invalid recipient key path"))?;
+        let key = keys::legacy_sdk_private(path)?;
+        let plain = framed.decrypt(&key).map_err(failure)?;
+        memory::return_data(&plain, plaintext_out, plaintext_len)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

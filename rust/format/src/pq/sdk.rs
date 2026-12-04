@@ -15,6 +15,11 @@ use std::io::{self, Read};
 use x25519_dalek::{PublicKey, SharedSecret, StaticSecret};
 use zeroize::Zeroizing;
 
+#[cfg(feature = "full-sdk-fields")]
+mod reader;
+#[cfg(feature = "full-sdk-fields")]
+pub use reader::{LegacySdkBlob, LegacySdkReadError};
+
 const PREFIX: usize = 9;
 const SDK_HEADER: usize = 1408;
 const WRAPPED: usize = 32;
@@ -129,15 +134,8 @@ pub(super) fn encapsulate(key: &RecipientKey) -> io::Result<(Zeroizing<[u8; 64]>
     Ok((archive, envelope))
 }
 
-pub(super) fn decapsulate(key: &RecipientKey, envelope: &[u8]) -> io::Result<Zeroizing<[u8; 64]>> {
-    if envelope.len() != ENVELOPE
-        || envelope[0] != key.mode.enc_type()
-        || envelope[1..5] != (SDK_BLOB as u32).to_le_bytes()
-        || envelope[5..PREFIX] != (SDK_HEADER as u32).to_le_bytes()
-    {
-        return Err(invalid("invalid SDK recipient envelope length or type"));
-    }
-    let (header, sealed) = envelope[PREFIX..].split_at(SDK_HEADER);
+// The archive and easy SDK share the same authenticated v2 recipient header.
+fn reader_keys(key: &RecipientKey, header: &[u8]) -> io::Result<WrapKeys> {
     let context = recipient_context(key);
     if &header[..8] != SUITE
         || header[RESERVED].iter().any(|&x| x != 0)
@@ -158,15 +156,39 @@ pub(super) fn decapsulate(key: &RecipientKey, envelope: &[u8]) -> io::Result<Zer
             crate::ArchiveError::RecipientAuthentication("invalid SDK recipient envelope").into(),
         );
     }
-    let nonce = (&header[NONCE]).try_into().expect("SDK nonce length");
-    let mut session = Zeroizing::new([0; WRAPPED]);
-    session.copy_from_slice(&sealed[..WRAPPED]);
-    let tag = (&sealed[WRAPPED..]).try_into().expect("SDK tag length");
+    Ok(wrap)
+}
+
+fn open_payload(wrap: &WrapKeys, header: &[u8], sealed: &[u8], plain: &mut [u8]) -> io::Result<()> {
+    // Both callers validate the fixed tag length and the plaintext length first.
+    let (ciphertext, tag) = sealed.split_at(plain.len());
+    let nonce = (&header[NONCE]).try_into().expect("fixed SDK nonce");
+    let input_output = chacha20poly1305::aead::inout::InOutBuf::new(ciphertext, plain)
+        .expect("equal SDK buffer lengths");
     wrap.cipher
-        .decrypt_inout_detached(nonce, header, session.as_mut_slice().into(), tag)
+        .decrypt_inout_detached(
+            nonce,
+            header,
+            input_output,
+            tag.try_into().expect("fixed SDK tag"),
+        )
         .map_err(|_| {
-            crate::ArchiveError::RecipientAuthentication("invalid SDK recipient envelope")
-        })?;
+            crate::ArchiveError::RecipientAuthentication("invalid SDK recipient envelope").into()
+        })
+}
+
+pub(super) fn decapsulate(key: &RecipientKey, envelope: &[u8]) -> io::Result<Zeroizing<[u8; 64]>> {
+    if envelope.len() != ENVELOPE
+        || envelope[0] != key.mode.enc_type()
+        || envelope[1..5] != (SDK_BLOB as u32).to_le_bytes()
+        || envelope[5..PREFIX] != (SDK_HEADER as u32).to_le_bytes()
+    {
+        return Err(invalid("invalid SDK recipient envelope length or type"));
+    }
+    let (header, sealed) = envelope[PREFIX..].split_at(SDK_HEADER);
+    let wrap = reader_keys(key, header)?;
+    let mut session = Zeroizing::new([0; WRAPPED]);
+    open_payload(&wrap, header, sealed, session.as_mut_slice())?;
     Ok(crate::password::sdk_archive_keys(&session))
 }
 

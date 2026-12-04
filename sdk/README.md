@@ -72,6 +72,21 @@ before running Argon2id. The historical easy writer always uses the supported
 MODERATE preset. The password-blob KDF is distinct from the one-lane field-key
 derivation above.
 
+The read-only `zuptsdk_easy_decrypt` accepts binary recipient blobs written by
+the historical 2.1.5 easy API. Supply a regular private SDK key file (3,686
+bytes, ZKEY v1, role 2). The reader verifies the key and the v2 XChaCha
+envelope, including its recipient context, key commitment and complete
+1,408-byte authenticated header. It returns a caller-owned buffer only after
+verifying the payload tag. Release successful results, including empty
+plaintext, with `zuptsdk_free`.
+
+The in-memory preview supports up to 64 MiB of plaintext and returns `-15`
+for larger bodies before opening the key file. It uses a zeroizing temporary
+buffer after verifying the key commitment. Recipient, commitment and payload
+authentication failures return `-7` and preserve both output slots. Older v1
+envelopes and alternate AEAD suites lie outside this reader's supported profile.
+The default SDK continues to generate ML-KEM-1024 keys.
+
 Fields use canonical padded Base64 of a 24-byte nonce, XChaCha20-Poly1305
 ciphertext and a 16-byte tag. The reader accepts canonical fields written by
 the historical 2.1.5 runtime distributed as `libvuptsdk.so.2.0.3`.

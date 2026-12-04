@@ -83,9 +83,10 @@ the original ELF symbol map and SONAME, and runs shared and static C callers
 with a counted allocator. It also runs as part of `make test-rust-sdk`.
 
 The optional `full-sdk-fields` feature supplies an isolated Linux field preview,
-`libvuptsdk-fields-preview.so.0`. Its eight exports are the two `easy_*_field`
+`libvuptsdk-fields-preview.so.0`. Its nine exports are the two `easy_*_field`
 functions, the two `easy_*_password` buffer functions, `zuptsdk_easy_derive_key`,
-`zuptsdk_easy_random_salt`, `zuptsdk_free` and `zuptsdk_set_allocator`; it cannot
+`zuptsdk_easy_random_salt`, `zuptsdk_easy_decrypt`, `zuptsdk_free` and
+`zuptsdk_set_allocator`; it cannot
 replace either
 the base library or the full SDK. The wire format is padded Base64 containing
 a 24-byte nonce followed by XChaCha20-Poly1305 ciphertext and a 16-byte tag,
@@ -110,11 +111,21 @@ the historical lower-level API's SENSITIVE preset and higher custom budgets;
 it preserves the easy API writer's profile. Passwords contain 1–65,536 bytes
 before the first NUL. Both output slots remain unchanged on error.
 
+The read-only `zuptsdk_easy_decrypt` opens historical ZKEY v1 recipient keys
+and ZSDK v2 XChaCha20-Poly1305 buffers. It does not create legacy recipient
+keys or ciphertext, or change the CLI ML-KEM-1024 default. Historical v1
+headers and the AES-SIV suite remain unsupported. The preview limits plaintext
+to 64 MiB, rejecting larger buffers with -15 before key I/O or cryptographic
+work. Authentication failures use the generic -7 result. Successful payloads
+use the paired SDK allocator; both output slots stay unchanged on error.
+The archive wrapper continues to require an exactly 32-byte wrapped key.
+
 Field preview acceptance commands:
 
 ```sh
 make test-rust-sdk-fields
 cargo test --locked --offline --manifest-path rust/format/Cargo.toml --features full-sdk-fields --lib field
+cargo test --locked --offline --manifest-path rust/format/Cargo.toml --features full-sdk-fields --lib pq::sdk::
 cargo test --locked --offline --manifest-path rust/sdk/Cargo.toml --features full-sdk-fields --all-targets
 ```
 
@@ -128,6 +139,12 @@ bidirectional password blobs, independent KDF/key-schedule/AEAD results, exact
 writer parameters, authenticated empty and binary plaintext, cost limits and
 password-length boundaries. The header, commitment and ciphertext mutation
 cases must never publish unauthenticated plaintext.
+Run `tests/full_sdk_pq_read_contract.py --candidate "$RUST_FIELD_LIBRARY"`
+in the independent SDK repository. It creates temporary recipient keys and
+blobs with the digest-pinned historical C runtime and compares arbitrary
+plaintext sizes, malformed keys and authenticated-field mutations. Require
+unchanged input and output slots on failure and preserve the archive-length
+checks. Generated private keys must remain outside published artifacts.
 Require known-answer vectors, malformed and tampered input rejection, entropy
 failure handling, paired custom allocation, allocation failures and unchanged
 output slots on failure. The preview requires canonical Base64 and preserves

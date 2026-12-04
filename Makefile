@@ -366,7 +366,7 @@ rust-sdk-fields: rust-platform
 		$(SDK_RUST_SYSTEM_LIBS) $(LDLIBS) -o "$(RUST_FIELDS_LIB)"
 test-rust-sdk-fields: rust-sdk-fields
 	$(CARGO) test --locked --offline $(RUST_TARGET_FLAG) --jobs $(RUST_BUILD_JOBS) --manifest-path rust/format/Cargo.toml \
-		--features full-sdk-fields --lib sdk_fields:: --target-dir "$(RUST_FIELDS_DIR)"
+		--features full-sdk-fields --lib --target-dir "$(RUST_FIELDS_DIR)" -- sdk_fields:: pq::sdk::
 	$(CARGO) test --locked --offline $(RUST_TARGET_FLAG) --jobs $(RUST_BUILD_JOBS) --manifest-path rust/sdk/Cargo.toml \
 		--features full-sdk-fields --lib --target-dir "$(RUST_FIELDS_DIR)"
 	python3 tests/test_rust_base_sdk.py --fields "$(RUST_FIELDS_LIB)"

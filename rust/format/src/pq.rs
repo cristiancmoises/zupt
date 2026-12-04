@@ -16,6 +16,8 @@ pub mod keyfile;
 mod native;
 mod pqbox;
 mod sdk;
+#[cfg(feature = "full-sdk-fields")]
+pub use sdk::{LegacySdkBlob, LegacySdkReadError};
 
 const HEADER: usize = 8;
 const CHECKSUM: usize = 8;

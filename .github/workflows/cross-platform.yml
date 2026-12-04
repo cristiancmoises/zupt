@@ -121,6 +121,7 @@ jobs:
       - name: Rust full SDK field preview tests
         run: |
           cargo test --locked --offline --manifest-path rust/format/Cargo.toml --features full-sdk-fields --lib field
+          cargo test --locked --offline --manifest-path rust/format/Cargo.toml --features full-sdk-fields --lib pq::sdk::
           cargo clippy --locked --offline --manifest-path rust/format/Cargo.toml --features full-sdk-fields --all-targets -- -D warnings
           cargo test --locked --offline --manifest-path rust/sdk/Cargo.toml --features full-sdk-fields --all-targets
           cargo clippy --locked --offline --manifest-path rust/sdk/Cargo.toml --features full-sdk-fields --all-targets -- -D warnings
@@ -401,6 +402,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Rust libvuptsdk base profile warnings failed' }
           & cargo +1.93.0 test --locked --offline --jobs 2 --manifest-path rust/format/Cargo.toml --features full-sdk-fields --lib field
           if ($LASTEXITCODE -ne 0) { throw 'Rust field wire tests failed' }
+          & cargo +1.93.0 test --locked --offline --jobs 2 --manifest-path rust/format/Cargo.toml --features full-sdk-fields --lib pq::sdk::
+          if ($LASTEXITCODE -ne 0) { throw 'Rust historical recipient blob tests failed' }
           & cargo +1.93.0 clippy --locked --offline --jobs 2 --manifest-path rust/format/Cargo.toml --features full-sdk-fields --all-targets -- -D warnings
           if ($LASTEXITCODE -ne 0) { throw 'Rust field wire warnings failed' }
           & cargo +1.93.0 test --locked --offline --jobs 2 --manifest-path rust/sdk/Cargo.toml --features full-sdk-fields --all-targets
