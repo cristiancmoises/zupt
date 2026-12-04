@@ -900,13 +900,8 @@ pub fn generate(input: TokenStream, is_qobject: bool, qt_version: QtVersion) -> 
         let sig_name = &signal.name;
         // if signal == offset_of(signal field) then *result = index and return.
         quote! { /* externally defined variables: signal, result. */
-            // SAFETY: no dereference of null pointer, only calculation of field's offset over
-            // imaginary struct located at null. In Rust null is 0, thus aligned for any type.
-            let offset = unsafe {
-                let base = ::std::ptr::null() as *const #name #ty_generics;
-                let field = (&(*base).#sig_name) as *const _ as usize;
-                field - (base as usize)
-            };
+            // Compute the field offset without forming a reference to a null object.
+            let offset = ::std::mem::offset_of!(#name #ty_generics, #sig_name);
             if signal == offset  {
                 *result = #i as i32;
                 return;

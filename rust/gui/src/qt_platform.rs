@@ -33,6 +33,16 @@ cpp! {{
     };
 }}
 
+#[cfg(test)]
+pub(crate) fn index_of_method_call() -> u32 {
+    // Use the enum from the linked Qt headers; Qt 5 and Qt 6 number it differently.
+    unsafe {
+        cpp!([] -> u32 as "unsigned int" {
+            return static_cast<unsigned int>(QMetaObject::IndexOfMethod);
+        })
+    }
+}
+
 /// Qt performs platform-specific conversion for drive letters, UNC, file URL
 /// escaping and Unicode. Ignore remote drops and non-file schemes.
 pub fn local_path(url: QUrl) -> QString {

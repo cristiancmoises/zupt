@@ -96,11 +96,11 @@ effe9ea06ae36979218418120edbc8ec81f6e33bb20bed2745a524cab2c0f2ec  rust/gui/vendo
 a0a9bb3aee2117a503bb146469a739e58e6f75309ffdd8eedd12ced4648656a7  rust/gui/vendor/cc-1.12.0/src/parallel/reactor/unsupported.rs
 7ade966707e3b636826fc80481f6af591464f6c2df8ba52754fa624200ee3684  rust/gui/vendor/cc-1.12.0/src/parallel/reactor/windows.rs
 92a2e5332a36ddc9d2c31ec88993206ee6cb7fc2c42fe84c82879d2207757dcd  rust/gui/vendor/cc-1.12.0/src/parallel/stderr.rs
+a9d2d347a3a08015531f00b32bc8a7478f5636822cc8e0237ea9efa3f07d4cd4  rust/gui/vendor/cc-1.12.0/src/target.rs
 361f95d071e60af92ca5a990976139d002da1b43d86826ff70053a34cf71ed0e  rust/gui/vendor/cc-1.12.0/src/target/apple.rs
 2dd0975430e8b4b51e707db5fe4d0d4515c071dd002a03ac823a36e16bdb16a2  rust/gui/vendor/cc-1.12.0/src/target/generated.rs
 d99aeaa81e8eb5e86cdda15ad6ab79cde1a321246706a40e99cc8d09d77fb067  rust/gui/vendor/cc-1.12.0/src/target/llvm.rs
 edddc7a218165575130d017c50f4480c1db9f93dafe64ca9d38c7b5e40815b67  rust/gui/vendor/cc-1.12.0/src/target/parser.rs
-a9d2d347a3a08015531f00b32bc8a7478f5636822cc8e0237ea9efa3f07d4cd4  rust/gui/vendor/cc-1.12.0/src/target.rs
 77963fe55b63d3a30cccae46f763b8d61ed722247fe208e8485858770f6a67f7  rust/gui/vendor/cc-1.12.0/src/tempfile.rs
 51c064704d02a13c9988cfe11b352c928d8c530eec9c070285ba9019cfa8ee80  rust/gui/vendor/cc-1.12.0/src/tool.rs
 59f7bae20428fe8a6be3a64203c73473920f19ecf81ff3f0859807a1befd1b6e  rust/gui/vendor/cc-1.12.0/src/utilities.rs
@@ -294,9 +294,10 @@ eefd659164b7efbc91e8e658632840ede68b2238826c71731dcd91d8b6eb5a0a  rust/gui/vendo
 ef03eddfafb2fd42777c255bededf053a779f6c860646aca3c2b0f811ed754ea  rust/gui/vendor/qmetaobject_impl-0.2.10/Cargo.toml.orig
 7564ed93a1bbad139cebdfdf5e0540c3c30d3f2c22a1f5c744150fd90cb738b6  rust/gui/vendor/qmetaobject_impl-0.2.10/LICENSE
 bf76a7f77feba1c6939ee22c3e07b8ed0c9f792f18320cf8bf6704749a5e918f  rust/gui/vendor/qmetaobject_impl-0.2.10/README.md
+624535a9338cda434d12f7bcab9aefd80386ec6aa8a499cc3a3564f27b4a007c  rust/gui/vendor/qmetaobject_impl-0.2.10/ZUPT-PATCHES.md
 f94ae7f8da9e7004fba9660c7208fe1fe1bc7da69ed9d6b4c16059228051837b  rust/gui/vendor/qmetaobject_impl-0.2.10/src/lib.rs
 064a95860fdeef1ebd771e1e2eb657fcd1356416dff9878e6e55966e7ef86f15  rust/gui/vendor/qmetaobject_impl-0.2.10/src/qbjs.rs
-a61534009a1628f9c44ce7fbccbfc329aabe1a057e6eca7e6f4536f210114e1c  rust/gui/vendor/qmetaobject_impl-0.2.10/src/qobject_impl.rs
+24246d0db7aa5241302a34cb9dd665e76becb940791b62e63e412b278b5cabe4  rust/gui/vendor/qmetaobject_impl-0.2.10/src/qobject_impl.rs
 9340a1d81c30673bcd1c1d170c4bd03429e6846adc2e4ac3d2c9aeb4132e566b  rust/gui/vendor/qmetaobject_impl-0.2.10/src/qrc_impl.rs
 d811ecfe58cd8f1d4ab0ea8f72b22345aaef76eef85a138a1e81c22f19ea7a50  rust/gui/vendor/qmetaobject_impl-0.2.10/src/simplelistitem_impl.rs
 0e4d346e9d29b24b38cc2a741ef5b5e1bfa5216a529a6822c519c1f0712fc16e  rust/gui/vendor/qttypes-0.2.12/.cargo_vcs_info.json
@@ -607,9 +608,9 @@ e930fb0bdcec3e787986b56785b1db580e5a26a5131df2f2b91a6da37069de15  rust/gui/vendo
 1b7f875344cb04a7dd3df62deac2f410a9d107c097986e68006d87465f5f5306  rust/gui/vendor/syn-1.0.109/tests/debug/gen.rs
 3a6bb799f478101f71c84c6f1a854a58afe2f9db43c39017909346ca20262d94  rust/gui/vendor/syn-1.0.109/tests/debug/mod.rs
 aff805b35cfd55aef6a1359ff747e4023afcb08d69d86aff4c19465d29dda088  rust/gui/vendor/syn-1.0.109/tests/macros/mod.rs
+86731134bfb9bb693d9a4fc62393027de80a8bf031109ea6c7ea475b1ebdde8d  rust/gui/vendor/syn-1.0.109/tests/regression.rs
 adcc55a42239d344da74216ed85fc14153ddd6ca4dec4872d8339604ba78c185  rust/gui/vendor/syn-1.0.109/tests/regression/issue1108.rs
 a2266b10c3f7c7af5734817ab0a3e8b309b51e7d177b63f26e67e6b744d280b0  rust/gui/vendor/syn-1.0.109/tests/regression/issue1235.rs
-86731134bfb9bb693d9a4fc62393027de80a8bf031109ea6c7ea475b1ebdde8d  rust/gui/vendor/syn-1.0.109/tests/regression.rs
 159c2c4b6416d26ac42ffc35f6cb587c4c1e2b0f24de9aa42b0337a534d7d86d  rust/gui/vendor/syn-1.0.109/tests/repo/mod.rs
 c08d0314a7f3ecf760d471f27da3cd2a500aeb9f1c8331bffb2aa648f9fabf3f  rust/gui/vendor/syn-1.0.109/tests/repo/progress.rs
 cff01db49d28ab23b0b258bc6c0a5cc4071be4fe7248eef344a5d79d2fb649b7  rust/gui/vendor/syn-1.0.109/tests/test_asyncness.rs

@@ -482,3 +482,42 @@ impl Backend {
         }
     }
 }
+
+#[cfg(test)]
+mod signal_tests {
+    use super::*;
+    use std::{ffi::c_void, ptr};
+
+    #[test]
+    fn generated_signal_lookup_matches_live_field_offsets() {
+        let backend = Backend::default();
+        let base = ptr::from_ref(&backend) as usize;
+        let fields = [
+            ptr::addr_of!(backend.changed).cast::<u8>(),
+            ptr::addr_of!(backend.jobStarted).cast::<u8>(),
+            ptr::addr_of!(backend.jobLog).cast::<u8>(),
+            ptr::addr_of!(backend.jobProgress).cast::<u8>(),
+            ptr::addr_of!(backend.jobFinished).cast::<u8>(),
+            ptr::addr_of!(backend.keysPrepared).cast::<u8>(),
+            ptr::addr_of!(backend.archivePrepared).cast::<u8>(),
+        ];
+        // QObject's derive returns an immutable static meta-object. IndexOfMethod
+        // needs only the two live argument slots and does not access an object.
+        let call = unsafe { (*Backend::static_meta_object()).static_metacall.unwrap() };
+        for (index, field) in fields.iter().enumerate() {
+            let mut offset = *field as usize - base;
+            let mut result = -1i32;
+            let args = [
+                ptr::from_mut(&mut result).cast::<c_void>(),
+                ptr::from_mut(&mut offset).cast::<c_void>(),
+            ];
+            call(
+                ptr::null_mut(),
+                crate::qt_platform::index_of_method_call(),
+                0,
+                args.as_ptr(),
+            );
+            assert_eq!(result, index as i32);
+        }
+    }
+}
