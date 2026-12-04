@@ -55,8 +55,8 @@ Provides:       bundled(vaptvupt-codec) = 2.65.13
 %description
 ZUPT is a Rust backup compression utility for Linux featuring:
 
-  * Post-quantum hybrid encryption (ML-KEM-768 + X25519) and full
-    ML-KEM-768 mode (--pq-only)
+  * Post-quantum hybrid encryption (ML-KEM-1024 + X25519) and full
+    ML-KEM-1024 mode (--pq-only), with legacy ML-KEM-768 archive compatibility
   * AES-256-CTR + HMAC-SHA256 authenticated encryption (Encrypt-then-MAC)
   * Argon2id password key derivation, with PBKDF2-SHA256 compatibility
   * Multi-threaded compression with the VaptVupt LZ + ANS codec

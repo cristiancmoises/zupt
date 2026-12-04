@@ -25,19 +25,19 @@ License:        AGPL-3.0-or-later AND GPL-3.0-or-later AND BSD-2-Clause AND BSD-
 URL:            https://github.com/cristiancmoises/zupt
 Source0:        %{name}-%{version}.tar.gz
 BuildRequires:  bash
+BuildRequires:  cargo >= 1.93
 BuildRequires:  coreutils
 BuildRequires:  diffutils
 BuildRequires:  file
 BuildRequires:  findutils
 BuildRequires:  gawk
 BuildRequires:  gcc
-BuildRequires:  rust >= 1.93
-BuildRequires:  cargo >= 1.93
 BuildRequires:  git-core
 BuildRequires:  grep
 BuildRequires:  gzip
 BuildRequires:  make
 BuildRequires:  python3-base
+BuildRequires:  rust >= 1.93
 BuildRequires:  sed
 BuildRequires:  tar
 Provides:       bundled(vaptvupt-codec) = 2.65.13
@@ -46,8 +46,9 @@ Obsoletes:      vaptvupt < %{version}
 
 %description
 ZUPT creates compressed backup archives with optional authenticated
-password encryption or ML-KEM-768 and X25519 hybrid key encapsulation. The
-default package is built entirely from the source in the release archive.
+password encryption or ML-KEM-1024 and X25519 hybrid key encapsulation.
+Legacy ML-KEM-768 archives remain readable. The default package is built
+entirely from the source in the release archive.
 
 The CLI uses Rust with locked, bundled source dependencies and no network
 downloads during compilation. No private compiled library is installed.
