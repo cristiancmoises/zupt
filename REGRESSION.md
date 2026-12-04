@@ -82,6 +82,33 @@ On Linux, `make test-rust-sdk-base` builds the base profile separately, checks
 the original ELF symbol map and SONAME, and runs shared and static C callers
 with a counted allocator. It also runs as part of `make test-rust-sdk`.
 
+The optional `full-sdk-fields` feature supplies an isolated Linux field preview,
+`libvuptsdk-fields-preview.so.0`. Its four exports are the two `easy_*_field`
+functions, `zuptsdk_free` and `zuptsdk_set_allocator`; it cannot replace either
+the base library or the full SDK. The wire format is padded Base64 containing
+a 24-byte nonce followed by XChaCha20-Poly1305 ciphertext and a 16-byte tag,
+with empty associated data. This symmetric field format is separate from
+the CLI's ML-KEM recipient envelopes.
+
+Field preview acceptance commands:
+
+```sh
+make test-rust-sdk-fields
+cargo test --locked --offline --manifest-path rust/format/Cargo.toml --features full-sdk-fields --lib field
+cargo test --locked --offline --manifest-path rust/sdk/Cargo.toml --features full-sdk-fields --all-targets
+```
+
+Also run `tests/full_sdk_field_contract.py` in the independent SDK repository
+with `--candidate "$RUST_FIELD_LIBRARY" --sodium "$SODIUM_LIBRARY"`. It checks
+the pinned historical SDK and the candidate against an independent AEAD library.
+Require known-answer vectors, malformed and tampered input rejection, entropy
+failure handling, paired custom allocation, allocation failures and unchanged
+output slots on failure. The preview requires canonical Base64 and preserves
+output slots even on allocation failure; these are deliberate differences
+from historical decoder permissiveness and late allocation-failure behavior.
+Native feature unit checks do not qualify a macOS or Windows preview shared
+library. This preview does not establish the full SDK's remaining APIs.
+
 Acceptance commands in that repository:
 
 ```sh

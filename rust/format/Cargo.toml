@@ -8,8 +8,10 @@ publish = false
 
 [features]
 trusted-legacy-reader = []
+full-sdk-fields = ["dep:base64ct"]
 
 [dependencies]
+base64ct = { version = "=1.8.3", default-features = false, optional = true }
 zupt-varint = { path = "../varint" }
 zeroize = { path = "../vendor/zeroize-1.9.0", default-features = false, features = ["alloc"] }
 

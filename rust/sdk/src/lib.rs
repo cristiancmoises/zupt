@@ -21,6 +21,8 @@ use zupt_format::{
 
 mod api;
 mod archive;
+#[cfg(feature = "full-sdk-fields")]
+mod fields;
 mod files;
 mod keys;
 mod memory;

@@ -36,6 +36,25 @@ keys require an updated reader. Loading an old version 1 key preserves its
 ML-KEM-768 archive profile; key bytes cannot be upgraded in place. The C ABI
 signatures are unchanged. See [PQ format and migration](../THREAT_MODEL.md#current-rust-native-pq-profile).
 
+
+### Historical full SDK field preview
+
+On Linux, `make rust-sdk-fields` builds `libvuptsdk-fields-preview.so.0`.
+Enable the corresponding Cargo feature with `full-sdk-fields`. The preview
+exports the historical `zuptsdk_easy_encrypt_field`, `zuptsdk_easy_decrypt_field`,
+`zuptsdk_set_allocator` and `zuptsdk_free` functions. Install allocator hooks
+before use and release both successful field outputs with `zuptsdk_free`.
+The preview preserves the caller’s output pointer on every failure, including
+allocation failure. The historical library could clear it on a late allocation
+failure.
+
+Fields use canonical padded Base64 of a 24-byte nonce, XChaCha20-Poly1305
+ciphertext and a 16-byte tag. The reader accepts canonical fields written by
+the historical 2.1.5 runtime distributed as `libvuptsdk.so.2.0.3`.
+`make test-rust-sdk-fields` checks the wire vectors, shared-library ABI and a
+C caller with a custom allocator. Full SDK consumers also need the remaining
+historical exports.
+
 ## Features
 
 - **Hybrid post-quantum encryption** — new Rust SDK keys use ML-KEM-1024 + X25519; legacy ML-KEM-768 keys remain readable

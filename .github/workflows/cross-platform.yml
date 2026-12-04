@@ -118,6 +118,12 @@ jobs:
         run: |
           cargo test --locked --offline --manifest-path rust/sdk/Cargo.toml --features libvuptsdk-base --all-targets
           cargo clippy --locked --offline --manifest-path rust/sdk/Cargo.toml --features libvuptsdk-base --all-targets -- -D warnings
+      - name: Rust full SDK field preview tests
+        run: |
+          cargo test --locked --offline --manifest-path rust/format/Cargo.toml --features full-sdk-fields --lib field
+          cargo clippy --locked --offline --manifest-path rust/format/Cargo.toml --features full-sdk-fields --all-targets -- -D warnings
+          cargo test --locked --offline --manifest-path rust/sdk/Cargo.toml --features full-sdk-fields --all-targets
+          cargo clippy --locked --offline --manifest-path rust/sdk/Cargo.toml --features full-sdk-fields --all-targets -- -D warnings
       - name: macOS C callers against the Rust SDK
         if: runner.os == 'macOS'
         run: |
@@ -393,6 +399,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Rust libvuptsdk base profile tests failed' }
           & cargo +1.93.0 clippy --locked --offline --jobs 2 --manifest-path rust/sdk/Cargo.toml --features libvuptsdk-base --all-targets -- -D warnings
           if ($LASTEXITCODE -ne 0) { throw 'Rust libvuptsdk base profile warnings failed' }
+          & cargo +1.93.0 test --locked --offline --jobs 2 --manifest-path rust/format/Cargo.toml --features full-sdk-fields --lib field
+          if ($LASTEXITCODE -ne 0) { throw 'Rust field wire tests failed' }
+          & cargo +1.93.0 clippy --locked --offline --jobs 2 --manifest-path rust/format/Cargo.toml --features full-sdk-fields --all-targets -- -D warnings
+          if ($LASTEXITCODE -ne 0) { throw 'Rust field wire warnings failed' }
+          & cargo +1.93.0 test --locked --offline --jobs 2 --manifest-path rust/sdk/Cargo.toml --features full-sdk-fields --all-targets
+          if ($LASTEXITCODE -ne 0) { throw 'Rust full SDK field preview tests failed' }
+          & cargo +1.93.0 clippy --locked --offline --jobs 2 --manifest-path rust/sdk/Cargo.toml --features full-sdk-fields --all-targets -- -D warnings
+          if ($LASTEXITCODE -ne 0) { throw 'Rust full SDK field preview warnings failed' }
           & cargo +1.93.0 test --locked --offline --jobs 2 --manifest-path rust/format/Cargo.toml -p zupt-linux-io --lib
           if ($LASTEXITCODE -ne 0) { throw 'Native Windows filesystem tests failed' }
           $products = Join-Path $PWD 'out/native-rust'

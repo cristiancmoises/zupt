@@ -11,6 +11,7 @@ name = "zuptsdk"
 crate-type = ["staticlib"]
 
 [features]
+full-sdk-fields = ["zupt-format/full-sdk-fields"]
 libvuptsdk-base = ["zupt-format/trusted-legacy-reader"]
 
 [dependencies]

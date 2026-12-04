@@ -92,6 +92,19 @@ pub(super) unsafe fn return_data(data: &[u8], out: *mut *mut u8, len: *mut usize
     Ok(())
 }
 
+#[cfg(feature = "full-sdk-fields")]
+pub(super) unsafe fn return_c_string(data: &[u8], out: *mut *mut c_char) -> Result<()> {
+    let len = data
+        .len()
+        .checked_add(1)
+        .ok_or_else(|| Error::new(-2, "field length overflow"))?;
+    let storage = alloc(len)?.as_ptr();
+    ptr::copy_nonoverlapping(data.as_ptr(), storage, data.len());
+    storage.add(data.len()).write(0);
+    out.write(storage.cast());
+    Ok(())
+}
+
 fn vm_page_size() -> Result<usize> {
     #[cfg(unix)]
     {

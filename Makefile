@@ -350,6 +350,34 @@ test-rust-sdk: rust-sdk-shared
 		"$(RUST_RELEASE_DIR)/test_sdk_files"; \
 		"$(RUST_RELEASE_DIR)/test_sdk_roundtrip"
 
+# Isolated preview of two historical full-SDK field calls. No default install.
+RUST_FIELDS_DIR = $(RUST_TARGET_DIR)/fields-preview
+RUST_FIELDS_RELEASE_DIR = $(RUST_FIELDS_DIR)/$(if $(RUST_TARGET),$(RUST_TARGET)/)release
+RUST_FIELDS_LIB = $(RUST_FIELDS_RELEASE_DIR)/libvuptsdk-fields-preview.so.0
+.PHONY: rust-sdk-fields test-rust-sdk-fields
+ifneq ($(findstring linux,$(TARGET_MACHINE)),)
+test-rust-sdk: test-rust-sdk-fields
+rust-sdk-fields: rust-platform
+	$(CARGO) build --locked --offline --release $(RUST_TARGET_FLAG) --jobs $(RUST_BUILD_JOBS) \
+		--manifest-path rust/sdk/Cargo.toml --features full-sdk-fields --target-dir "$(RUST_FIELDS_DIR)"
+	$(CC) $(LDFLAGS) -shared -Wl,-z,relro,-z,now,-z,defs -Wl,-soname,libvuptsdk-fields-preview.so.0 \
+		-Wl,--version-script=rust/sdk/tests/fields/fields.map -Wl,--whole-archive \
+		"$(RUST_FIELDS_RELEASE_DIR)/libzuptsdk.a" -Wl,--no-whole-archive \
+		$(SDK_RUST_SYSTEM_LIBS) $(LDLIBS) -o "$(RUST_FIELDS_LIB)"
+test-rust-sdk-fields: rust-sdk-fields
+	$(CARGO) test --locked --offline $(RUST_TARGET_FLAG) --jobs $(RUST_BUILD_JOBS) --manifest-path rust/format/Cargo.toml \
+		--features full-sdk-fields --lib sdk_fields::tests --target-dir "$(RUST_FIELDS_DIR)"
+	$(CARGO) test --locked --offline $(RUST_TARGET_FLAG) --jobs $(RUST_BUILD_JOBS) --manifest-path rust/sdk/Cargo.toml \
+		--features full-sdk-fields --lib --target-dir "$(RUST_FIELDS_DIR)"
+	python3 tests/test_rust_base_sdk.py --fields "$(RUST_FIELDS_LIB)"
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Isdk/include $(LDFLAGS) rust/sdk/tests/fields/field_allocator.c \
+		"$(RUST_FIELDS_LIB)" $(LDLIBS) -o "$(RUST_FIELDS_RELEASE_DIR)/field_allocator"
+	LD_LIBRARY_PATH="$(abspath $(RUST_FIELDS_RELEASE_DIR))" "$(RUST_FIELDS_RELEASE_DIR)/field_allocator"
+else
+rust-sdk-fields test-rust-sdk-fields:
+	@echo "The field preview ELF shared library requires a native Linux toolchain" >&2; exit 2
+endif
+
 # The independent base profile has its own SONAME and versioned export map.
 # Keep its artifacts separate from the default SDK, including under parallel make.
 RUST_BASE_RELEASE_DIR = $(RUST_TARGET_DIR)/base-profile/$(if $(RUST_TARGET),$(RUST_TARGET)/)release
