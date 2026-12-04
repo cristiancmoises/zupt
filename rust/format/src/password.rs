@@ -6,7 +6,7 @@ use sha2::Sha256;
 use std::io::{self, Read, Seek, SeekFrom};
 use zeroize::Zeroizing;
 
-mod argon2;
+pub(crate) mod argon2;
 mod block;
 mod encrypt;
 mod legacy_disk;

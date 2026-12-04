@@ -6,4 +6,5 @@ ZUPTSDK_1.0 {
 ZUPTSDK_2.0 {} ZUPTSDK_1.0;
 ZUPTSDK_2.1 {
     global: zuptsdk_easy_encrypt_field; zuptsdk_easy_decrypt_field;
+            zuptsdk_easy_derive_key; zuptsdk_easy_random_salt;
 } ZUPTSDK_2.0;

@@ -48,6 +48,14 @@ The preview preserves the caller’s output pointer on every failure, including
 allocation failure. The historical library could clear it on a late allocation
 failure.
 
+Two more exports operate on caller-provided buffers. `zuptsdk_easy_random_salt`
+writes 16 bytes of operating-system randomness. `zuptsdk_easy_derive_key`
+writes the 32-byte raw Argon2id v1.3 result using 256 MiB, three passes and one
+lane. It reads password bytes through the first NUL. Both functions reject
+null arguments with `-1` and preserve the output buffer on failure. Derivation
+failure returns `-16`. If entropy is unavailable, the preview returns `-3`. The
+historical runtime could terminate the process.
+
 Fields use canonical padded Base64 of a 24-byte nonce, XChaCha20-Poly1305
 ciphertext and a 16-byte tag. The reader accepts canonical fields written by
 the historical 2.1.5 runtime distributed as `libvuptsdk.so.2.0.3`.

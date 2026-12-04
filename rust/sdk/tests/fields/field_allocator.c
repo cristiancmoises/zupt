@@ -3,10 +3,14 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
 
 /* Signatures from the public full SDK zuptsdk_easy.h. */
 int zuptsdk_easy_encrypt_field(const uint8_t key[32], const char *plain, char **out);
 int zuptsdk_easy_decrypt_field(const uint8_t key[32], const char *encoded, char **out);
+int zuptsdk_easy_derive_key(const char *password, const uint8_t salt[16], uint8_t key_out[32]);
+int zuptsdk_easy_random_salt(uint8_t out[16]);
+
 
 struct tracker {
     void *live[2];
@@ -50,6 +54,46 @@ static void *resize(void *state, void *ptr, size_t len) {
     return NULL;
 }
 
+static int check_salt_entropy_failure(void) {
+    /* The native Linux entropy reader opens /dev/urandom per call. Deny that
+     * open temporarily and verify the public function preserves every byte. */
+    struct rlimit saved;
+    if (getrlimit(RLIMIT_NOFILE, &saved) != 0) return 1;
+    struct rlimit blocked = saved;
+    blocked.rlim_cur = 0;
+    uint8_t salt[18];
+    memset(salt, 0xa5, sizeof salt);
+    if (setrlimit(RLIMIT_NOFILE, &blocked) != 0) return 1;
+    int result = zuptsdk_easy_random_salt(salt + 1);
+    if (setrlimit(RLIMIT_NOFILE, &saved) != 0 || result != -3) return 1;
+    for (size_t i = 0; i < sizeof salt; i++) if (salt[i] != 0xa5) return 1;
+    return 0;
+}
+
+static int check_key_setup(void) {
+    /* Independent libsodium Argon2id and the historical 2.1.5 SDK agree. */
+    const uint8_t expected[32] = {
+        0xd0, 0x6b, 0xa9, 0x10, 0xdd, 0xed, 0xe3, 0x4b,
+        0x02, 0x72, 0xac, 0xcd, 0xb3, 0xa8, 0x07, 0x8a,
+        0x73, 0xc6, 0x68, 0xe0, 0x5a, 0x9b, 0x8f, 0xee,
+        0x49, 0x01, 0xd8, 0x64, 0x30, 0x14, 0xce, 0xe9,
+    };
+    uint8_t key[34], salt[18], second[16];
+    memset(key, 0x5a, sizeof key);
+    memset(salt, 0xa5, sizeof salt);
+    for (size_t i = 0; i < 16; i++) salt[1 + i] = (uint8_t)i;
+    if (zuptsdk_easy_derive_key(NULL, salt + 1, key + 1) != -1 ||
+        zuptsdk_easy_derive_key("p", NULL, key + 1) != -1 ||
+        zuptsdk_easy_derive_key("p", salt + 1, NULL) != -1 ||
+        zuptsdk_easy_random_salt(NULL) != -1) return 1;
+    for (size_t i = 0; i < sizeof key; i++) if (key[i] != 0x5a) return 1;
+    if (zuptsdk_easy_derive_key("field\xff\x80\0ignored", salt + 1, key + 1) != 0 ||
+        key[0] != 0x5a || key[33] != 0x5a || memcmp(key + 1, expected, 32) != 0) return 1;
+    if (zuptsdk_easy_random_salt(salt + 1) != 0 || zuptsdk_easy_random_salt(second) != 0 ||
+        salt[0] != 0xa5 || salt[17] != 0xa5 || memcmp(salt + 1, second, 16) == 0) return 1;
+    return 0;
+}
+
 int main(void) {
     uint8_t key[32] = {0}, wrong[32] = {1};
     /* The field reader accepts canonical padding. The frozen empty vector
@@ -60,6 +104,7 @@ int main(void) {
     zuptsdk_allocator_t hooks = { allocate, release, resize, &t };
     if (zuptsdk_set_allocator(&hooks) != 0) return 1;
     t.deny = 1;
+    if (check_key_setup() != 0 || check_salt_entropy_failure() != 0) return 1;
     if (zuptsdk_easy_encrypt_field(key, "synthetic", &encoded) != -2 || encoded != &marker) return 1;
     t.deny = 0;
     if (zuptsdk_easy_encrypt_field(key, "synthetic", &encoded) != 0 ||
@@ -75,6 +120,6 @@ int main(void) {
     zuptsdk_free(plain);
     zuptsdk_free(encoded);
     if (t.live[0] || t.live[1] || t.unknown_frees) return 1;
-    puts("PASS: full SDK field allocator pairing, allocation failure and authenticated outputs");
+    puts("PASS: full SDK field key setup, allocator pairing, allocation failure and authenticated outputs");
     return 0;
 }

@@ -18,6 +18,11 @@ pub(super) fn derive(
     if limits.argon2_memory_kib < MEMORY_KIB || limits.argon2_iterations < PASSES {
         return Err(invalid("Argon2id profile exceeds caller's KDF limits"));
     }
+    let seed = derive_seed(password, salt)?;
+    Ok(super::sdk_archive_keys(&seed))
+}
+
+pub(crate) fn derive_seed(password: &[u8], salt: &[u8]) -> io::Result<Zeroizing<[u8; 32]>> {
     let params = Params::new(MEMORY_KIB, PASSES, 1, Some(32))
         .map_err(|_| invalid("invalid Argon2id profile"))?;
     // The crate's allocating convenience API does not wipe its workspace.
@@ -29,7 +34,7 @@ pub(super) fn derive(
     Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
         .hash_password_into_with_memory(password, salt, seed.as_mut(), memory.as_mut_slice())
         .map_err(|_| invalid("Argon2id derivation failed"))?;
-    Ok(super::sdk_archive_keys(&seed))
+    Ok(seed)
 }
 
 #[cfg(test)]

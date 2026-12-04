@@ -47,6 +47,36 @@ pub unsafe extern "C" fn zuptsdk_easy_decrypt_field(
     )
 }
 
+#[no_mangle]
+pub unsafe extern "C" fn zuptsdk_easy_derive_key(
+    password: *const c_char,
+    salt: *const u8,
+    key_out: *mut u8,
+) -> i32 {
+    guard(|| {
+        if password.is_null() || key_out.is_null() {
+            return Err(invalid("null password or field key output"));
+        }
+        let salt = required(salt.cast::<[u8; 16]>())?;
+        let key = zupt_format::sdk_fields::derive_key(CStr::from_ptr(password).to_bytes(), salt)
+            .map_err(|_| Error::new(-16, "field key derivation failed"))?;
+        ptr::copy_nonoverlapping(key.as_ptr(), key_out, key.len());
+        Ok(())
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn zuptsdk_easy_random_salt(out: *mut u8) -> i32 {
+    guard(|| {
+        if out.is_null() {
+            return Err(invalid("null field salt output"));
+        }
+        out.cast::<[u8; 16]>()
+            .write(zupt_format::sdk_fields::random_salt()?);
+        Ok(())
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

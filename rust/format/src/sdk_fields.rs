@@ -19,6 +19,21 @@ fn buffer(len: usize) -> io::Result<Zeroizing<Vec<u8>>> {
     Ok(bytes)
 }
 
+/// Historical full SDK field key, Argon2id v1.3 at 256 MiB, three passes and one lane.
+pub fn derive_key(password: &[u8], salt: &[u8; 16]) -> io::Result<Zeroizing<[u8; 32]>> {
+    crate::password::argon2::derive_seed(password, salt)
+}
+
+pub fn random_salt() -> io::Result<[u8; 16]> {
+    read_salt(entropy::open().map_err(io::Error::other)?)
+}
+
+fn read_salt(mut source: impl Read) -> io::Result<[u8; 16]> {
+    let mut salt = [0; 16];
+    source.read_exact(&mut salt).map_err(io::Error::other)?;
+    Ok(salt)
+}
+
 pub fn encrypt(key: &[u8; 32], plaintext: &[u8]) -> io::Result<Zeroizing<Vec<u8>>> {
     encrypt_with_entropy(
         key,
@@ -105,6 +120,26 @@ pub fn decrypt(key: &[u8; 32], text: &[u8]) -> io::Result<Zeroizing<Vec<u8>>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn field_key_matches_historical_and_libsodium_outputs() {
+        // Both libvuptsdk 2.1.5 and libsodium crypto_pwhash ALG_ARGON2ID13.
+        let expected = [
+            0xf3, 0x39, 0xdb, 0xbd, 0xd1, 0x97, 0xd3, 0xc0, 0x7c, 0x5d, 0x26, 0x04, 0x3e, 0xec,
+            0xc7, 0xe5, 0x12, 0x93, 0x3f, 0x94, 0x53, 0x34, 0x4d, 0xfb, 0x75, 0xc1, 0x9f, 0xd1,
+            0x39, 0xf2, 0xfc, 0xc3,
+        ];
+        assert_eq!(*derive_key(b"", &[0; 16]).unwrap(), expected);
+    }
+
+    #[test]
+    fn field_salt_requires_sixteen_entropy_bytes() {
+        assert_eq!(read_salt(&[0xa5; 16][..]).unwrap(), [0xa5; 16]);
+        assert_eq!(
+            read_salt(&[0xa5; 15][..]).unwrap_err().kind(),
+            io::ErrorKind::Other
+        );
+    }
 
     #[test]
     fn independent_and_frozen_field_vectors() {

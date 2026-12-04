@@ -83,12 +83,21 @@ the original ELF symbol map and SONAME, and runs shared and static C callers
 with a counted allocator. It also runs as part of `make test-rust-sdk`.
 
 The optional `full-sdk-fields` feature supplies an isolated Linux field preview,
-`libvuptsdk-fields-preview.so.0`. Its four exports are the two `easy_*_field`
-functions, `zuptsdk_free` and `zuptsdk_set_allocator`; it cannot replace either
+`libvuptsdk-fields-preview.so.0`. Its six exports are the two `easy_*_field`
+functions, `zuptsdk_easy_derive_key`, `zuptsdk_easy_random_salt`, `zuptsdk_free`
+and `zuptsdk_set_allocator`; it cannot replace either
 the base library or the full SDK. The wire format is padded Base64 containing
 a 24-byte nonce followed by XChaCha20-Poly1305 ciphertext and a 16-byte tag,
 with empty associated data. This symmetric field format is separate from
 the CLI's ML-KEM recipient envelopes.
+
+The field key derivation uses raw Argon2id version 0x13 with 256 MiB, three
+passes, one lane, a 16-byte salt and a 32-byte result. It does not apply the
+archive key expansion. Require independent known-answer checks against the
+historical SDK and a separate Argon2id implementation, unchanged archive KDF
+vectors, null-argument rejection and unchanged output on failure. Salt generation
+uses OS entropy and publishes all 16 bytes only after success. Entropy errors
+return an error rather than reproducing the historical process termination.
 
 Field preview acceptance commands:
 
@@ -98,9 +107,11 @@ cargo test --locked --offline --manifest-path rust/format/Cargo.toml --features 
 cargo test --locked --offline --manifest-path rust/sdk/Cargo.toml --features full-sdk-fields --all-targets
 ```
 
-Also run `tests/full_sdk_field_contract.py` in the independent SDK repository
-with `--candidate "$RUST_FIELD_LIBRARY" --sodium "$SODIUM_LIBRARY"`. It checks
-the pinned historical SDK and the candidate against an independent AEAD library.
+Also run `tests/full_sdk_field_contract.py` and `tests/full_sdk_kdf_contract.py`
+in the independent SDK repository with
+`--candidate "$RUST_FIELD_LIBRARY" --sodium "$SODIUM_LIBRARY"`. They check the
+pinned historical SDK and the candidate against independent AEAD and Argon2id
+implementations.
 Require known-answer vectors, malformed and tampered input rejection, entropy
 failure handling, paired custom allocation, allocation failures and unchanged
 output slots on failure. The preview requires canonical Base64 and preserves
