@@ -31,7 +31,8 @@ jobs:
     name: Rust library and SDK development (${{ matrix.os }})
     if: (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/rust-migration/')) || (github.event_name == 'workflow_dispatch' && inputs.rust_checks_only)
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    # Windows source auditing can take 55 minutes before native checks begin.
+    timeout-minutes: ${{ matrix.os == 'windows-latest' && 90 || 60 }}
     strategy:
       fail-fast: false
       matrix:

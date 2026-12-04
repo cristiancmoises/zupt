@@ -1112,11 +1112,16 @@ test-legacy-disk-compiler:
 
 .PHONY: test-legacy-envelope-dispatch
 check: test-legacy-envelope-dispatch
-test-legacy-envelope-dispatch:
-	$(Q)CC="$(CC)" CPPFLAGS="$(CPPFLAGS) $(PROJECT_CPPFLAGS)" \
+ifeq ($(EXEEXT),.exe)
+# PE can retain unrelated archive operations from the parser translation unit.
+LEGACY_ENVELOPE_OBJECTS = $(filter-out src/zupt_main.o src/zupt_format.o src/zupt_xxh.o,$(ALL_OBJS)) $(JAZZ_O)
+endif
+test-legacy-envelope-dispatch: $(LEGACY_ENVELOPE_OBJECTS)
+	$(Q)CC="$(CC)" CPPFLAGS="$(CPPFLAGS) $(PROJECT_CPPFLAGS) $(FEATURE_CPPFLAGS)" \
 		CFLAGS="$(CFLAGS) $(PROJECT_CFLAGS)" \
-		LDFLAGS="$(LDFLAGS) $(PROJECT_LDFLAGS)" LDLIBS="$(LDLIBS)" \
-		sh tests/test_legacy_envelope_dispatch.sh
+		LDFLAGS="$(LDFLAGS) $(PROJECT_LDFLAGS)" \
+		LDLIBS="$(FEATURE_LDLIBS) $(PROJECT_LDLIBS) $(LDLIBS)" \
+		sh tests/test_legacy_envelope_dispatch.sh $(LEGACY_ENVELOPE_OBJECTS)
 
 # Exercise distro PIE flags even when the caller leaves LDFLAGS empty.
 test-worker-start: $(C_REFERENCE)

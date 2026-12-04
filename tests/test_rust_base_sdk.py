@@ -27,6 +27,8 @@ def check(library: Path, symbol_map: Path) -> None:
         raise ValueError(
             "expected the original 57 base exports and three version nodes"
         )
+    # nm identifies code and absolute symbols. Some distributions build it
+    # without symbol-version display, so read the versioned names from ELF.
     result = subprocess.run(
         ["nm", "-D", "--defined-only", "--format=posix", str(library)],
         check=True,
@@ -34,7 +36,33 @@ def check(library: Path, symbol_map: Path) -> None:
         text=True,
         env=environment,
     )
-    actual = {(row.split()[0], row.split()[1]) for row in result.stdout.splitlines()}
+    classes = {}
+    for row in result.stdout.splitlines():
+        name, kind = row.split()[:2]
+        classes[name.partition("@")[0]] = kind
+    symbols = subprocess.run(
+        ["readelf", "--dyn-syms", "--wide", str(library)],
+        check=True,
+        capture_output=True,
+        text=True,
+        env=environment,
+    ).stdout
+    actual = set()
+    for row in symbols.splitlines():
+        fields = row.split(maxsplit=7)
+        if not fields or not re.fullmatch(r"\d+:", fields[0]):
+            continue
+        if fields[6] == "UND":
+            continue
+        kind, binding, visibility, section, name = fields[3:]
+        if binding != "GLOBAL" or visibility != "DEFAULT":
+            raise ValueError(f"unexpected base symbol binding or visibility: {row}")
+        if not (
+            (section.isdecimal() and kind == "FUNC")
+            or (section == "ABS" and kind == "OBJECT")
+        ):
+            raise ValueError(f"unexpected base symbol section or type: {row}")
+        actual.add((name, classes[name.partition("@")[0]]))
     if actual != expected:
         raise ValueError(
             f"base ABI mismatch: missing={sorted(expected - actual)}, "
