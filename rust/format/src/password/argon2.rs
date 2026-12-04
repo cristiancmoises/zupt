@@ -23,7 +23,18 @@ pub(super) fn derive(
 }
 
 pub(crate) fn derive_seed(password: &[u8], salt: &[u8]) -> io::Result<Zeroizing<[u8; 32]>> {
-    let params = Params::new(MEMORY_KIB, PASSES, 1, Some(32))
+    derive_with_costs(password, salt, MEMORY_KIB, PASSES, 1)
+}
+
+// Callers validate their protocol-specific cost bounds before allocating the workspace.
+pub(crate) fn derive_with_costs(
+    password: &[u8],
+    salt: &[u8],
+    memory_kib: u32,
+    passes: u32,
+    lanes: u32,
+) -> io::Result<Zeroizing<[u8; 32]>> {
+    let params = Params::new(memory_kib, passes, lanes, Some(32))
         .map_err(|_| invalid("invalid Argon2id profile"))?;
     // The crate's allocating convenience API does not wipe its workspace.
     // Own it explicitly so both success and error paths wipe before release.

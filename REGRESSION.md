@@ -83,9 +83,10 @@ the original ELF symbol map and SONAME, and runs shared and static C callers
 with a counted allocator. It also runs as part of `make test-rust-sdk`.
 
 The optional `full-sdk-fields` feature supplies an isolated Linux field preview,
-`libvuptsdk-fields-preview.so.0`. Its six exports are the two `easy_*_field`
-functions, `zuptsdk_easy_derive_key`, `zuptsdk_easy_random_salt`, `zuptsdk_free`
-and `zuptsdk_set_allocator`; it cannot replace either
+`libvuptsdk-fields-preview.so.0`. Its eight exports are the two `easy_*_field`
+functions, the two `easy_*_password` buffer functions, `zuptsdk_easy_derive_key`,
+`zuptsdk_easy_random_salt`, `zuptsdk_free` and `zuptsdk_set_allocator`; it cannot
+replace either
 the base library or the full SDK. The wire format is padded Base64 containing
 a 24-byte nonce followed by XChaCha20-Poly1305 ciphertext and a 16-byte tag,
 with empty associated data. This symmetric field format is separate from
@@ -99,6 +100,16 @@ vectors, null-argument rejection and unchanged output on failure. Salt generatio
 uses OS entropy and publishes all 16 bytes only after success. Entropy errors
 return an error rather than reproducing the historical process termination.
 
+Password buffers have a distinct format: a little-endian 108-byte header length,
+the complete authenticated header, ciphertext and a 16-byte tag. The writer uses
+Argon2id with 256 MiB, three passes and four lanes, a 32-byte salt, a 24-byte
+nonce, and separate HMAC-SHA3-256 key expansion and key commitment. The reader
+limits untrusted KDF parameters to 19,456–262,144 KiB, two or three passes and
+one to sixteen lanes before allocating KDF memory. This intentionally refuses
+the historical lower-level API's SENSITIVE preset and higher custom budgets;
+it preserves the easy API writer's profile. Passwords contain 1–65,536 bytes
+before the first NUL. Both output slots remain unchanged on error.
+
 Field preview acceptance commands:
 
 ```sh
@@ -111,7 +122,12 @@ Also run `tests/full_sdk_field_contract.py` and `tests/full_sdk_kdf_contract.py`
 in the independent SDK repository with
 `--candidate "$RUST_FIELD_LIBRARY" --sodium "$SODIUM_LIBRARY"`. They check the
 pinned historical SDK and the candidate against independent AEAD and Argon2id
-implementations.
+implementations. Also run `tests/full_sdk_password_contract.py` with the same
+candidate and sodium arguments plus `--argon2 "$ARGON2_LIBRARY"`. Require
+bidirectional password blobs, independent KDF/key-schedule/AEAD results, exact
+writer parameters, authenticated empty and binary plaintext, cost limits and
+password-length boundaries. The header, commitment and ciphertext mutation
+cases must never publish unauthenticated plaintext.
 Require known-answer vectors, malformed and tampered input rejection, entropy
 failure handling, paired custom allocation, allocation failures and unchanged
 output slots on failure. The preview requires canonical Base64 and preserves

@@ -2,6 +2,7 @@
 //! Experimental full-SDK field ABI. Inputs must be live, disjoint C objects.
 use super::*;
 use zeroize::Zeroizing;
+use zupt_format::sdk_fields::{decrypt_password, encrypt_password, PasswordBlobError};
 
 unsafe fn field(
     key: *const u8,
@@ -75,6 +76,63 @@ pub unsafe extern "C" fn zuptsdk_easy_random_salt(out: *mut u8) -> i32 {
             .write(zupt_format::sdk_fields::random_salt()?);
         Ok(())
     })
+}
+
+type BlobResult = std::result::Result<Zeroizing<Vec<u8>>, PasswordBlobError>;
+
+unsafe fn password_blob(
+    password: *const c_char,
+    data: *const u8,
+    size: usize,
+    out: *mut *mut u8,
+    out_len: *mut usize,
+    operation: fn(&[u8], &[u8]) -> BlobResult,
+) -> i32 {
+    guard(|| {
+        if password.is_null() || out.is_null() || out_len.is_null() {
+            return Err(invalid("null password blob argument"));
+        }
+        let data = bytes(data, size)?;
+        let result = operation(CStr::from_ptr(password).to_bytes(), data)
+            .map_err(|err| Error::new(err as i32, format!("SDK password blob: {err:?}")))?;
+        memory::return_data(&result, out, out_len)
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn zuptsdk_easy_encrypt_password(
+    password: *const c_char,
+    plaintext: *const u8,
+    size: usize,
+    blob_out: *mut *mut u8,
+    blob_len: *mut usize,
+) -> i32 {
+    password_blob(
+        password,
+        plaintext,
+        size,
+        blob_out,
+        blob_len,
+        encrypt_password,
+    )
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn zuptsdk_easy_decrypt_password(
+    password: *const c_char,
+    blob: *const u8,
+    size: usize,
+    plaintext_out: *mut *mut u8,
+    plaintext_len: *mut usize,
+) -> i32 {
+    password_blob(
+        password,
+        blob,
+        size,
+        plaintext_out,
+        plaintext_len,
+        decrypt_password,
+    )
 }
 
 #[cfg(test)]

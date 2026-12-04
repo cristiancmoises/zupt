@@ -56,6 +56,22 @@ null arguments with `-1` and preserve the output buffer on failure. Derivation
 failure returns `-16`. If entropy is unavailable, the preview returns `-3`. The
 historical runtime could terminate the process.
 
+Two binary APIs, `zuptsdk_easy_encrypt_password` and
+`zuptsdk_easy_decrypt_password`, take a nonempty C password of up to 65,536
+bytes and an explicit input length. Encryption uses the historical 108-byte
+ZSDK header, a 32-byte salt and Argon2id at 256 MiB, three passes and **four
+lanes**. XChaCha20-Poly1305 authenticates the complete header. Decryption
+checks the key commitment and the authentication tag before returning plaintext.
+Both APIs return a buffer owned by the configured allocator on success,
+including a freeable pointer for an empty plaintext. Release it with
+`zuptsdk_free`. On error the output pointer and length retain their input values.
+
+The preview accepts 19,456–262,144 KiB, two or three passes and 1–16 lanes.
+It rejects higher-cost envelopes, including the low-level SDK SENSITIVE preset,
+before running Argon2id. The historical easy writer always uses the supported
+MODERATE preset. The password-blob KDF is distinct from the one-lane field-key
+derivation above.
+
 Fields use canonical padded Base64 of a 24-byte nonce, XChaCha20-Poly1305
 ciphertext and a 16-byte tag. The reader accepts canonical fields written by
 the historical 2.1.5 runtime distributed as `libvuptsdk.so.2.0.3`.

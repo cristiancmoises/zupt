@@ -24,6 +24,7 @@ mod extract_members;
 #[cfg(all(target_os = "linux", test))]
 #[path = "extract/posix.rs"]
 mod posix_extract;
+mod sdk_crypto;
 #[cfg(feature = "full-sdk-fields")]
 pub mod sdk_fields;
 pub use comment::ArchiveComment;

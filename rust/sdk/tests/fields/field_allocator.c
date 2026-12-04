@@ -10,6 +10,10 @@ int zuptsdk_easy_encrypt_field(const uint8_t key[32], const char *plain, char **
 int zuptsdk_easy_decrypt_field(const uint8_t key[32], const char *encoded, char **out);
 int zuptsdk_easy_derive_key(const char *password, const uint8_t salt[16], uint8_t key_out[32]);
 int zuptsdk_easy_random_salt(uint8_t out[16]);
+int zuptsdk_easy_encrypt_password(const char *pw, const uint8_t *data, size_t len,
+                                  uint8_t **out, size_t *out_len);
+int zuptsdk_easy_decrypt_password(const char *pw, const uint8_t *data, size_t len,
+                                  uint8_t **out, size_t *out_len);
 
 
 struct tracker {
@@ -54,7 +58,30 @@ static void *resize(void *state, void *ptr, size_t len) {
     return NULL;
 }
 
-static int check_salt_entropy_failure(void) {
+static int check_password_blobs(struct tracker *t) {
+    const uint8_t plain[] = {0x42, 0, 0xff};
+    uint8_t marker, *blob = &marker, *decoded = &marker;
+    size_t blob_len = 91, decoded_len = 92;
+    if (zuptsdk_easy_encrypt_password("p", NULL, 0, &blob, &blob_len) != -1 ||
+        blob != &marker || blob_len != 91) return 1;
+    t->deny = 1;
+    if (zuptsdk_easy_encrypt_password("synthetic", plain, sizeof plain, &blob, &blob_len) != -2 ||
+        blob != &marker || blob_len != 91) return 1;
+    t->deny = 0;
+    if (zuptsdk_easy_encrypt_password("synthetic", plain, sizeof plain, &blob, &blob_len) != 0 ||
+        blob != t->live[0] || blob_len != 128 + sizeof plain) return 1;
+    t->deny = 1;
+    if (zuptsdk_easy_decrypt_password("synthetic", blob, blob_len, &decoded, &decoded_len) != -2 ||
+        decoded != &marker || decoded_len != 92) return 1;
+    t->deny = 0;
+    if (zuptsdk_easy_decrypt_password("synthetic", blob, blob_len, &decoded, &decoded_len) != 0 ||
+        decoded != t->live[1] || decoded_len != sizeof plain || memcmp(decoded, plain, sizeof plain) != 0) return 1;
+    zuptsdk_free(decoded);
+    zuptsdk_free(blob);
+    return t->unknown_frees || t->live[0] || t->live[1];
+}
+
+static int check_entropy_failure(void) {
     /* The native Linux entropy reader opens /dev/urandom per call. Deny that
      * open temporarily and verify the public function preserves every byte. */
     struct rlimit saved;
@@ -65,7 +92,11 @@ static int check_salt_entropy_failure(void) {
     memset(salt, 0xa5, sizeof salt);
     if (setrlimit(RLIMIT_NOFILE, &blocked) != 0) return 1;
     int result = zuptsdk_easy_random_salt(salt + 1);
+    uint8_t marker = 0, *blob = &marker;
+    size_t len = 27;
+    int blob_result = zuptsdk_easy_encrypt_password("synthetic", &marker, 0, &blob, &len);
     if (setrlimit(RLIMIT_NOFILE, &saved) != 0 || result != -3) return 1;
+    if (blob_result != -3 || blob != &marker || len != 27) return 1;
     for (size_t i = 0; i < sizeof salt; i++) if (salt[i] != 0xa5) return 1;
     return 0;
 }
@@ -103,8 +134,9 @@ int main(void) {
     struct tracker t = {0};
     zuptsdk_allocator_t hooks = { allocate, release, resize, &t };
     if (zuptsdk_set_allocator(&hooks) != 0) return 1;
+    if (check_password_blobs(&t) != 0) return 1;
     t.deny = 1;
-    if (check_key_setup() != 0 || check_salt_entropy_failure() != 0) return 1;
+    if (check_key_setup() != 0 || check_entropy_failure() != 0) return 1;
     if (zuptsdk_easy_encrypt_field(key, "synthetic", &encoded) != -2 || encoded != &marker) return 1;
     t.deny = 0;
     if (zuptsdk_easy_encrypt_field(key, "synthetic", &encoded) != 0 ||

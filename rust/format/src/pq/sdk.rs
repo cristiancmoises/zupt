@@ -2,13 +2,9 @@
 //! Frozen libvuptsdk 2.1.5 easy-encrypt profile. Its historical KEM uses a
 //! different matrix convention and shared-secret derivation from FIPS 203.
 use super::{invalid, open_entropy, x_bytes, RecipientKey, ML_CIPHERTEXT, ML_PRIVATE, ML_PUBLIC};
-use chacha20poly1305::{
-    aead::{AeadInOut, KeyInit},
-    XChaCha20Poly1305,
-};
+use crate::sdk_crypto::{hkdf, WrapKeys};
+use chacha20poly1305::AeadInOut;
 use ctutils::CtEq;
-use hkdf::SimpleHkdfExtract;
-use hmac::SimpleHmac;
 use ml_kem::{
     kem::Decapsulate,
     zupt_sdk_legacy::{Ciphertext, DecapsulationKey, EncapsulationKey},
@@ -17,7 +13,7 @@ use ml_kem::{
 use sha3::{Digest, Sha3_256};
 use std::io::{self, Read};
 use x25519_dalek::{PublicKey, SharedSecret, StaticSecret};
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::Zeroizing;
 
 const PREFIX: usize = 9;
 const SDK_HEADER: usize = 1408;
@@ -79,31 +75,6 @@ fn recipient_context(key: &RecipientKey) -> [u8; 96] {
     context
 }
 
-fn hkdf(salt: &[u8], inputs: &[&[u8]], info: &[&[u8]]) -> Zeroizing<[u8; 32]> {
-    let mut extract = SimpleHkdfExtract::<Sha3_256>::new(Some(salt));
-    for input in inputs {
-        extract.input_ikm(input);
-    }
-    let (mut prk, _) = extract.finalize();
-    // The SDK profile uses exactly one RFC 5869 expansion block. Finalize it
-    // directly into guarded storage; the general expand routine retains T(1).
-    let mut expand =
-        <SimpleHmac<Sha3_256> as hmac::KeyInit>::new_from_slice(&prk).expect("32-byte HMAC key");
-    prk.as_mut_slice().zeroize();
-    for part in info {
-        hmac::Mac::update(&mut expand, part);
-    }
-    hmac::Mac::update(&mut expand, &[1]);
-    let mut output = Zeroizing::new([0; 32]);
-    sha3::digest::FixedOutput::finalize_into(expand, (&mut *output).into());
-    output
-}
-
-struct WrapKeys {
-    cipher: XChaCha20Poly1305,
-    commitment: Zeroizing<[u8; 32]>,
-}
-
 fn wrap_keys(
     ml_secret: &B32,
     x_secret: &SharedSecret,
@@ -118,13 +89,7 @@ fn wrap_keys(
         &[ml_secret.as_slice(), x_secret.as_bytes()],
         &[&header[CT], &header[EPHEMERAL]],
     );
-    let bound = [hybrid.as_slice(), context.as_slice()];
-    let encryption = hkdf(b"ZUPTSDK-v1/aead-key", &bound, &[]);
-    let commitment = hkdf(b"ZUPTSDK-v1/key-commitment", &bound, &[]);
-    Ok(WrapKeys {
-        cipher: XChaCha20Poly1305::new((&*encryption).into()),
-        commitment,
-    })
+    Ok(WrapKeys::derive(&[hybrid.as_slice(), context.as_slice()]))
 }
 
 pub(super) fn encapsulate(key: &RecipientKey) -> io::Result<(Zeroizing<[u8; 64]>, Vec<u8>)> {
