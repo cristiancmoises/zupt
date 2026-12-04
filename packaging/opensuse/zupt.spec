@@ -63,13 +63,13 @@ bash scripts/check-source-only.sh --tree .
     LDFLAGS="%{?build_ldflags} -Wl,-z,relro,-z,now -pie"
 
 %check
-%make_build WITH_SDK=0 WITH_PQBOX=0 \
+%make_build IMPLEMENTATION=rust WITH_SDK=0 WITH_PQBOX=0 \
     CFLAGS="%{optflags} -fPIE" \
     LDFLAGS="%{?build_ldflags} -Wl,-z,relro,-z,now -pie" \
     check
 
 %install
-%make_install WITH_SDK=0 WITH_PQBOX=0 INSTALL_LEGACY_ALIAS=0 INSTALL_LICENSES=0 \
+%make_install IMPLEMENTATION=rust WITH_SDK=0 WITH_PQBOX=0 INSTALL_LEGACY_ALIAS=0 INSTALL_LICENSES=0 \
     PREFIX=%{_prefix} \
     BINDIR=%{_bindir} \
     MANDIR=%{_mandir}

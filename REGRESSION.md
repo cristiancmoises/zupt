@@ -1,0 +1,128 @@
+# Rust migration compatibility gates
+
+These are acceptance contracts, not a record of successful runs. Record the
+exact source revision, command, exit status and artifact digest for each run.
+A skipped or unexecuted required consumer check leaves that consumer unqualified.
+Historical signed C releases retain their original provenance.
+
+## Archive engine and CLI
+
+Downstream consumers: the in-tree C ABI SDK, Qt GUI, package builders and
+`zupt-web` CLI adapter. Android and the independent `libvuptsdk` exchange archive
+data but do not currently link this Rust engine.
+
+Dependency evidence: `rust/sdk/Cargo.toml`, `rust/gui/src/discovery.rs`, the
+`app.py` subprocess calls in `zupt-web`, and the source/version records in each
+consumer repository. Recheck those records whenever a source pin changes.
+
+Regression acceptance commands:
+
+```sh
+make IMPLEMENTATION=rust WITH_SDK=0 WITH_PQBOX=0 check
+make test-rust-format
+```
+
+Changes to keys, envelopes or archives require both independent C-to-Rust
+legacy restores and Rust-to-C restores for shared formats. New ML-KEM-1024
+envelopes must be rejected by readers that do not support them, without partial
+plaintext publication. Native suite IDs 7/8 and version-2 keys must not be
+silently mapped to ML-KEM-768. Preserve explicit legacy format selection.
+
+## In-tree SDK and GUI
+
+Downstream consumers: C ABI callers, Python CFFI users and packaged applications.
+Dependency evidence: `sdk/include/zuptsdk.h`, `sdk/zuptsdk.map`,
+`sdk/bindings/python/zuptsdk.py`, `rust/gui/src/discovery.rs` and `gui/install.sh`.
+
+Regression acceptance commands:
+
+```sh
+make IMPLEMENTATION=rust test-rust-sdk
+make IMPLEMENTATION=rust sdk-verify-symbols
+python3 -m unittest discover -s sdk/tests -p test_python_loader.py -v
+ZUPTSDK_LIBRARY="${RUST_SDK_LIBRARY:?select the built Rust SDK}" python3 -B sdk/tests/test_python.py
+make IMPLEMENTATION=rust check-gui
+```
+
+Run native Linux, macOS and Windows jobs for a changed ABI or platform adapter.
+Check original symbol versions and Windows ordinals, allocator ownership,
+error handling, actual Qt signals and installed CLI/GUI identity. A Rust GUI
+with a selected C backend does not satisfy the migration contract.
+
+## Independent libvuptsdk
+
+The independently versioned `libvuptsdk-base` has SONAME 2 and extra extraction
+policy setters. The in-tree `libzuptsdk` ABI 1 is not a replacement by renaming.
+The frozen full SDK `easy_*` API is a separate compatibility surface used by its
+Python, Node, Go and Rust bindings.
+
+Dependency evidence: `libvuptsdk/UPSTREAM.json`, its public headers, export maps,
+build rules and binding loaders. Preserve the 16 GiB default extraction limit,
+configurable lower limits, explicit legacy-no-AIT permission and allocator
+contracts when replacing its engine.
+
+Acceptance commands in that repository:
+
+```sh
+make test
+make test-asan
+make test-proof
+make test-package
+ZUPT="$RUST_ZUPT" make dist
+```
+
+Also require bidirectional archive fixtures between the new backend and the
+independent old implementation. A self-roundtrip alone is insufficient.
+Proof results apply only to the definitions and assumptions actually checked.
+
+## Web consumer
+
+Dependency evidence: `zupt-web/app.py`, `build-zupt.sh`, `Dockerfile` and its
+vendored-source manifest. Preserve HTTP behavior, CLI exit codes, password
+file-descriptor transport and the non-root, read-only container runtime.
+
+Acceptance commands in that repository:
+
+```sh
+python3 -m unittest discover -s tests -v
+shellcheck setup.sh build-zupt.sh
+./build-zupt.sh --verify-only
+docker compose config --quiet
+python3 tests/container_http_smoke.py --base-url http://127.0.0.1:8181 --expected-cli-version "$RUST_CLI_VERSION"
+python3 tests/live_smoke.py --base-url http://127.0.0.1:8181 --expected-cli-version "$RUST_CLI_VERSION"
+```
+
+Qualify the image built from the exact reviewed Rust source. Test new keys and
+legacy ML-KEM-768 archives; update advertised PQ capabilities to match the CLI.
+
+## Android consumer
+
+Dependency evidence: `zupt-android/SPEC.md`, `app/src/main/jni/Android.mk` and
+`app/src/main/java/co/securityops/zupt/core/archive/ArchiveInput.kt`.
+The Kotlin Android format, desktop-format reader and native VaptVupt decoder
+are distinct compatibility surfaces. Android's existing ZUP3 key suites must
+not be reinterpreted as desktop ML-KEM-1024 keys.
+
+Acceptance commands in that repository:
+
+```sh
+python3 -m unittest discover -s ci -v
+./gradlew --no-daemon --max-workers=2 --no-build-cache --rerun-tasks -Pandroid.builder.sdkDownload=false :app:testDebugUnitTest :app:testReleaseUnitTest :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleRelease :app:bundleRelease :app:assembleDebugAndroidTest
+python3 ci/android_device_tests.py --api 26
+python3 ci/android_device_tests.py --api 36
+```
+
+Require Rust-produced fixtures for every supported desktop codec, malformed and
+truncated inputs, and explicit rejection of unsupported encryption/layouts.
+Actual device tests must exercise native decoding for all supported ABIs and
+retain 16 KiB page alignment checks. JVM bounds tests do not qualify JNI decoding.
+
+## Propagation and release
+
+An externally visible engine, format, ABI or CLI change requires the affected
+consumer commands above. An internal change may omit a consumer only with
+documented dependency evidence showing that its contract is unaffected.
+Changing a dependency or source pin invalidates earlier artifact qualification.
+Unverified dependency edges require the related consumer checks before an
+all-green verdict. Build recipes, interface stubs and source scans alone do not
+establish a complete Rust migration or authorize a release.

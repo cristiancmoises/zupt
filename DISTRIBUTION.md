@@ -33,6 +33,8 @@ Rust CLI and SDK packages. `IMPLEMENTATION=c` retains the C reference for
 archive interoperability and regression checks.
 
 Migration-branch CI exercises native Rust CLI, SDK, GUI and package producers.
+The [compatibility gates](https://github.com/cristiancmoises/zupt/blob/rust-migration/native-port/REGRESSION.md) cover the independent SDK, web and
+Android consumers as well as the native products.
 The [validation record](AUDIT.md#rust-cli-and-c-abi-checks) distinguishes completed
 checks from outstanding qualification. Windows ZIP and macOS DMG jobs build and
 test packages without uploading them. No new release artifacts are qualified by

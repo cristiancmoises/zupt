@@ -45,6 +45,8 @@ test_macos_binary() (
 
     "$binary" --version > "$test_root/version.log" 2>&1
     grep -q '^zupt ' "$test_root/version.log"
+    grep -Eq '^Implementation: Rust[[:space:]]*(;.*)?$' "$test_root/version.log" || \
+        die 'macOS package executable is not the Rust implementation'
     "$binary" --help > "$test_root/help.log" 2>&1
     grep -q '^Usage:' "$test_root/help.log"
     if "$binary" --definitely-invalid-option >/dev/null 2>&1; then
@@ -156,9 +158,9 @@ trap cleanup EXIT HUP INT TERM
 
 printf '[dmg] source-only build of ZUPT %s (%s)\n' "$version" "$arch"
 make clean
-make -j"$jobs" CC=clang V=1 WITH_SDK=0 WITH_PQBOX=0 INSTALL_LEGACY_ALIAS=0
+make -j"$jobs" IMPLEMENTATION=rust CC=clang V=1 WITH_SDK=0 WITH_PQBOX=0 INSTALL_LEGACY_ALIAS=0
 if [[ $run_checks == 1 ]]; then
-    make CC=clang V=1 WITH_SDK=0 WITH_PQBOX=0 INSTALL_LEGACY_ALIAS=0 check
+    make IMPLEMENTATION=rust CC=clang V=1 WITH_SDK=0 WITH_PQBOX=0 INSTALL_LEGACY_ALIAS=0 check
 fi
 test_macos_binary "$repo_root/zupt"
 

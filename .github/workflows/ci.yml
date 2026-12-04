@@ -680,7 +680,8 @@ jobs:
           ((${#needed[@]} > 0))
           for library in "${needed[@]}"; do
             case $library in
-              libc.so.6|libm.so.6|libpthread.so.0|libgcc_s.so.1) ;;
+              # Rust TLS can link directly to the x86-64 glibc loader for __tls_get_addr.
+              libc.so.6|libm.so.6|libpthread.so.0|libgcc_s.so.1|ld-linux-x86-64.so.2) ;;
               *) echo "unexpected Linux runtime dependency: $library" >&2; exit 1 ;;
             esac
           done

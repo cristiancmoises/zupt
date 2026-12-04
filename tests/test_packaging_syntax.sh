@@ -120,6 +120,16 @@ for script in packaging/build-deb.sh packaging/build-rpm.sh \
     if bash -n "$script"; then pass "$script shell syntax"; else fail "$script shell syntax"; fi
 done
 
+if command -v make >/dev/null 2>&1; then
+    if bash tests/test_rust_package_selection.sh; then
+        pass 'distro package builds select and identify the Rust implementation'
+    else
+        fail 'distro package Rust implementation selection'
+    fi
+else
+    skip 'make unavailable for distro package implementation selection'
+fi
+
 if ! command -v make >/dev/null 2>&1; then
     skip 'make unavailable for Debian rules syntax'
 elif make -n -f packaging/debian/rules override_dh_auto_build >/dev/null; then

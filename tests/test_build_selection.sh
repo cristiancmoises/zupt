@@ -68,14 +68,21 @@ env -u IMPLEMENTATION MAKEFLAGS= "$make_bin" "${common[@]}" c-reference
 cmp "$rust_dir/zupt" zupt
 if "$make_bin" -s IMPLEMENTATION=unknown all > invalid.log 2>&1; then exit 1; fi
 grep -q 'IMPLEMENTATION must be rust or c' invalid.log
+for target in gui install-gui check-gui; do
+    if IMPLEMENTATION=c MAKEFLAGS='-- IMPLEMENTATION=c' "$make_bin" -n "${common[@]}" \
+        "$target" > gui-selection.log 2>&1; then exit 1; fi
+    grep -q 'GUI requires IMPLEMENTATION=rust' gui-selection.log
+done
 if "$make_bin" -s RUST_TARGET=x86_64-pc-windows-gnu rust-platform > target.log 2>&1; then exit 1; fi
 grep -q 'Rust requires a supported Linux' target.log
 if "$make_bin" -s RUST_TARGET=aarch64-unknown-linux-gnu \
     TARGET_MACHINE=x86_64-linux-gnu rust-platform > target.log 2>&1; then exit 1; fi
 grep -q 'CC target .* and Rust target .* differ' target.log
-# Fedora GCC abbreviates its native GNU/Linux target. Apple names ARM64 differently.
+# Fedora and openSUSE GCC abbreviate their native GNU/Linux targets.
+# Apple names ARM64 differently.
 for pair in 'x86_64-redhat-linux x86_64-unknown-linux-gnu' \
     'x86_64-redhat-linux-gnu x86_64-unknown-linux-gnu' \
+    'x86_64-suse-linux x86_64-unknown-linux-gnu' \
     'x86_64-alpine-linux-musl x86_64-unknown-linux-musl' \
     'arm64-apple-darwin25.1 aarch64-apple-darwin' \
     'aarch64-apple-darwin aarch64-apple-darwin' \
@@ -87,6 +94,10 @@ done
 for pair in 'x86_64-redhat-linux x86_64-unknown-linux-musl' \
     'x86_64-redhat-linux aarch64-unknown-linux-gnu' \
     'x86_64-redhat-linux x86_64-unknown-linux-gnux32' \
+    'x86_64-suse-linux x86_64-unknown-linux-musl' \
+    'x86_64-suse-linux aarch64-unknown-linux-gnu' \
+    'x86_64-suse-linux x86_64-unknown-linux-gnux32' \
+    'x86_64-suse-linux-musl x86_64-unknown-linux-gnu' \
     'x86_64-alpine-linux-musl x86_64-unknown-linux-gnu' \
     'x86_64-unknown-linux x86_64-unknown-linux-gnu' \
     'x86_64-apple-darwin25.1 aarch64-apple-darwin' \
@@ -111,7 +122,8 @@ done
 "$make_bin" -s CC=false TARGET_MACHINE=arm64-apple-darwin25.1 sdk/build/zuptsdk.exports
 awk '/^        zuptsdk_/ { sub(/;/, "", $1); print "_" $1 }' sdk/zuptsdk.map > expected.exports
 cmp expected.exports sdk/build/zuptsdk.exports
-[[ $(wc -l < sdk/build/zuptsdk.exports) -eq 55 ]]
+[[ $(wc -l < sdk/build/zuptsdk.exports) -eq 56 ]]
+grep -Fxq '_zuptsdk_implementation' sdk/build/zuptsdk.exports
 "$make_bin" -n CC=false TARGET_MACHINE=arm64-apple-darwin25.1 \
     RUST_TARGET= RUST_TARGET_DIR=rust/format/target -o rust-sdk rust-sdk-shared > darwin-link.log
 grep -q -- '-dynamiclib' darwin-link.log

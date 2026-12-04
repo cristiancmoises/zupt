@@ -70,9 +70,16 @@ try {
     $symbols = @(Get-Content -LiteralPath 'sdk/zuptsdk.map' | ForEach-Object {
         if ($_ -cmatch '^\s*(zuptsdk_[a-z0-9_]+);\s*$') { $Matches[1] }
     } | Sort-Object -CaseSensitive)
-    if ($symbols.Count -ne 55) { throw 'Unexpected SDK v1 export contract' }
+    if ($symbols.Count -ne 56) { throw 'Unexpected SDK v1 export contract' }
     $definition = Join-Path $lib 'zuptsdk.def'
-    @('LIBRARY zuptsdk', 'EXPORTS') + $symbols | Set-Content -Encoding ascii $definition
+    # Pin every ordinal, since a lone explicit ordinal can shift the DLL's base.
+    [string[]]$legacy = @($symbols -cne 'zuptsdk_implementation')
+    [Array]::Sort($legacy, [StringComparer]::Ordinal)
+    $byOrdinal = @($legacy) + 'zuptsdk_implementation'
+    $entries = for ($i = 0; $i -lt $byOrdinal.Count; $i++) {
+        '{0} @{1}' -f $byOrdinal[$i], ($i + 1)
+    }
+    @('LIBRARY zuptsdk', 'EXPORTS') + $entries | Set-Content -Encoding ascii $definition
     $dll = Join-Path $bin 'zuptsdk.dll'
     $import = Join-Path $lib 'zuptsdk.lib'
     & link.exe /NOLOGO /DLL /MACHINE:X64 /INCREMENTAL:NO "/DEF:$definition" "/OUT:$dll" "/IMPLIB:$import" $static @nativeLibraries

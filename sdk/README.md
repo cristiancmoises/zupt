@@ -6,7 +6,7 @@ Provides post-quantum encrypted compression as a stable, embeddable shared libra
 
 - **Version:** 1.0.0
 - **Licenses:** see [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md), the source headers, and installed dependency notices. The Rust and C implementations use different dependency sets.
-- **ABI:** Stable across 1.x; ELF symbols are versioned as `ZUPTSDK_1.0`
+- **ABI:** Stable across 1.x; ELF exports retain their individual version tags
 - **Public header:** C99, usable from C++17; Rust implementation with Linux, macOS and Windows adapters, retained C11 reference implementation
 
 This in-tree compatibility SDK is named **libzuptsdk**. It is not the separately
@@ -24,7 +24,7 @@ bundled-crate license files. No provider library is downloaded during a build.
 
 Native Make builds produce Linux ELF and macOS dylib/static libraries. The
 [Windows MSVC script](../INSTALL.md#native-windows-development-build) produces
-a DLL, import library and static library with the same 55 public entry points.
+a DLL, import library and static library with the same 56 public entry points.
 Its callback interface stages data rather than implementing an incremental decoder. The v1 extraction calls do not take
 an options argument, so their Rust implementation enforces a 16 GiB default
 maximum decompressed size. Password writes retain the SDK's PBKDF2 format;
@@ -92,7 +92,7 @@ uses `.dylib` names, including the repository's `sdk/build` output directory.
 On Windows, place `zuptsdk.dll` next to the binding or set `ZUPTSDK_LIBRARY` to
 its absolute path (for example, the MSVC build's `bin/zuptsdk.dll`). Windows
 default discovery does not search the current directory. An explicit
-`ZUPTSDK_LIBRARY` is authoritative: load errors do not select another library.
+`ZUPTSDK_LIBRARY` must identify the Rust SDK. During automatic discovery the binding skips candidates that lack the Rust identity and continues the search.
 
 ```python
 import zuptsdk
@@ -284,20 +284,19 @@ This installs:
 
 ## Symbol visibility
 
-The shared library exports **only** the 55 documented public symbols, all prefixed with `zuptsdk_`. Internal `zupt_*` and `vv_*` symbols are hidden via a linker version script.
+The shared library exports **only** the 56 documented public symbols, all prefixed with `zuptsdk_`. Internal `zupt_*` and `vv_*` symbols are hidden via a linker version script.
 
 Verify yourself:
 
 ```sh
 make sdk-verify-symbols
 # [sdk-verify] checking exported symbols in sdk/build/libzuptsdk.so.1.0.0
-#   55 exported / 55 declared in version script
 #   PASS: no symbol leakage, all declared symbols exported
 ```
 
 ## ABI stability policy
 
-Every symbol declared in `zuptsdk.h` is part of the stable v1.0 ABI and is gated under the linker tag `ZUPTSDK_1.0`.
+The 55 original ELF symbols retain the `ZUPTSDK_1.0` tag. The optional `zuptsdk_implementation()` entry carries the `ZUPTSDK_1.1` tag and returns a static string identifying the Rust or C implementation. Both implementations report runtime ABI version 1.0.0.
 
 - **New symbols** in v1.x get added under new tags (`ZUPTSDK_1.1`, ...)
 - **Existing symbols** never change signature within v1.x
@@ -347,7 +346,7 @@ if (rc != ZUPTSDK_OK) {
 
 ```
 sdk/
-├── include/zuptsdk.h              # Public C99 header (55 functions, 7 opaque types)
+├── include/zuptsdk.h              # Public C99 header (56 functions, 7 opaque types)
 ├── src/zuptsdk.c                  # Implementation (wraps zupt internals)
 ├── zuptsdk.map                    # Linker version script (gates exports)
 ├── Makefile.sdk                   # Build integration

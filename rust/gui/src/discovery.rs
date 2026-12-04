@@ -19,7 +19,7 @@ pub struct Cli {
 impl Cli {
     /// Call from a background thread. A broken executable cannot block GUI startup.
     pub fn discover() -> io::Result<Self> {
-        Self::discover_from(candidates(), false)
+        Self::discover_from(candidates())
     }
 
     /// In a self-test an explicit backend must itself work; a nearby fallback
@@ -29,10 +29,10 @@ impl Cli {
         let paths = explicit
             .map(|path| vec![PathBuf::from(path)])
             .unwrap_or_else(candidates);
-        Self::discover_from(paths, true)
+        Self::discover_from(paths)
     }
 
-    fn discover_from(paths: Vec<PathBuf>, require_banner: bool) -> io::Result<Self> {
+    fn discover_from(paths: Vec<PathBuf>) -> io::Result<Self> {
         let debug = ["ZUPT_DEBUG", "VAPTVUPT_DEBUG"]
             .iter()
             .any(|name| env::var_os(name).is_some_and(|value| !value.is_empty()));
@@ -71,31 +71,40 @@ impl Cli {
                     continue;
                 }
             };
+            if Self::parse_version_number(&version) == "?"
+                || !version.lines().any(|line| {
+                    line.split(';')
+                        .next()
+                        .is_some_and(|field| field.trim() == "Implementation: Rust")
+                })
+            {
+                report(&path, "missing Rust CLI identity or ZUPT version banner");
+                continue;
+            }
             let capabilities = Capabilities::detect(&version, || {
                 probe(&path, vec!["help".into()], Duration::from_secs(5))
                     .map(|(_, s)| s)
                     .unwrap_or_default()
             });
-            let candidate = Self {
+            report(&path, "selected CLI");
+            return Ok(Self {
                 executable: path,
                 version,
                 capabilities,
-            };
-            if !require_banner || candidate.version_number() != "?" {
-                report(&candidate.executable, "selected CLI");
-                return Ok(candidate);
-            }
-            report(&candidate.executable, "missing ZUPT version banner");
+            });
         }
         Err(io::Error::new(
             io::ErrorKind::NotFound,
-            "No runnable ZUPT CLI found. Install zupt or select its executable with ZUPT_BIN.",
+            "No runnable ZUPT CLI found. Install the Rust CLI or select its executable with ZUPT_BIN.",
         ))
     }
 
     pub fn version_number(&self) -> &str {
-        let mut words = self
-            .version
+        Self::parse_version_number(&self.version)
+    }
+
+    fn parse_version_number(version: &str) -> &str {
+        let mut words = version
             .lines()
             .next()
             .unwrap_or_default()
@@ -263,5 +272,44 @@ fn read_report(
                 return Ok((code, output));
             }
         }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn skips_legacy_cli_and_requires_successful_rust_version() {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = env::temp_dir().join(format!("zupt-discovery-{}-{nonce}", std::process::id()));
+        fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
+        let make_cli = |name: &str, version: &str, status: u8| {
+            let path = dir.join(name);
+            let script = format!("#!/bin/sh\n[ \"$1\" = version ] || exit 2\nprintf '%s\\n' '{version}'\nexit {status}\n");
+            fs::write(&path, script).unwrap();
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+            path
+        };
+        let old = make_cli("zupt", "zupt 5.2.10", 0);
+        let malformed = make_cli("unknown", "other 5.2.10\nImplementation: Rust", 0);
+        let report = "zupt 5.2.10 (Rust)\nImplementation: Rust\nCapabilities: pq-only=enabled";
+        let broken = make_cli("broken", report, 1);
+        let rust = make_cli("vaptvupt", report, 0);
+        let rejected = vec![old, malformed, broken];
+        let mut candidates = rejected.clone();
+        candidates.push(rust.clone());
+        let selected = Cli::discover_from(candidates).unwrap();
+        let error = Cli::discover_from(rejected).err();
+        let expected = rust.canonicalize().unwrap();
+        fs::remove_dir_all(dir).unwrap();
+        assert_eq!(selected.executable, expected);
+        assert_eq!(error.map(|e| e.kind()), Some(io::ErrorKind::NotFound));
     }
 }

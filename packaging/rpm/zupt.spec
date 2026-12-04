@@ -84,13 +84,13 @@ comments. Plain archives use non-cryptographic checksums.
 # Distro-safe quick, path-traversal, integrity, codec, HMAC and NIST/RFC
 # checks. Full, optional-integration and dist-reproducibility suites remain
 # release gates outside the package build.
-%make_build V=1 WITH_SDK=0 WITH_PQBOX=0 \
+%make_build V=1 IMPLEMENTATION=rust WITH_SDK=0 WITH_PQBOX=0 \
     CFLAGS="%{optflags}" \
     LDFLAGS="%{?build_ldflags}" \
     check
 
 %install
-%make_install WITH_SDK=0 WITH_PQBOX=0 INSTALL_LEGACY_ALIAS=0 INSTALL_LICENSES=0 \
+%make_install IMPLEMENTATION=rust WITH_SDK=0 WITH_PQBOX=0 INSTALL_LEGACY_ALIAS=0 INSTALL_LICENSES=0 \
     PREFIX=%{_prefix} BINDIR=%{_bindir} MANDIR=%{_mandir}
 bash scripts/install-rust-licenses.sh "%{buildroot}%{_datadir}/licenses/%{name}/rust"
 

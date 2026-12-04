@@ -44,6 +44,7 @@ _ffi.cdef("""
     typedef struct zuptsdk_privkey      zuptsdk_privkey_t;
 
     const char *zuptsdk_version_string(void);
+    const char *zuptsdk_implementation(void);
     int zuptsdk_version_check(int major, int minor, int patch);
     const char *zuptsdk_strerror(int err);
     const char *zuptsdk_last_error_detail(void);
@@ -117,6 +118,20 @@ _ffi.cdef("""
     void zuptsdk_free(void *ptr);
 """)
 
+
+def _open_rust_library(candidate):
+    library = _ffi.dlopen(candidate)
+    identify = getattr(library, "zuptsdk_implementation", None)
+    if identify is not None:
+        name = identify()
+        if name != _ffi.NULL and _ffi.string(name) == b"Rust":
+            return library
+    _ffi.dlclose(library)
+    raise OSError(
+        f"{candidate} does not identify the Rust implementation of libzuptsdk"
+    )
+
+
 # Resolve platform library names without adding a Windows current-directory search.
 def _load_library():
     selected = os.environ.get("ZUPTSDK_LIBRARY")
@@ -124,7 +139,7 @@ def _load_library():
         # An explicit selection must not silently load a different implementation.
         if os.path.dirname(selected):
             selected = os.path.abspath(selected)
-        return _ffi.dlopen(selected)
+        return _open_rust_library(selected)
 
     here = os.path.dirname(os.path.abspath(__file__))
     development = os.path.abspath(os.path.join(here, "..", "..", "build"))
@@ -149,11 +164,11 @@ def _load_library():
     last_error = None
     for candidate in candidates:
         try:
-            return _ffi.dlopen(candidate)
+            return _open_rust_library(candidate)
         except OSError as error:
             last_error = error
     raise OSError(
-        f"Could not load libzuptsdk ({last_error}). "
+        f"Could not load the Rust libzuptsdk ({last_error}). "
         "Set ZUPTSDK_LIBRARY to its library path or install the library."
     )
 

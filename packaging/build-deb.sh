@@ -58,16 +58,17 @@ trap cleanup EXIT HUP INT TERM
 
 printf '[deb] source-only build of ZUPT %s (%s)\n' "$version" "$arch"
 make clean
-make -j"$jobs" V=1 WITH_SDK=0 WITH_PQBOX=0 INSTALL_LEGACY_ALIAS=0
+make -j"$jobs" V=1 IMPLEMENTATION=rust WITH_SDK=0 WITH_PQBOX=0 INSTALL_LEGACY_ALIAS=0
 if [[ $run_checks == 1 ]]; then
-    make V=1 WITH_SDK=0 WITH_PQBOX=0 INSTALL_LEGACY_ALIAS=0 check
+    make V=1 IMPLEMENTATION=rust WITH_SDK=0 WITH_PQBOX=0 INSTALL_LEGACY_ALIAS=0 check
 fi
 
-make DESTDIR="$stage" PREFIX=/usr WITH_SDK=0 WITH_PQBOX=0 \
+make IMPLEMENTATION=rust DESTDIR="$stage" PREFIX=/usr WITH_SDK=0 WITH_PQBOX=0 \
     INSTALL_LEGACY_ALIAS=0 install
 
 binary=$stage/usr/bin/zupt
 [[ -x $binary ]] || die 'staged /usr/bin/zupt is missing'
+"$binary" --version | grep -Eq '^Implementation: Rust[[:space:]]*(;.*)?$' || die 'staged /usr/bin/zupt is not the Rust implementation'
 [[ ! -e $stage/usr/bin/vaptvupt ]] || die 'legacy /usr/bin/vaptvupt must not be packaged'
 
 dynamic_section=$(readelf -d "$binary")

@@ -267,7 +267,7 @@ all: $(TARGET)
 
 # Check both toolchains before building or publishing a native Rust product.
 # GCC and rustc may spell the vendor component differently (or omit it).
-# Fedora's x86_64 GCC abbreviates x86_64-redhat-linux-gnu to x86_64-redhat-linux.
+# Fedora and openSUSE x86_64 GCC triples can omit the GNU ABI suffix.
 .PHONY: rust rust-platform c-reference force-selection audit-rust-format
 rust-platform:
 ifneq ($(filter 1,$(WITH_SDK) $(WITH_PQBOX) $(WITH_JASMIN)),)
@@ -277,7 +277,10 @@ endif
 		if [ -z "$$target" ]; then target=$$($(RUSTC) -vV | sed -n 's/^host: //p'); fi; \
 		case "$$target" in *-linux-gnu*|*-linux-musl*|*-apple-darwin) ;; \
 		  *) echo "Rust requires a supported Linux or macOS target (got '$$target')" >&2; exit 2 ;; esac; \
-		cc_tuple=$$(printf '%s\n' "$(TARGET_MACHINE)" | sed -e 's/^x86_64-redhat-linux$$/x86_64-linux-gnu/' -e 's/-[^-]*-linux-/-linux-/' -e 's/^arm64-/aarch64-/' -e 's/-apple-darwin[0-9.]*$$/-apple-darwin/'); \
+		cc_tuple=$$(printf '%s\n' "$(TARGET_MACHINE)" | sed \
+			-e 's/^x86_64-redhat-linux$$/x86_64-linux-gnu/' \
+			-e 's/^x86_64-suse-linux$$/x86_64-linux-gnu/' \
+			-e 's/-[^-]*-linux-/-linux-/' -e 's/^arm64-/aarch64-/' -e 's/-apple-darwin[0-9.]*$$/-apple-darwin/'); \
 		rust_tuple=$$(printf '%s\n' "$$target" | sed -e 's/-[^-]*-linux-/-linux-/' -e 's/^arm64-/aarch64-/' -e 's/-apple-darwin[0-9.]*$$/-apple-darwin/'); \
 		test "$$cc_tuple" = "$$rust_tuple" || { \
 			echo "CC target $(TARGET_MACHINE) and Rust target $$target differ; set CC and RUST_TARGET for a matching native ABI" >&2; exit 2; }
@@ -287,9 +290,14 @@ rust: rust-platform
 		--manifest-path rust/format/Cargo.toml --target-dir "$(RUST_TARGET_DIR)" --bin zupt
 
 .PHONY: gui install-gui audit-rust-gui test-rust-gui-install
+ifeq ($(IMPLEMENTATION),rust)
 gui: rust-platform $(TARGET)
 	$(CARGO) build --locked --offline --release $(RUST_TARGET_FLAG) --jobs $(RUST_BUILD_JOBS) \
 		--manifest-path rust/gui/Cargo.toml --target-dir "$(RUST_TARGET_DIR)" --features desktop --bin zupt-gui
+else
+gui:
+	$(error GUI requires IMPLEMENTATION=rust)
+endif
 
 install-gui: gui
 	$(Q)ZUPT_GUI_BINARY="$(abspath $(RUST_GUI_BINARY))" BINDIR="$(BINDIR)" DATADIR="$(DATADIR)" \
@@ -1073,6 +1081,14 @@ check: test-legacy-disk-compiler
 test-legacy-disk-compiler:
 	$(Q)bash tests/test_legacy_disk_5_2_1_compiler.sh
 
+.PHONY: test-legacy-envelope-dispatch
+check: test-legacy-envelope-dispatch
+test-legacy-envelope-dispatch:
+	$(Q)CC="$(CC)" CPPFLAGS="$(CPPFLAGS) $(PROJECT_CPPFLAGS)" \
+		CFLAGS="$(CFLAGS) $(PROJECT_CFLAGS)" \
+		LDFLAGS="$(LDFLAGS) $(PROJECT_LDFLAGS)" LDLIBS="$(LDLIBS)" \
+		sh tests/test_legacy_envelope_dispatch.sh
+
 # Exercise distro PIE flags even when the caller leaves LDFLAGS empty.
 test-worker-start: $(C_REFERENCE)
 	$(Q)CC="$(CC)" CPPFLAGS="$(CPPFLAGS) $(PROJECT_CPPFLAGS)" \
@@ -1113,7 +1129,7 @@ test-crypto-test-wrappers:
 
 .PHONY: test-installed-smoke-harness
 test-installed-smoke-harness: $(TARGET) scripts/test-installed-zupt.sh tests/test_installed_smoke_harness.sh
-	$(Q)bash tests/test_installed_smoke_harness.sh ./$(TARGET)
+	$(Q)bash tests/test_installed_smoke_harness.sh ./$(TARGET) $(if $(filter c,$(IMPLEMENTATION)),--c-reference)
 
 .PHONY: test-portable-gui test-installed-docs
 check: test-installed-docs

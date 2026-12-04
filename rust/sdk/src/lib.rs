@@ -155,6 +155,10 @@ pub extern "C" fn zuptsdk_version_string() -> *const c_char {
     c"1.0.0".as_ptr()
 }
 #[no_mangle]
+pub extern "C" fn zuptsdk_implementation() -> *const c_char {
+    c"Rust".as_ptr()
+}
+#[no_mangle]
 pub extern "C" fn zuptsdk_version_check(major: i32, minor: i32, patch: i32) -> i32 {
     guard(|| {
         if (major, minor, patch) > (1, 0, 0) {

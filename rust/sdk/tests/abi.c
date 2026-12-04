@@ -84,6 +84,8 @@ static int64_t collect(void *ud, const uint8_t *src, size_t n) {
     return (int64_t)n;
 }
 int main(int argc, char **argv) {
+    assert(strcmp(zuptsdk_implementation(), "Rust") == 0);
+    assert(strcmp(zuptsdk_version_string(), "1.0.0") == 0);
     allocations a = {0};
     zuptsdk_allocator_t hooks = {allocate, release, resize, &a};
     assert(zuptsdk_set_allocator(&hooks) == ZUPTSDK_OK);

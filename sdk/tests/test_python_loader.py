@@ -13,9 +13,12 @@ BINDING = Path(__file__).resolve().parents[1] / "bindings/python/zuptsdk.py"
 
 
 class LibraryDiscoveryTests(unittest.TestCase):
-    def load(self, platform, accepted, override=None):
+    def load(self, platform, accepted, override=None, legacy=None):
         calls = []
-        library = SimpleNamespace(zuptsdk_version_string=lambda: b"1.0.0")
+        library = SimpleNamespace(
+            zuptsdk_version_string=lambda: b"1.0.0",
+            zuptsdk_implementation=lambda: b"Rust",
+        )
 
         class FakeFFI:
             def cdef(self, declaration):
@@ -23,9 +26,16 @@ class LibraryDiscoveryTests(unittest.TestCase):
 
             def dlopen(self, name):
                 calls.append(name)
+                if legacy and name in legacy:
+                    return legacy[name]
                 if accepted(name):
                     return library
                 raise OSError("fixture library unavailable")
+
+            NULL = None
+
+            def dlclose(self, library):
+                pass
 
             def string(self, value):
                 return value
@@ -50,6 +60,34 @@ class LibraryDiscoveryTests(unittest.TestCase):
         calls, result = self.load("linux", lambda name: name == "libzuptsdk.so.1")
         self.assertNotIsInstance(result, OSError)
         self.assertEqual(calls, ["libzuptsdk.so.1"])
+
+    def test_legacy_system_library_with_same_version_does_not_shadow_rust(self):
+        expected = BINDING.parents[2] / "build/libzuptsdk.so.1"
+        legacy = SimpleNamespace(zuptsdk_version_string=lambda: b"1.0.0")
+        calls, result = self.load(
+            "linux",
+            lambda name: Path(name) == expected,
+            legacy={"libzuptsdk.so.1": legacy, "libzuptsdk.so": legacy},
+        )
+        if isinstance(result, OSError):
+            self.fail(str(result))
+        self.assertEqual(Path(calls[-1]), expected)
+        self.assertEqual(result.__version__, "1.0.0")
+
+    def test_explicit_library_without_rust_identity_fails_closed(self):
+        selected = str(BINDING.parent / "selected")
+        libraries = (
+            SimpleNamespace(zuptsdk_version_string=lambda: b"1.0.0"),
+            SimpleNamespace(zuptsdk_implementation=lambda: b"C"),
+            SimpleNamespace(zuptsdk_implementation=lambda: None),
+        )
+        for library in libraries:
+            calls, result = self.load(
+                "linux", lambda name: True, selected, legacy={selected: library}
+            )
+            self.assertIsInstance(result, OSError)
+            self.assertIn("Rust", str(result))
+            self.assertEqual(calls, [selected])
 
     def test_macos_finds_the_make_development_dylib(self):
         # Match the SONAME path even when make has created its versioned symlink.

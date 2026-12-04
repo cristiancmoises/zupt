@@ -34,6 +34,36 @@ try {
         }
     }
     $nativeLibraries = @(Get-Content -LiteralPath (Join-Path $productsRoot 'lib/native-static-libs.txt'))
+    # Recreate the original name-only DEF with the native linker, then compare
+    # its assigned ordinals against the current DLL one export at a time.
+    $legacy = Join-Path $work 'legacy'
+    New-Item -ItemType Directory -Path $legacy | Out-Null
+    $legacyNames = @(Get-Content -LiteralPath (Join-Path $root 'sdk/zuptsdk.map') | ForEach-Object {
+        if ($_ -cmatch '^\s*(zuptsdk_[a-z0-9_]+);\s*$' -and $Matches[1] -cne 'zuptsdk_implementation') {
+            $Matches[1]
+        }
+    } | Sort-Object -CaseSensitive)
+    $definition = Join-Path $legacy 'zuptsdk.def'
+    @('LIBRARY zuptsdk', 'EXPORTS') + $legacyNames | Set-Content -Encoding ascii $definition
+    $legacyDll = Join-Path $legacy 'zuptsdk.dll'
+    $static = Join-Path $productsRoot 'lib/zuptsdk-static.lib'
+    & link.exe /NOLOGO /DLL /MACHINE:X64 /INCREMENTAL:NO "/DEF:$definition" "/OUT:$legacyDll" $static @nativeLibraries
+    if ($LASTEXITCODE -ne 0) { throw 'Could not recreate the legacy SDK export table' }
+    function Get-ExportOrdinals([string]$dll) {
+        $listing = & dumpbin.exe /NOLOGO /EXPORTS $dll
+        if ($LASTEXITCODE -ne 0) { throw "Could not inspect SDK export ordinals in $dll" }
+        foreach ($line in $listing) {
+            if ($line -cmatch '^\s*(\d+)\s+[0-9A-Fa-f]+\s+[0-9A-Fa-f]+\s+(zuptsdk_\w+)\s*$') {
+                "$($Matches[1]) $($Matches[2])"
+            }
+        }
+    }
+    $before = @(Get-ExportOrdinals $legacyDll)
+    $after = @(Get-ExportOrdinals (Join-Path $productsRoot 'bin/zuptsdk.dll'))
+    if ($before.Count -ne 55 -or $after -cnotcontains '56 zuptsdk_implementation' -or
+        @(Compare-Object $before @($after -cne '56 zuptsdk_implementation') -CaseSensitive).Count -ne 0) {
+        throw 'SDK DLL changed a legacy export ordinal or omitted its implementation export'
+    }
     foreach ($linkage in @('static', 'shared')) {
         $library = Join-Path $productsRoot 'lib/zuptsdk.lib'
         $linkerArguments = @()

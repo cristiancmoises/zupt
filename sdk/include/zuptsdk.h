@@ -10,9 +10,8 @@
  * --------------------------------------------------------------------------
  * STABILITY GUARANTEE
  * --------------------------------------------------------------------------
- * Every symbol declared in this header is part of the stable v1.0 ABI and
- * is gated behind the linker version tag ZUPTSDK_1.0. New symbols may be
- * added in minor versions (1.1, 1.2, ...) under new tags (ZUPTSDK_1.1, ...).
+ * The original v1.0 symbols retain the linker version tag ZUPTSDK_1.0.
+ * Additional entry points have separate tags (ZUPTSDK_1.1, ...).
  * Existing symbols will never change signature within v1.x. Breaking
  * changes require a major version bump (libzuptsdk.so.2).
  *
@@ -102,6 +101,12 @@ extern "C" {
  * between header and library at runtime.
  */
 const char *zuptsdk_version_string(void);
+
+/**
+ * Return "Rust" or "C" in static storage. This optional identity entry point
+ * (ELF tag ZUPTSDK_1.1) is absent from older libraries with the same ABI version.
+ */
+const char *zuptsdk_implementation(void);
 
 /**
  * Verify that the linked library is at least the requested version.
