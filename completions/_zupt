@@ -13,8 +13,8 @@ _zupt_password_options=(
 )
 
 _zupt_pq_options=(
-  '--pq[native ML-KEM-768 + X25519 hybrid key]:key file:_files'
-  '--pq-only[native ML-KEM-768-only key]:key file:_files'
+  '--pq[native ML-KEM-1024 + X25519 hybrid key]:key file:_files'
+  '--pq-only[native ML-KEM-1024-only key]:key file:_files'
   '--pq-sdk[optional system libvuptsdk key]:key file:_files'
   '--pq-box[optional system libpqvaptvupt key]:key file:_files'
 )
@@ -107,7 +107,7 @@ case $state in
           '(-c --comment)'{-c,--comment}'[archive comment]:comment:' \
           '--comment-file[read archive comment from file]:comment file:_files' \
           '--pq[native hybrid key]:key file:_files' \
-          '--pq-only[native ML-KEM-768-only key]:key file:_files' \
+          '--pq-only[native ML-KEM-1024-only key]:key file:_files' \
           '(-D --dedup)'{-D,--dedup}'[block-level deduplication]' \
           '(-v --verbose)'{-v,--verbose}'[additional progress output]' \
           '(-t --threads)'{-t,--threads}'[thread count]:threads:' \
@@ -118,9 +118,10 @@ case $state in
       keygen)
         _arguments \
           '(-o --output)'{-o,--output}'[output key file]:output file:_files' \
+          '--ml-kem-768[generate legacy native keys for old readers]' \
           '--pub[export a public key]' \
           '(-k --key)'{-k,--key}'[source private key]:private key:_files' \
-          '(--pq-only --pqonly)'{--pq-only,--pqonly}'[native ML-KEM-768-only key format]' \
+          '(--pq-only --pqonly)'{--pq-only,--pqonly}'[native ML-KEM-1024-only key format]' \
           '(--sdk --pq-sdk)'{--sdk,--pq-sdk}'[optional system libvuptsdk key format]' \
           '(--box --pq-box)'{--box,--pq-box}'[optional system libpqvaptvupt key format]'
         ;;

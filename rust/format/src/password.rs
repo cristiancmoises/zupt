@@ -124,7 +124,7 @@ pub fn authenticate_with_limits(
     if password.is_empty() || password.len() > 255 || password.contains(&0) {
         return Err(invalid("password must contain 1 to 255 non-NUL bytes"));
     }
-    authenticate_envelope(input, false, |envelope| {
+    authenticate_envelope(input, None, |envelope| {
         Ok(match (envelope[0], envelope.len()) {
             (1, 53) => derive(
                 password,
@@ -152,14 +152,17 @@ pub fn authenticate_recipient(
     input: &mut (impl Read + Seek),
     recipient: &crate::pq::RecipientKey,
 ) -> io::Result<PasswordKeyring> {
-    authenticate_envelope(input, true, |envelope| recipient.decapsulate(envelope))
+    authenticate_envelope(input, Some(recipient.mode()), |envelope| {
+        recipient.decapsulate(envelope)
+    })
 }
 
 fn authenticate_envelope(
     input: &mut (impl Read + Seek),
-    pq: bool,
+    recipient: Option<crate::pq::Mode>,
     derive: impl FnOnce(&[u8]) -> io::Result<Zeroizing<[u8; 64]>>,
 ) -> io::Result<PasswordKeyring> {
+    let pq = recipient.is_some();
     let wire = read_wire(input)?;
     let tag = wire
         .integrity_trailer
@@ -197,8 +200,8 @@ fn authenticate_envelope(
     }
     let length = crate::index::varint(&mut body)?;
     let stored = crate::index::varint(&mut body)?;
-    let supported = if pq {
-        matches!(length, 1105 | 1137 | 1221 | 1465)
+    let supported = if let Some(mode) = recipient {
+        length == mode.envelope_len() as u64
     } else {
         matches!(length, 33 | 34 | 53)
     };
@@ -213,14 +216,13 @@ fn authenticate_envelope(
         ));
     }
     let checksum = u64::from_le_bytes(crate::index::fixed(&mut body)?);
-    let mut envelope = [0; 1500];
-    let envelope = &mut envelope[..length as usize];
-    body.read_exact(envelope)?;
+    let mut envelope = vec![0; length as usize];
+    body.read_exact(&mut envelope)?;
     let body_start = body.into_inner().stream_position()?;
-    if xxh64(envelope) != checksum {
+    if xxh64(&envelope) != checksum {
         return Err(invalid("encryption header checksum mismatch"));
     }
-    let keys = derive(envelope)?;
+    let keys = derive(&envelope)?;
     let mut mac =
         Hmac::<Sha256>::new_from_slice(&keys[32..]).map_err(|_| invalid("invalid MAC key"))?;
     mac.update(&wire.header);

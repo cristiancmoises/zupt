@@ -15,7 +15,7 @@ fn public(key: &Key) -> Result<Key> {
     #[cfg(windows)]
     let identity = key.1;
     Ok(Key(
-        RecipientKey::read(encoded.as_slice(), Mode::Hybrid, false)?,
+        RecipientKey::read(encoded.as_slice(), Mode::Hybrid1024, false)?,
         identity,
     ))
 }
@@ -42,7 +42,7 @@ fn open_key(path: &Path) -> Result<(File, KeyIdentity)> {
 unsafe fn read(path_ptr: *const c_char, private: bool) -> Result<Key> {
     let (input, identity) = open_key(path(path_ptr)?)?;
     let key = Key(
-        RecipientKey::read(input, Mode::Hybrid, private)
+        RecipientKey::read(input, Mode::Hybrid1024, private)
             .map_err(|e| Error::new(-6, e.to_string()))?,
         Some(identity),
     );
@@ -57,7 +57,7 @@ unsafe fn read(path_ptr: *const c_char, private: bool) -> Result<Key> {
 pub unsafe extern "C" fn zuptsdk_keypair_generate(_: *mut Ctx, out: *mut *mut Key) -> i32 {
     guard(|| {
         out_handle(out, || {
-            RecipientKey::generate(Mode::Hybrid)
+            RecipientKey::generate(Mode::Hybrid1024)
                 .map(|key| Key(key, None))
                 .map_err(|err| Error::new(-18, err.to_string()))
         })

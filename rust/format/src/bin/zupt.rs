@@ -198,13 +198,13 @@ fn warn_legacy_disk(integrity: zupt_format::LegacyDiskIntegrity) {
 
 fn recipient_mode(arg: &std::ffi::OsStr) -> Option<zupt_format::pq::Mode> {
     if arg == "--pq" {
-        Some(zupt_format::pq::Mode::Hybrid)
+        Some(zupt_format::pq::Mode::Hybrid1024)
     } else if arg == "--pq-box" {
         Some(zupt_format::pq::Mode::PqBox)
     } else if arg == "--pq-sdk" {
         Some(zupt_format::pq::Mode::Sdk)
     } else if arg == "--pq-only" {
-        Some(zupt_format::pq::Mode::PqOnly)
+        Some(zupt_format::pq::Mode::PqOnly1024)
     } else {
         None
     }

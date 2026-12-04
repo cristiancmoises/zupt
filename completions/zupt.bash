@@ -100,7 +100,7 @@ _zupt()
         keygen)
             if [[ $cur == -* ]]; then
                 COMPREPLY=( $(compgen -W \
-                    '-o --output --pub -k --key --pq-only --pqonly --sdk --pq-sdk --box --pq-box' \
+                    '-o --output --pub -k --key --ml-kem-768 --pq-only --pqonly --sdk --pq-sdk --box --pq-box' \
                     -- "$cur") )
             else
                 COMPREPLY=( $(compgen -f -- "$cur") )

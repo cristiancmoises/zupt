@@ -119,6 +119,8 @@ pub(super) fn run(path: Option<OsString>) -> io::Result<bool> {
     )?;
     if flags & 8 != 0 {
         let mode = match info.encryption_type {
+            Some(7) => "ML-KEM-1024 + X25519, hybrid",
+            Some(8) => "ML-KEM-1024 only, no classical layer",
             Some(6) => "ML-KEM-768 only, no classical layer",
             Some(3) => "libvuptsdk SDK-v2 recipient envelope",
             Some(5) => "ML-KEM-768 + X25519, sealed box",

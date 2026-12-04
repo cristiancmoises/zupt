@@ -18,6 +18,12 @@ pinned release recipes retain their original implementation and verification sco
 [Installation](INSTALL.md) · [User guide](docs/USER_GUIDE.md) ·
 [Website](https://zupt.securityops.co)
 
+New native recipient keys use ML-KEM-1024, combined with X25519 in the
+recommended `--pq` mode. Existing ML-KEM-768 keys and archives remain readable;
+archives encrypted to an old key retain its old profile. New keys and archives
+require the updated reader. See [the versioned PQ profile](THREAT_MODEL.md#current-rust-native-pq-profile)
+for migration commands, compatibility and validation limits.
+
 ## Install
 
 Download CLI bundles, desktop bundles and native packages from the

@@ -42,6 +42,8 @@ fn info_uses_status_and_named_fields_without_using_the_archive_filename() {
     assert_eq!(Protection::detect(true, "Encrypted: no"), Protection::Plain);
     for (detail, mode) in [
         ("ML-KEM-768 + X25519, hybrid", Recipient::Hybrid),
+        ("ML-KEM-1024 + X25519, hybrid", Recipient::Hybrid),
+        ("ML-KEM-1024 only, no classical layer", Recipient::Full),
         ("ML-KEM-768 only, no classical layer", Recipient::Full),
         ("libvuptsdk SDK-v2 recipient envelope", Recipient::Sdk),
         ("ML-KEM-768 + X25519, sealed box", Recipient::Box),

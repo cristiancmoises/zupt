@@ -181,7 +181,7 @@ typedef enum {
 typedef enum {
     ZUPTSDK_ENC_NONE       = 0,    /* No encryption */
     ZUPTSDK_ENC_PASSWORD   = 1,    /* PBKDF2 → AES-256-CTR + HMAC-SHA256 */
-    ZUPTSDK_ENC_PQ_HYBRID  = 2     /* ML-KEM-768 + X25519 hybrid KEM */
+    ZUPTSDK_ENC_PQ_HYBRID  = 2     /* Native ML-KEM + X25519; API mode, not wire suite ID */
 } zuptsdk_encryption_t;
 
 typedef enum {
@@ -368,13 +368,15 @@ int zuptsdk_secure_buf_from_data(const uint8_t *data, size_t size,
                                  zuptsdk_secure_buf_t **buf_out);
 
 /* ════════════════════════════════════════════════════════════════════════
- * KEYS (PQ hybrid: ML-KEM-768 + X25519)
+ * KEYS (PQ hybrid: ML-KEM + X25519)
  * ════════════════════════════════════════════════════════════════════════ */
 
 /**
- * Generate a fresh hybrid keypair. Uses the system CSPRNG and creates
- * temporary key files. Destroying the keypair removes those generated files;
- * files saved with zuptsdk_keypair_save_*() remain caller-owned.
+ * Generate a fresh hybrid keypair using the system CSPRNG. The Rust SDK emits
+ * version 2 ML-KEM-1024 keys in memory; the C reference emits version 1
+ * ML-KEM-768 keys using temporary files. Saved keys remain caller-owned.
+ * New version 2 archives require updated readers; loading a version 1 key in
+ * Rust preserves its legacy archive profile. This does not change the C ABI.
  *
  * @param ctx     [in]
  * @param kp_out  [out,transfers] receives new keypair

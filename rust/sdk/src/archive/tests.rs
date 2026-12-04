@@ -31,13 +31,13 @@ fn options() -> Options {
 }
 
 fn keypair() -> (Key, Key) {
-    let private = RecipientKey::generate(Mode::Hybrid).expect("generate hybrid key");
+    let private = RecipientKey::generate(Mode::Hybrid1024).expect("generate hybrid key");
     let public = RecipientKey::read(
         private
             .public_bytes()
             .expect("derive public bytes")
             .as_slice(),
-        Mode::Hybrid,
+        Mode::Hybrid1024,
         false,
     )
     .expect("read derived public key");
@@ -317,5 +317,32 @@ fn cancelled_stream_decompression_emits_no_unchecked_member_bytes() {
     assert!(
         output.bytes.is_empty(),
         "cancelled extraction emitted bytes"
+    );
+}
+
+#[test]
+fn legacy_native_recipient_still_round_trips_through_sdk() {
+    let old = RecipientKey::generate(Mode::Hybrid).expect("legacy fixture key");
+    let mut encoded = Vec::new();
+    old.write_private(&mut encoded).unwrap();
+    let private = Key(
+        RecipientKey::read(encoded.as_slice(), Mode::Hybrid1024, true).unwrap(),
+        None,
+    );
+    assert_eq!(private.0.mode(), Mode::Hybrid);
+    let public = Key(
+        RecipientKey::read(
+            old.public_bytes().unwrap().as_slice(),
+            Mode::Hybrid1024,
+            false,
+        )
+        .unwrap(),
+        None,
+    );
+    let bytes = b"legacy SDK recipient fixture";
+    let archive = compress_buffer(bytes, Some(&public));
+    assert_eq!(
+        extract_buffer(archive.as_slice(), Some(&private)).as_slice(),
+        bytes
     );
 }

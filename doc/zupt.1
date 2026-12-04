@@ -169,7 +169,7 @@ its capacity cannot be determined or is smaller than the restored image.
 .
 .TP
 .B keygen
-Generate a native ML-KEM-768 plus X25519 hybrid private key by default. Other
+Generate a native ML-KEM-1024 plus X25519 hybrid private key by default. Other
 key formats require the matching key-generation option and, for optional SDK or
 PQBOX modes, a build with the corresponding system integration enabled.
 .
@@ -323,9 +323,13 @@ implements it. Authentication failures remain intentionally generic unless
 verbose diagnostics are requested, reducing the default verbal probe-oracle.
 .
 .SH POST-QUANTUM OPTIONS
+New native keys use version 2 and ML-KEM-1024. The updated Rust reader accepts
+legacy version 1 ML-KEM-768 keys and archives. Encryption follows the supplied
+key version; new archives require an updated reader. Generate new key files to
+migrate, retain old private keys for old archives, and verify restored content.
 .TP
 .BI --pq " key"
-Use the native hybrid envelope: ML-KEM-768 plus X25519 with the archive-key
+Use the native hybrid envelope: ML-KEM-1024 plus X25519 with the archive-key
 combiner documented in
 .BR THREAT_MODEL.md .
 Use the recipient public key for creation and the matching private key for
@@ -333,7 +337,7 @@ reading. This is the recommended native PQ mode.
 .
 .TP
 .BI --pq-only " key"
-Use native ML-KEM-768 without the X25519 hedge. Choose it only when a policy
+Use native ML-KEM-1024 without the X25519 hedge. Choose it only when a policy
 requires a single post-quantum KEM. Its keys are generated with
 .BR "zupt keygen --pq-only" .
 .
@@ -434,7 +438,13 @@ Read the source private key used by
 .
 .TP
 .BR --pq-only , " --pqonly"
-Generate or export a native ML-KEM-768-only key.
+Generate or export a native ML-KEM-1024-only key.
+.
+.TP
+.B --ml-kem-768
+Generate legacy version 1 native keys for old readers. This keygen-only option
+can be combined with --pq-only, but not --sdk or --box. With --pub it restricts
+the source key to version 1.
 .
 .TP
 .BR --sdk , " --pq-sdk"
@@ -451,7 +461,7 @@ integration.
 .PP
 With no mode option,
 .B keygen
-generates or exports the native ML-KEM-768 plus X25519 hybrid format used by
+generates or exports the native ML-KEM-1024 plus X25519 hybrid format used by
 .BR --pq .
 .PP
 Private-key output uses no-replace creation, POSIX mode 0600, or a Windows

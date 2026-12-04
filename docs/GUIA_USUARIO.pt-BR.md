@@ -154,7 +154,10 @@ Prefira o terminal interativo ou um arquivo de modo 0600. Nunca coloque
 segredos reais em exemplos, logs de CI ou uploads web.
 
 Arquivos criptografados autenticam metadados e blocos com HMAC-SHA256. O modo
-`--pq` combina ML-KEM-768 e X25519; `--pq-only` usa somente ML-KEM-768.
+`--pq` combina ML-KEM-1024 e X25519 com novas chaves; `--pq-only` usa somente
+ML-KEM-1024. Chaves antigas selecionam o perfil ML-KEM-768 legado. Os novos
+arquivos exigem o leitor atualizado. Consulte [formato PQ e migração](../THREAT_MODEL.md#current-rust-native-pq-profile).
+Use `keygen --ml-kem-768` apenas quando precisar de leitores antigos.
 Arquivos sem criptografia oferecem detecção de corrupção, não sigilo nem
 autenticação.
 

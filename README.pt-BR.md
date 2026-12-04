@@ -19,6 +19,12 @@ fixadas em versões de lançamento mantêm sua implementação e validação ori
 [Instalação](INSTALL.md) · [Guia de usuário](docs/GUIA_USUARIO.pt-BR.md) ·
 [Site](https://zupt.securityops.co)
 
+Novas chaves nativas usam ML-KEM-1024, combinado com X25519 no modo
+recomendado `--pq`. Chaves e arquivos ML-KEM-768 continuam legíveis; arquivos
+criptografados com uma chave antiga mantêm seu perfil antigo. Novas chaves e
+arquivos exigem o leitor atualizado. Consulte o [perfil PQ versionado](THREAT_MODEL.md#current-rust-native-pq-profile)
+para migração, compatibilidade e limites de validação.
+
 ## Instalação
 
 Baixe os bundles da CLI, da interface gráfica e os pacotes nativos na

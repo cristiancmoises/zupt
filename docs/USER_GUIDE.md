@@ -153,7 +153,10 @@ Prefer an interactive terminal or a mode-0600 password file for real backups.
 Do not place production secrets in examples, CI logs or web uploads.
 
 Encrypted archives authenticate metadata and blocks with HMAC-SHA256. The
-`--pq` mode combines ML-KEM-768 and X25519; `--pq-only` uses ML-KEM-768 alone.
+`--pq` mode uses ML-KEM-1024 and X25519 with newly generated keys; `--pq-only`
+uses ML-KEM-1024 alone. Existing version 1 keys select their legacy ML-KEM-768
+profile. New files require an updated reader. See [PQ format and migration](../THREAT_MODEL.md#current-rust-native-pq-profile).
+Use `keygen --ml-kem-768` only when compatibility with old readers is required.
 Unencrypted archives provide corruption detection, not confidentiality or
 authentication.
 

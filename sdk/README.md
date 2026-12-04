@@ -31,9 +31,14 @@ maximum decompressed size. Password writes retain the SDK's PBKDF2 format;
 the Rust CLI's default Argon2id choice does not change that ABI behavior.
 Native Windows product verification and broader platform/release qualification remain unfinished.
 
+Rust key generation now emits version 2 native keys. Archives encrypted to these
+keys require an updated reader. Loading an old version 1 key preserves its
+ML-KEM-768 archive profile; key bytes cannot be upgraded in place. The C ABI
+signatures are unchanged. See [PQ format and migration](../THREAT_MODEL.md#current-rust-native-pq-profile).
+
 ## Features
 
-- **Hybrid post-quantum encryption** — ML-KEM-768 + X25519 KEM
+- **Hybrid post-quantum encryption** — new Rust SDK keys use ML-KEM-1024 + X25519; legacy ML-KEM-768 keys remain readable
 - **Authenticated encryption** — AES-256-CTR + HMAC-SHA256, PBKDF2-SHA256 KDF
 - **Hardware-adaptive compression** — VaptVupt on AVX2/NEON, LZHP elsewhere
 - **Streaming I/O** — read/write callbacks for sockets, pipes, encrypted volumes

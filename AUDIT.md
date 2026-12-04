@@ -346,6 +346,51 @@ Record exact commands, tool versions, target, exit status, and non-sensitive
 logs for every release gate. Never convert an unavailable or unexecuted check
 from `SKIP` to `PASS`.
 
+## Native ML-KEM-1024 profile validation
+
+The development Rust CLI and SDK now generate version 2 native recipient keys.
+The [wire contract and migration procedure](THREAT_MODEL.md#current-rust-native-pq-profile)
+retain version 1 reading and explicit legacy key generation. The following
+checks ran on 2026-12-04 UTC, on isolated Linux x86_64 with Rust/Cargo 1.93.0,
+GCC 14.2.0 and OpenSSL 3.5.4, using locked offline dependencies:
+
+- `cargo test --locked --offline --manifest-path rust/format/Cargo.toml --all-targets`
+  passed, including 118 library tests and the CLI/integration targets. The three
+  new ML-KEM-1024 tests cover independent deterministic outputs, exact key and
+  envelope sizes, legacy selection, invalid keys and authenticated rejection of
+  altered envelopes even after their XXH64 checksum is recomputed.
+- `rust/format/tests/pq1024_native.py` passed 24 codec/layout restores across
+  hybrid and pure PQ. Wrong keys, wrong modes, malformed keys and old-reader
+  attempts were rejected without publishing extracted plaintext.
+- `rust/format/tests/pq_native.py` passed 48 legacy codec/layout comparisons
+  between the Rust CLI and rebuilt C reference, in both directions, including
+  key export, failure cleanup and output preservation.
+- Rust SDK tests passed (14 tests), including restoration with a legacy native
+  recipient. `make test-rust-sdk` passed the public C ABI and file tests and
+  the 15-case C round-trip suite.
+- GUI core tests passed. The four normally opt-in `cli_workflows` tests were
+  explicitly executed with the newly built Rust CLI and passed, including all
+  recipient modes and regular disk images. This is not Qt rendering coverage.
+- OpenSSL independently reproduced the committed ML-KEM-1024 public-key,
+  ciphertext and shared-secret digests from deterministic test inputs.
+- Rust formatting, Python lint/format/type checks and selected-diff secret
+  scanning passed. The completion/manual/install suite passed 42 checks;
+  zsh syntax, fish syntax and manual rendering were skipped because those tools
+  were unavailable. Scanning is not proof that sensitive data is absent.
+
+The default-key regression failed against the previous implementation before
+changes. A separate regression rejected the initial implementation's acceptance
+of noncanonical version 2 X25519 public encodings; it passed after correction.
+A focused independent source review found no remaining blocking issue in the
+version dispatch, bounds, transcript binding, legacy paths and secret handling.
+
+Clippy was unavailable in the qualified test image and remains pending. The
+new profile has not yet been run on native macOS/Windows or through new release
+package qualification. Earlier native migration results below concern their
+recorded revisions, not this profile. Existing Jasmin checks do not prove the
+Rust ML-KEM implementation or hybrid composition; no new formal proof or whole
+application security guarantee is claimed. No FIPS certification is implied.
+
 ## Rust CLI and C ABI checks
 
 `make check` includes the Rust wire-format and C/Rust archive comparisons,

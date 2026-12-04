@@ -42,7 +42,15 @@ def main():
             ):
                 private = root / f"{mode}-{tag}.key"
                 public = private.with_suffix(".pub")
-                succeed(writer, root, "keygen", *options, "-o", private)
+                succeed(
+                    writer,
+                    root,
+                    "keygen",
+                    *options,
+                    *(["--ml-kem-768"] if tag == "rust" else []),
+                    "-o",
+                    private,
+                )
                 assert private.stat().st_size == private_size
                 assert private.stat().st_mode & 0o077 == 0
                 succeed(
@@ -75,7 +83,14 @@ def main():
                 if tag == "rust":
                     restricted = root / f"{mode}-restricted.key"
                     result = subprocess.run(
-                        [str(args.binary), "keygen", *options, "-o", str(restricted)],
+                        [
+                            str(args.binary),
+                            "keygen",
+                            *options,
+                            "--ml-kem-768",
+                            "-o",
+                            str(restricted),
+                        ],
                         cwd=root,
                         capture_output=True,
                         timeout=20,

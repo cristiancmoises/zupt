@@ -164,7 +164,7 @@ recuperação.
 ## 4. Modos e limites de segurança
 
 O modo de senha usa PBKDF2-SHA256 com 600.000 iterações. `--pq` usa o modo
-híbrido nativo ML-KEM-768/X25519, enquanto `--pq-only` usa somente ML-KEM-768
+híbrido nativo ML-KEM-1024/X25519 para novas chaves, enquanto `--pq-only` usa somente ML-KEM-1024
 para ambientes que exigem essa postura. Todos os modos criptografados usam
 AES-256-CTR com autenticação Encrypt-then-MAC por HMAC-SHA256. Os modos
 opcionais do SDK e PQBOX somente existem quando foram compilados contra as

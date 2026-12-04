@@ -103,6 +103,19 @@ def main():
             cwd=root,
             env=env,
         )
+        subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                "rust/format/tests/pq1024_native.py",
+                str(cli),
+                "--reference",
+                reference,
+            ],
+            check=True,
+            cwd=root,
+            env=env,
+        )
         argon2_reference = os.environ.get("ZUPT_ARGON2_REFERENCE")
         subprocess.run(
             [

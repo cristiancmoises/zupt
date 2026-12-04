@@ -10,8 +10,8 @@ pub enum Recipient {
 impl Recipient {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Hybrid => "Hybrid — ML-KEM-768 + X25519",
-            Self::Full => "Full PQ — ML-KEM-768 only",
+            Self::Hybrid => "Hybrid — ML-KEM-1024 + X25519 (legacy keys supported)",
+            Self::Full => "Full PQ — ML-KEM-1024 (legacy keys supported)",
             Self::Sdk => "SDK v2 compatible",
             Self::Box => "PQ sealed box",
         }

@@ -72,6 +72,14 @@ jobs:
           }
       - name: Rust library and command tests
         run: cargo test --locked --offline --manifest-path rust/format/Cargo.toml --all-targets
+      - name: Native ML-KEM-1024 key and archive checks
+        run: |
+          set -euo pipefail
+          if [ "$RUNNER_OS" = Windows ]; then
+            python rust/format/tests/pq1024_native.py "$PWD/rust/format/target/debug/zupt.exe"
+          else
+            python3 rust/format/tests/pq1024_native.py "$PWD/rust/format/target/debug/zupt"
+          fi
       - name: Native filesystem and entropy API tests
         if: runner.os != 'Windows'
         run: cargo test --locked --offline --manifest-path rust/format/Cargo.toml -p zupt-linux-io --lib
@@ -97,6 +105,8 @@ jobs:
           cargo build --locked --offline --manifest-path rust/format/Cargo.toml --bin zupt --examples
           python3 rust/format/tests/native.py rust/format/target/debug/examples/inspect \
             --reference "$PWD/build/c-reference/zupt" --lister "$PWD/rust/format/target/debug/examples/list"
+          python3 rust/format/tests/pq_native.py "$PWD/rust/format/target/debug/zupt" \
+            --reference "$PWD/build/c-reference/zupt"
       - name: Rust SDK platform compilation and API tests
         run: |
           cargo check --locked --offline --manifest-path rust/sdk/Cargo.toml --all-targets

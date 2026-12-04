@@ -74,7 +74,7 @@ impl Encryption {
 
 impl<R: Read> Encryption<R> {
     pub(crate) fn is_recipient(&self) -> bool {
-        matches!(self.envelope[0], 2 | 3 | 5 | 6)
+        matches!(self.envelope[0], 2 | 3 | 5..=8)
     }
 
     pub(crate) fn envelope(&self) -> &[u8] {
