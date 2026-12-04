@@ -384,12 +384,32 @@ of noncanonical version 2 X25519 public encodings; it passed after correction.
 A focused independent source review found no remaining blocking issue in the
 version dispatch, bounds, transcript binding, legacy paths and secret handling.
 
-Clippy was unavailable in the qualified test image and remains pending. The
-new profile has not yet been run on native macOS/Windows or through new release
-package qualification. Earlier native migration results below concern their
-recorded revisions, not this profile. Existing Jasmin checks do not prove the
-Rust ML-KEM implementation or hybrid composition; no new formal proof or whole
-application security guarantee is claimed. No FIPS certification is implied.
+Clippy was unavailable in the initial isolated Linux test image. Subsequent
+native checks on 2026-12-04 passed the 24 ML-KEM-1024 codec/layout restores and
+rejection cases, Rust format/SDK tests, public C ABI tests and Clippy:
+
+- [Windows native checks at `1ed8d29`](https://github.com/cristiancmoises/zupt/actions/runs/47241887762/job/144734709061).
+- [macOS native checks at `47f197b`](https://github.com/cristiancmoises/zupt/actions/runs/47249028924/job/144759644560),
+  also including the legacy C/Rust archive comparison and owned virtual-disk
+  backup/restore checks.
+
+The format, SDK, shared Rust dependencies and native-check workflow are identical
+between these two revisions. These job results are scoped to the tested
+components; they do not assert that every job in either workflow passed or
+qualify a release. Earlier migration results below concern their recorded
+revisions, not the ML-KEM-1024 profile.
+
+CodeQL identified an invalid null-based field reference in the vendored Qt
+signal-index generator. The downstream `offset_of!` correction and its live
+seven-signal regression passed the native GUI jobs on
+[Linux](https://github.com/cristiancmoises/zupt/actions/runs/47249028924/job/144759644310)
+and [macOS](https://github.com/cristiancmoises/zupt/actions/runs/47249028924/job/144759644464)
+at `47f197b`. Other CodeQL alerts require their own source/data-flow review;
+a successful functional test is not a reason to dismiss a security alert.
+
+Existing Jasmin checks do not prove the Rust ML-KEM implementation or hybrid
+composition; no new formal proof or whole application security guarantee is
+claimed. No FIPS certification is implied.
 
 ## Rust CLI and C ABI checks
 

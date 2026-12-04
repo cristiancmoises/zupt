@@ -11,3 +11,8 @@ Zupt's GUI requires Rust 1.93, which supports the replacement macro.
 The GUI's `generated_signal_lookup_matches_live_field_offsets` test checks all
 seven backend signals through the generated Qt meta-call against offsets from
 a live object, using the linked Qt version's `IndexOfMethod` enum value.
+
+The vendored qmetaobject manifest also names this local macro crate directly.
+The explicit path applies when qmetaobject is a standalone Cargo root, without
+relying on the GUI application's top-level Cargo patch table. The upstream
+`Cargo.toml.orig` files remain unchanged as provenance.

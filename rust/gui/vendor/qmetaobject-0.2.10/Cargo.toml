@@ -48,6 +48,7 @@ optional = true
 
 [dependencies.qmetaobject_impl]
 version = "=0.2.10"
+path = "../qmetaobject_impl-0.2.10"
 
 [dependencies.qttypes]
 version = "0.2.0"

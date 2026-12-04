@@ -263,7 +263,7 @@ df6f55d165382b8a53762ba4c324926cac13ebc62cde1805f4ce08740b326483  rust/gui/vendo
 38c15992609b5681a95d838ae6f2933e00a1219f2c971bfba245f96e0729fcdc  rust/gui/vendor/memchr-2.8.3/src/tests/substring/prop.rs
 9b104d0bda9b8e18b10c41633513637af84346282bf113f3be3813725605fe31  rust/gui/vendor/memchr-2.8.3/src/vector.rs
 21eabe7bc48768c0171bc87ccd1dc1a7df5e0229957b0e477fec141f2504881b  rust/gui/vendor/qmetaobject-0.2.10/.cargo_vcs_info.json
-53b61cb9ad2b6ae754577830ca8a3558dd132f670d8ed46ab42026aec05ac043  rust/gui/vendor/qmetaobject-0.2.10/Cargo.toml
+313b13f5402e683587453f5e1940774461adcaa2df61735280edb5ef3030d06f  rust/gui/vendor/qmetaobject-0.2.10/Cargo.toml
 0b04888fa9caad4b5bd827b138cdccb2c39b206023fede08ba649247d4092814  rust/gui/vendor/qmetaobject-0.2.10/Cargo.toml.orig
 7564ed93a1bbad139cebdfdf5e0540c3c30d3f2c22a1f5c744150fd90cb738b6  rust/gui/vendor/qmetaobject-0.2.10/LICENSE
 bf76a7f77feba1c6939ee22c3e07b8ed0c9f792f18320cf8bf6704749a5e918f  rust/gui/vendor/qmetaobject-0.2.10/README.md
@@ -294,7 +294,7 @@ eefd659164b7efbc91e8e658632840ede68b2238826c71731dcd91d8b6eb5a0a  rust/gui/vendo
 ef03eddfafb2fd42777c255bededf053a779f6c860646aca3c2b0f811ed754ea  rust/gui/vendor/qmetaobject_impl-0.2.10/Cargo.toml.orig
 7564ed93a1bbad139cebdfdf5e0540c3c30d3f2c22a1f5c744150fd90cb738b6  rust/gui/vendor/qmetaobject_impl-0.2.10/LICENSE
 bf76a7f77feba1c6939ee22c3e07b8ed0c9f792f18320cf8bf6704749a5e918f  rust/gui/vendor/qmetaobject_impl-0.2.10/README.md
-624535a9338cda434d12f7bcab9aefd80386ec6aa8a499cc3a3564f27b4a007c  rust/gui/vendor/qmetaobject_impl-0.2.10/ZUPT-PATCHES.md
+bbdd7a2c2210f3ad5883622dbf73bddc51e16fccb31c06f84dc1a58b7bc2ba69  rust/gui/vendor/qmetaobject_impl-0.2.10/ZUPT-PATCHES.md
 f94ae7f8da9e7004fba9660c7208fe1fe1bc7da69ed9d6b4c16059228051837b  rust/gui/vendor/qmetaobject_impl-0.2.10/src/lib.rs
 064a95860fdeef1ebd771e1e2eb657fcd1356416dff9878e6e55966e7ef86f15  rust/gui/vendor/qmetaobject_impl-0.2.10/src/qbjs.rs
 24246d0db7aa5241302a34cb9dd665e76becb940791b62e63e412b278b5cabe4  rust/gui/vendor/qmetaobject_impl-0.2.10/src/qobject_impl.rs
