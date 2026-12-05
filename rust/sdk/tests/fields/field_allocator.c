@@ -167,6 +167,55 @@ static int check_serialized_public(struct tracker *t) {
     return t->live[0] || t->live[1] || t->unknown_frees || t->unwiped;
 }
 
+static int check_key_lifecycle(struct tracker *t) {
+    char dir[] = "/tmp/zupt-lifecycle-XXXXXX";
+    char pub[80], priv[80];
+    unsigned char raw[1216], fp[32];
+    memset(raw, 0x3c, sizeof raw);
+    memset(fp, 0x51, sizeof fp);
+    size_t len = 47;
+    int bad = 1;
+    zuptsdk_keypair_t *kp = NULL;
+    zuptsdk_pubkey_t *pk = NULL;
+    zuptsdk_privkey_t *sk = NULL;
+    if (!mkdtemp(dir)) return 1;
+    snprintf(pub, sizeof pub, "%s/one.pub", dir);
+    snprintf(priv, sizeof priv, "%s/one.key", dir);
+    if (zuptsdk_keypair_generate(NULL, &kp) || !kp ||
+        zuptsdk_keypair_save_private(kp, priv) || zuptsdk_keypair_save_public(kp, pub) ||
+        zuptsdk_keypair_save_private(kp, priv) != -3 ||
+        zuptsdk_keypair_save_public(kp, priv) != -3) goto done;
+    struct stat a, b;
+    if (stat(pub, &a) || stat(priv, &b) || a.st_size != 1616 || b.st_size != 4816 ||
+        (a.st_mode & 0777) != 0644 || (b.st_mode & 0777) != 0600) goto done;
+    t->check_wipe = 1;
+    zuptsdk_keypair_destroy(kp);
+    kp = NULL;
+    if (zuptsdk_privkey_load(priv, &sk) || !sk ||
+        zuptsdk_privkey_get_public(sk, &pk) || !pk ||
+        zuptsdk_pubkey_to_bytes(pk, raw, sizeof raw, &len) != -13 ||
+        raw[0] != 0x3c || len != 47 ||
+        zuptsdk_pubkey_fingerprint(pk, fp) != -13 || fp[0] != 0x51) goto done;
+    zuptsdk_pubkey_destroy(pk); pk = NULL;
+    zuptsdk_privkey_destroy(sk); sk = NULL;
+    if (zuptsdk_pubkey_load(priv, &pk) || !pk) goto done;
+    zuptsdk_pubkey_destroy(pk); pk = NULL;
+    if (zuptsdk_pubkey_load(pub, &pk) || !pk) goto done;
+    zuptsdk_pubkey_t *saved = pk;
+    if (zuptsdk_pubkey_load(NULL, &pk) != -1 || pk != saved) goto done;
+    t->deny = 1;
+    if (zuptsdk_pubkey_load(pub, &pk) != -2 || pk != saved) goto done;
+    bad = t->unwiped != 0;
+done:
+    t->deny = 0;
+    zuptsdk_keypair_destroy(kp);
+    zuptsdk_pubkey_destroy(pk);
+    zuptsdk_privkey_destroy(sk);
+    t->check_wipe = 0;
+    unlink(pub); unlink(priv); rmdir(dir);
+    return bad || t->unwiped || t->unknown_frees || t->live[0] || t->live[1];
+}
+
 static int check_recipient_reader_bounds(void) {
     uint8_t marker = 0, *out = &marker;
     size_t out_len = 91;
@@ -269,8 +318,11 @@ static int check_entropy_failure(void) {
     uint8_t marker = 0, *blob = &marker;
     size_t len = 27;
     int blob_result = zuptsdk_easy_encrypt_password("synthetic", &marker, 0, &blob, &len);
+    zuptsdk_keypair_t *marker_pair = (void *)&marker, *pair = marker_pair;
+    int generation = zuptsdk_keypair_generate(NULL, &pair);
     if (setrlimit(RLIMIT_NOFILE, &saved) != 0 || result != -3) return 1;
     if (blob_result != -3 || blob != &marker || len != 27) return 1;
+    if (generation != -18 || pair != marker_pair) return 1;
     for (size_t i = 0; i < sizeof salt; i++) if (salt[i] != 0xa5) return 1;
     return 0;
 }
@@ -308,7 +360,7 @@ int main(void) {
     struct tracker t = {0};
     zuptsdk_allocator_t hooks = { allocate, release, resize, &t };
     if (zuptsdk_set_allocator(&hooks) != 0) return 1;
-    if (check_serialized_public(&t) || check_recipient_reader_bounds() != 0 || check_native_recipient(&t) != 0 ||
+    if (check_key_lifecycle(&t) || check_serialized_public(&t) || check_recipient_reader_bounds() != 0 || check_native_recipient(&t) != 0 ||
         check_password_blobs(&t) != 0) return 1;
     t.deny = 1;
     if (check_key_setup() != 0 || check_entropy_failure() != 0) return 1;

@@ -4,6 +4,9 @@ ZUPTSDK_1.0 {
             zuptsdk_pubkey_from_bytes; zuptsdk_pubkey_to_bytes;
             zuptsdk_pubkey_fingerprint; zuptsdk_pubkey_destroy;
             zuptsdk_constant_time_compare;
+            zuptsdk_keypair_generate; zuptsdk_keypair_save_public; zuptsdk_keypair_save_private;
+            zuptsdk_keypair_destroy; zuptsdk_pubkey_load; zuptsdk_privkey_load;
+            zuptsdk_privkey_get_public; zuptsdk_privkey_destroy;
     local: *;
 };
 ZUPTSDK_2.0 {} ZUPTSDK_1.0;

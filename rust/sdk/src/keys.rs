@@ -8,6 +8,8 @@ use zupt_format::pq::Mode;
 use zupt_linux_io::FileIdentity as KeyIdentity;
 
 #[cfg(feature = "full-sdk-fields")]
+mod lifecycle;
+#[cfg(feature = "full-sdk-fields")]
 mod serialized;
 
 // Keep the serialized bytes inside the handle allocated by the caller's hooks.
@@ -21,6 +23,10 @@ pub(super) enum Key {
 impl Key {
     pub(super) fn recipient(&self) -> Result<&RecipientKey> {
         match self {
+            #[cfg(feature = "full-sdk-fields")]
+            Self::Recipient(key, _) if key.mode() == Mode::Sdk => {
+                Err(Error::new(-13, "historical full-SDK handle is read-only"))
+            }
             Self::Recipient(key, _) => Ok(key),
             #[cfg(feature = "full-sdk-fields")]
             Self::Serialized(_) => Err(Error::new(
@@ -40,13 +46,20 @@ impl Key {
 }
 
 fn public(key: &Key) -> Result<Key> {
-    let encoded = key.recipient()?.public_bytes()?;
+    let recipient = match key {
+        Key::Recipient(recipient, _) => recipient,
+        #[cfg(feature = "full-sdk-fields")]
+        Key::Serialized(_) => {
+            return Err(Error::new(-6, "raw public material is not a validated key"))
+        }
+    };
+    let encoded = recipient.public_bytes()?;
     #[cfg(unix)]
     let identity = key.identity().cloned();
     #[cfg(windows)]
     let identity = key.identity().copied();
     Ok(Key::Recipient(
-        RecipientKey::read(encoded.as_slice(), Mode::Hybrid1024, false)?,
+        RecipientKey::read(encoded.as_slice(), recipient.mode(), false)?,
         identity,
     ))
 }
@@ -92,11 +105,12 @@ pub(super) fn native_sdk_key(path: &Path, private: bool) -> Result<RecipientKey>
 
 unsafe fn read(path_ptr: *const c_char, private: bool) -> Result<Key> {
     let (input, identity) = open_key(path(path_ptr)?)?;
-    let key = Key::Recipient(
-        RecipientKey::read(input, Mode::Hybrid1024, private)
-            .map_err(|e| Error::new(-6, e.to_string()))?,
-        Some(identity),
-    );
+    #[cfg(feature = "full-sdk-fields")]
+    let recipient = lifecycle::read(input, private)?;
+    #[cfg(not(feature = "full-sdk-fields"))]
+    let recipient = RecipientKey::read(input, Mode::Hybrid1024, private)
+        .map_err(|e| Error::new(-6, e.to_string()))?;
+    let key = Key::Recipient(recipient, Some(identity));
     // A public handle never retains the private portion of a combined key.
     if private {
         Ok(key)
@@ -104,10 +118,27 @@ unsafe fn read(path_ptr: *const c_char, private: bool) -> Result<Key> {
         public(&key)
     }
 }
+unsafe fn key_out(out: *mut *mut Key, make: impl FnOnce() -> Result<Key>) -> Result<()> {
+    #[cfg(not(feature = "full-sdk-fields"))]
+    {
+        out_handle(out, make)
+    }
+    #[cfg(feature = "full-sdk-fields")]
+    {
+        if out.is_null() {
+            return Err(invalid("null key output pointer"));
+        }
+        // The historical full ABI preserves the caller's slot on all failures.
+        let handle = memory::create_handle(make()?)?;
+        out.write(handle);
+        Ok(())
+    }
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn zuptsdk_keypair_generate(_: *mut Ctx, out: *mut *mut Key) -> i32 {
     guard(|| {
-        out_handle(out, || {
+        key_out(out, || {
             RecipientKey::generate(Mode::Hybrid1024)
                 .map(|key| Key::Recipient(key, None))
                 .map_err(|err| Error::new(-18, err.to_string()))
@@ -117,10 +148,13 @@ pub unsafe extern "C" fn zuptsdk_keypair_generate(_: *mut Ctx, out: *mut *mut Ke
 #[no_mangle]
 pub unsafe extern "C" fn zuptsdk_keypair_save_private(key: *const Key, p: *const c_char) -> i32 {
     guard(|| {
-        let key = required(key)?;
-        stage::publish_file(path(p)?, 0o600, |f| {
-            Ok(key.recipient()?.write_private(f)?)
-        })
+        let key = required(key)?.recipient()?;
+        let target = path(p)?;
+        #[cfg(feature = "full-sdk-fields")]
+        if !key.is_hybrid1024_role(true) {
+            return Err(Error::new(-6, "native private key required"));
+        }
+        stage::publish_file(target, 0o600, |f| Ok(key.write_private(f)?))
     })
 }
 #[no_mangle]
@@ -130,24 +164,7 @@ pub unsafe extern "C" fn zuptsdk_keypair_save_public(key: *const Key, p: *const 
         stage::publish_file(path(p)?, 0o644, |f| Ok(f.write_all(&data)?))
     })
 }
-#[no_mangle]
-pub unsafe extern "C" fn zuptsdk_keypair_destroy(key: *mut Key) {
-    destroy(key)
-}
-#[no_mangle]
-pub unsafe extern "C" fn zuptsdk_privkey_load(p: *const c_char, out: *mut *mut Key) -> i32 {
-    guard(|| out_handle(out, || read(p, true)))
-}
-#[no_mangle]
-pub unsafe extern "C" fn zuptsdk_pubkey_load(p: *const c_char, out: *mut *mut Key) -> i32 {
-    guard(|| out_handle(out, || read(p, false)))
-}
-#[no_mangle]
-pub unsafe extern "C" fn zuptsdk_privkey_get_public(key: *const Key, out: *mut *mut Key) -> i32 {
-    guard(|| out_handle(out, || public(required(key)?)))
-}
-#[no_mangle]
-pub unsafe extern "C" fn zuptsdk_pubkey_destroy(key: *mut Key) {
+unsafe fn destroy_key(key: *mut Key) {
     #[cfg(feature = "full-sdk-fields")]
     {
         if !key.is_null() {
@@ -159,7 +176,28 @@ pub unsafe extern "C" fn zuptsdk_pubkey_destroy(key: *mut Key) {
     #[cfg(not(feature = "full-sdk-fields"))]
     destroy(key)
 }
+
+#[no_mangle]
+pub unsafe extern "C" fn zuptsdk_keypair_destroy(key: *mut Key) {
+    destroy_key(key)
+}
+#[no_mangle]
+pub unsafe extern "C" fn zuptsdk_privkey_load(p: *const c_char, out: *mut *mut Key) -> i32 {
+    guard(|| key_out(out, || read(p, true)))
+}
+#[no_mangle]
+pub unsafe extern "C" fn zuptsdk_pubkey_load(p: *const c_char, out: *mut *mut Key) -> i32 {
+    guard(|| key_out(out, || read(p, false)))
+}
+#[no_mangle]
+pub unsafe extern "C" fn zuptsdk_privkey_get_public(key: *const Key, out: *mut *mut Key) -> i32 {
+    guard(|| key_out(out, || public(required(key)?)))
+}
+#[no_mangle]
+pub unsafe extern "C" fn zuptsdk_pubkey_destroy(key: *mut Key) {
+    destroy_key(key)
+}
 #[no_mangle]
 pub unsafe extern "C" fn zuptsdk_privkey_destroy(key: *mut Key) {
-    destroy(key)
+    destroy_key(key)
 }

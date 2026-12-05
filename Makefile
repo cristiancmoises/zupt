@@ -373,6 +373,15 @@ test-rust-sdk-fields: rust-sdk-fields
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isdk/include $(LDFLAGS) rust/sdk/tests/fields/field_allocator.c \
 		"$(RUST_FIELDS_LIB)" $(LDLIBS) -o "$(RUST_FIELDS_RELEASE_DIR)/field_allocator"
 	LD_LIBRARY_PATH="$(abspath $(RUST_FIELDS_RELEASE_DIR))" "$(RUST_FIELDS_RELEASE_DIR)/field_allocator"
+ifneq ($(filter x86_64 amd64,$(TARGET_CPU)),)
+test-rust-sdk-fields: test-rust-sdk-jasmin-compare
+.PHONY: test-rust-sdk-jasmin-compare
+test-rust-sdk-jasmin-compare: rust-sdk-fields
+	$(CC) $(CPPFLAGS) $(CFLAGS) -DZUPT_USE_JASMIN -Iinclude $(LDFLAGS) \
+		rust/sdk/tests/fields/jasmin_compare.c jasmin/zupt_mac_verify.s \
+		"$(RUST_FIELDS_LIB)" $(LDLIBS) -o "$(RUST_FIELDS_RELEASE_DIR)/jasmin_compare"
+	LD_LIBRARY_PATH="$(abspath $(RUST_FIELDS_RELEASE_DIR))" "$(RUST_FIELDS_RELEASE_DIR)/jasmin_compare"
+endif
 else
 rust-sdk-fields test-rust-sdk-fields:
 	@echo "The field preview ELF shared library requires a native Linux toolchain" >&2; exit 2

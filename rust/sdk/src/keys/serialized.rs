@@ -9,9 +9,12 @@ impl Key {
     fn serialized(&self) -> Result<&[u8; LEGACY_SDK_PUBLIC_BYTES]> {
         match self {
             Self::Serialized(raw) => Ok(raw),
+            Self::Recipient(key, _) if key.mode() == Mode::Sdk => key
+                .legacy_sdk_public_material()
+                .ok_or_else(|| Error::new(-6, "historical public key required")),
             Self::Recipient(_, _) => Err(Error::new(
-                -6,
-                "expected a historical serialized public key",
+                -13,
+                "native keys have no historical raw encoding",
             )),
         }
     }

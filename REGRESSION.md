@@ -93,14 +93,14 @@ the original ELF symbol map and SONAME, and runs shared and static C callers
 with a counted allocator. It also runs as part of `make test-rust-sdk`.
 
 The optional `full-sdk-fields` feature supplies an isolated Linux field preview,
-`libvuptsdk-fields-preview.so.0`. Its eighteen exports are the two `easy_*_field`
+`libvuptsdk-fields-preview.so.0`. The preview exports the two `easy_*_field`
 functions, the two `easy_*_password` buffer functions, `zuptsdk_easy_derive_key`,
 `zuptsdk_easy_random_salt`, `zuptsdk_easy_keygen`, `zuptsdk_easy_encrypt`,
 `zuptsdk_easy_decrypt`, `zuptsdk_easy_encrypt_file`, `zuptsdk_easy_decrypt_file`,
 `zuptsdk_free`, `zuptsdk_set_allocator`, the three `zuptsdk_pubkey_*`
-serialization/fingerprint functions, `zuptsdk_pubkey_destroy` and
-`zuptsdk_constant_time_compare`; it cannot replace either the base library
-or the full SDK. The field wire format is padded Base64 containing
+serialization/fingerprint functions, `zuptsdk_pubkey_destroy`,
+`zuptsdk_constant_time_compare` and eight functions for generating, saving,
+loading, deriving and destroying recipient keys. The preview has 26 exports. The field wire format is padded Base64 containing
 a 24-byte nonce followed by XChaCha20-Poly1305 ciphertext and a 16-byte tag,
 with empty associated data. This symmetric field format is separate from
 the CLI's ML-KEM recipient envelopes.
@@ -236,8 +236,13 @@ canaries, null/error output preservation and comparator results. Reject native
 1,600/1,616-byte encodings in this legacy-only interface. The linked C allocator
 caller separately verifies paired allocation, denied allocation and complete
 handle wiping.
-Native feature unit checks do not qualify a macOS or Windows preview shared
-library. This preview does not establish the full SDK's remaining APIs.
+On macOS and Windows run `python3 -B tests/test_native_sdk_preview.py` with
+the native linker available. It links a shared library, checks its exports,
+and exercises key generation, private save/load, public derivation and a
+legacy fingerprint through the loaded library. On x86-64 Linux,
+`make test-rust-sdk-fields` compares the exported Rust comparator with the
+generated Jasmin routine for equal 32-byte MACs and all single-byte changes
+to a fixed MAC. This preview does not establish the full SDK's remaining APIs.
 
 Acceptance commands in that repository:
 

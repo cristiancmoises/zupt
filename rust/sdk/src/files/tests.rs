@@ -214,6 +214,17 @@ fn key_files_roundtrip_unicode_paths_and_protect_recipient_aliases() -> io::Resu
             zuptsdk_keypair_save_private(generated.0, private_path.as_ptr()),
             0
         );
+        #[cfg(feature = "full-sdk-fields")]
+        {
+            assert_eq!(
+                zuptsdk_keypair_save_public(generated.0, public_path.as_ptr()),
+                -3
+            );
+            assert_eq!(fs::read(&public_file)?, b"prior public key");
+            assert_eq!(fs::read(&peer)?, b"prior public key");
+            // Remove this fixture's competing link to exercise a successful create-new next.
+            fs::remove_file(&public_file)?;
+        }
         assert_eq!(
             zuptsdk_keypair_save_public(generated.0, public_path.as_ptr()),
             0

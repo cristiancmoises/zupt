@@ -240,6 +240,17 @@ impl RecipientKey {
         self.mode == Mode::Hybrid1024 && self.bytes[5] == self.mode.role(private)
     }
 
+    /// Expose only the validated public role of a historical full-SDK key.
+    #[cfg(feature = "full-sdk-fields")]
+    pub fn legacy_sdk_public_material(&self) -> Option<&[u8; LEGACY_SDK_PUBLIC_BYTES]> {
+        if self.mode != Mode::Sdk || self.bytes[5] != self.mode.role(false) {
+            return None;
+        }
+        self.bytes[self.mode.header_len()..self.mode.public_end()]
+            .try_into()
+            .ok()
+    }
+
     /// Read the requested recipient family. A native 1024 selector accepts its
     /// version-1 counterpart, and `mode()` reports the suite actually loaded.
     /// A native 768 selector accepts only version 1.

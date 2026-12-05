@@ -141,6 +141,35 @@ errors) before the first callback. A callback may reenter the SDK. An input
 read or size failure precedes both callbacks, and an authentication failure
 produces only the first.
 
+The preview also exposes the low-level key lifecycle. Pass a null context to
+`zuptsdk_keypair_generate` to create a native ML-KEM-1024/X25519 keypair.
+`zuptsdk_keypair_save_private` and `zuptsdk_keypair_save_public` install each
+complete output at a new name. Unix modes are 0600 and 0644 respectively.
+Windows uses a caller-only DACL. A collision returns `-3` and preserves the
+existing entry. Each save is independent. The staging-directory and Windows
+post-install handle-close conditions above apply to these functions too.
+
+`zuptsdk_privkey_load` accepts a validated native ZKEY v2 private file or a
+validated historical full-SDK ZKEY v1 private file. `zuptsdk_pubkey_load`
+also accepts either family's public file and can derive a public-only handle
+from a private file. `zuptsdk_privkey_get_public` derives a separate owned
+public handle. The historical public/private file lengths are 1,254/3,686
+bytes, including the six-byte header and SHA3-256 checksum. The native
+public/private lengths are 1,616/4,816 bytes. These loaders reject the other
+ZKEY v1 archive profile, invalid roles, bad checksums and trailing bytes.
+
+Generation, load and public derivation update the caller's handle slot only
+on success. Release each handle with its corresponding `zuptsdk_keypair_destroy`,
+`zuptsdk_privkey_destroy` or `zuptsdk_pubkey_destroy`. Each destructor accepts
+null. The private key material lives in zeroizing Rust storage. The SDK clears
+the opaque handle allocation before returning it to the configured allocator.
+
+Validated historical public handles support the 1,216-byte export and
+fingerprint below. Native keys have no encoding in that historical API.
+Both serialization calls return `-13` for native handles and preserve every
+output slot. Historical key handles support reading and public derivation.
+New key files and recipient ciphertext use the native profile.
+
 The historical public-key serialization functions accept exactly 1,216 raw
 bytes, comprising 1,184 legacy KEM public bytes and 32 X25519 public bytes.
 `zuptsdk_pubkey_from_bytes` copies this representation into an opaque handle

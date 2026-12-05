@@ -68,17 +68,24 @@ pub(super) fn publish_file(
 ) -> Result<()> {
     let target = Destination::new(destination)?;
     let stage = target.stage(mode, write)?;
-    Ok(stage.publish_replace(&target.parent, &target.leaf, || {
-        #[cfg(feature = "libvuptsdk-base")]
-        match zupt_linux_io::posix::stat(&target.parent, &target.leaf) {
-            Ok(entry) if entry.st_mode & libc::S_IFMT != libc::S_IFREG => {
-                return Err(io::Error::other("base key output must be a regular file"));
+    #[cfg(feature = "full-sdk-fields")]
+    {
+        Ok(stage.publish_new(&target.parent, &target.leaf)?)
+    }
+    #[cfg(not(feature = "full-sdk-fields"))]
+    {
+        Ok(stage.publish_replace(&target.parent, &target.leaf, || {
+            #[cfg(feature = "libvuptsdk-base")]
+            match zupt_linux_io::posix::stat(&target.parent, &target.leaf) {
+                Ok(entry) if entry.st_mode & libc::S_IFMT != libc::S_IFREG => {
+                    return Err(io::Error::other("base key output must be a regular file"));
+                }
+                Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+                _ => {}
             }
-            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
-            _ => {}
-        }
-        Ok(())
-    })?)
+            Ok(())
+        })?)
+    }
 }
 
 #[cfg(unix)]
@@ -106,6 +113,9 @@ pub(super) fn publish_file(
     // Windows protects new key files with a caller-only DACL, including when
     // a prior leaf is a hard link or symlink. Its referent is never written.
     let destination = FileDestination::new(destination)?;
+    #[cfg(feature = "full-sdk-fields")]
+    let mode = PublishMode::CreateNew;
+    #[cfg(not(feature = "full-sdk-fields"))]
     let mode = match destination.existing_entry()? {
         Some(entry)
             if cfg!(feature = "libvuptsdk-base")

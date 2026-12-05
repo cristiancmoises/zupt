@@ -111,7 +111,10 @@ def main():
                           compressed, re.MULTILINE) is not None,
                 "compression did not report VaptVupt level 9")
         with archive.open("rb") as stream:
-            require(stream.read(8) == b"ZUPT\x1a\x00\x01\x06",
+            prefix = stream.read(8)
+            require(prefix != b"ZUPT\x1a\x00\x01\x07",
+                    "portable GUI archive must be unencrypted (found Zupt v1.7)")
+            require(prefix == b"ZUPT\x1a\x00\x01\x06",
                     "output is not a genuine Zupt v1.6 container")
         metadata = run([str(cli), "info", str(archive)])
         require(re.findall(r"^\s*Encrypted:\s+(\S+)\s*$", metadata, re.MULTILINE) == ["no"],
