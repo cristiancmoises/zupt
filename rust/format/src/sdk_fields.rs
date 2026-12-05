@@ -8,6 +8,7 @@ use std::io::{self, Read};
 use zeroize::{Zeroize, Zeroizing};
 
 mod password_blob;
+pub mod recipient;
 pub use password_blob::{decrypt_password, encrypt_password, PasswordBlobError};
 
 const NONCE: usize = 24;

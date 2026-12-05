@@ -72,20 +72,44 @@ before running Argon2id. The historical easy writer always uses the supported
 MODERATE preset. The password-blob KDF is distinct from the one-lane field-key
 derivation above.
 
-The read-only `zuptsdk_easy_decrypt` accepts binary recipient blobs written by
-the historical 2.1.5 easy API. Supply a regular private SDK key file (3,686
-bytes, ZKEY v1, role 2). The reader verifies the key and the v2 XChaCha
-envelope, including its recipient context, key commitment and complete
-1,408-byte authenticated header. It returns a caller-owned buffer only after
-verifying the payload tag. Release successful results, including empty
-plaintext, with `zuptsdk_free`.
+`zuptsdk_easy_keygen(public_path, private_path)` creates a hybrid ML-KEM-1024
+and X25519 key pair in the native CLI's ZKEY v2 format. Supply two distinct,
+unused paths. The public file has role 0 and is 1,616 bytes. The private file
+has role 1 and is 4,816 bytes. Each file is installed with create-new semantics
+in its pinned parent directory. The public file is installed first. A later
+failure or interruption can leave that public file without a matching private
+file. Existing files are preserved. For two names in the same pinned directory,
+ASCII names must differ beyond case. The names must omit tildes and trailing
+dots or spaces to avoid short-name and normalization aliases. When either
+name contains non-ASCII bytes, both must have different ASCII alphanumeric
+extensions, such as `ç.pub` and `ç.key`. These conservative checks happen
+before key generation. Names in distinct pinned directories can share a suffix.
 
-The in-memory preview supports up to 64 MiB of plaintext and returns `-15`
-for larger bodies before opening the key file. It uses a zeroizing temporary
-buffer after verifying the key commitment. Recipient, commitment and payload
-authentication failures return `-7` and preserve both output slots. Older v1
-envelopes and alternate AEAD suites lie outside this reader's supported profile.
-The default SDK continues to generate ML-KEM-1024 keys.
+`zuptsdk_easy_encrypt` takes this public file and produces a ZSDK v3 binary
+buffer. Its little-endian 32-bit prefix gives the 1,681-byte header length.
+The header contains `ZSDK`, version 3, recipient mode 1, AEAD 1, reserved 0,
+the 1,617-byte native suite-7 envelope, a fresh 24-byte nonce and a 32-byte
+key commitment. The envelope combines FIPS 203 ML-KEM-1024 and X25519 and
+binds the recipient public key. Its complete 64-byte native derived secret is
+the input to HKDF-SHA3-256 with ASCII salt `ZUPTSDK-v3/hybrid1024-buffer`,
+empty info and 32-byte output. Two more HKDF-SHA3-256 calls take this output
+as input with empty info and the respective ASCII salts `ZUPTSDK-v1/aead-key`
+and `ZUPTSDK-v1/key-commitment`. All labels omit the NUL terminator.
+XChaCha20-Poly1305 authenticates the prefix and full header as associated
+data. Ciphertext and the 16-byte tag follow. The wire overhead is 1,701 bytes.
+
+`zuptsdk_easy_decrypt` accepts these v3 buffers with the matching private
+file. It also reads the historical 2.1.5 easy writer's v2 recipient buffers
+using a regular 3,686-byte SDK ZKEY v1 role-2 private file. The v2 reader checks
+the original recipient context, key commitment, full 1,408-byte authenticated
+header and payload tag. New v3 buffers require a v3-capable reader.
+
+Both recipient formats support up to 64 MiB of plaintext and return `-15`
+for larger bodies before opening the key file. Decryption checks the key
+commitment before allocating zeroizing temporary storage and verifies the tag
+before allocating the caller's output. Recipient authentication failures
+return `-7` and preserve both output slots. Release successful buffers,
+including empty plaintext, with `zuptsdk_free`.
 
 Fields use canonical padded Base64 of a 24-byte nonce, XChaCha20-Poly1305
 ciphertext and a 16-byte tag. The reader accepts canonical fields written by

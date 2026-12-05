@@ -1,15 +1,21 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
+#define _POSIX_C_SOURCE 200809L
 #include "zuptsdk.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/resource.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 /* Signatures from the public full SDK zuptsdk_easy.h. */
 int zuptsdk_easy_encrypt_field(const uint8_t key[32], const char *plain, char **out);
 int zuptsdk_easy_decrypt_field(const uint8_t key[32], const char *encoded, char **out);
 int zuptsdk_easy_derive_key(const char *password, const uint8_t salt[16], uint8_t key_out[32]);
 int zuptsdk_easy_random_salt(uint8_t out[16]);
+int zuptsdk_easy_keygen(const char *public_path, const char *private_path);
+int zuptsdk_easy_encrypt(const char *public_path, const uint8_t *plain, size_t len,
+                         uint8_t **out, size_t *out_len);
 int zuptsdk_easy_decrypt(const char *private_path, const uint8_t *blob, size_t len,
                          uint8_t **out, size_t *out_len);
 int zuptsdk_easy_encrypt_password(const char *pw, const uint8_t *data, size_t len,
@@ -74,6 +80,54 @@ static int check_recipient_reader_bounds(void) {
     int result = zuptsdk_easy_decrypt("", input, over, &out, &out_len);
     free(input);
     return result != -15 || out != &marker || out_len != 91;
+}
+
+static int check_native_recipient(struct tracker *t) {
+    char dir[] = "/tmp/zupt-sdk-fields-XXXXXX";
+    char public_path[sizeof dir + 8], private_path[sizeof dir + 8];
+    uint8_t input[] = {0, 0xff, 0x42}, marker = 0;
+    uint8_t *blob = &marker, *plain = &marker;
+    size_t blob_len = 91, plain_len = 92;
+    struct stat info;
+    if (!mkdtemp(dir)) return 1;
+    snprintf(public_path, sizeof public_path, "%s/public", dir);
+    snprintf(private_path, sizeof private_path, "%s/private", dir);
+    int bad = 1;
+    if (zuptsdk_easy_keygen(public_path, public_path) != -1 ||
+        access(public_path, F_OK) == 0 ||
+        zuptsdk_easy_keygen(public_path, private_path) != 0 ||
+        zuptsdk_easy_keygen(public_path, NULL) != -1 ||
+        zuptsdk_easy_keygen(public_path, private_path) == 0 ||
+        stat(private_path, &info) != 0 || (info.st_mode & 0077) || info.st_size != 4816 ||
+        stat(public_path, &info) != 0 || info.st_size != 1616) goto done;
+    t->deny = 1;
+    if (zuptsdk_easy_encrypt(private_path, input, sizeof input, &blob, &blob_len) != -6 ||
+        zuptsdk_easy_encrypt(public_path, input, sizeof input, &blob, &blob_len) != -2 ||
+        blob != &marker || blob_len != 91) goto done;
+    t->deny = 0;
+    if (zuptsdk_easy_encrypt(public_path, input, sizeof input, &blob, &blob_len) != 0 ||
+        blob != t->live[0] || blob_len != 1701 + sizeof input) goto done;
+    t->deny = 1;
+    blob[blob_len - 1] ^= 1;
+    if (zuptsdk_easy_decrypt(private_path, blob, blob_len, &plain, &plain_len) != -7 ||
+        plain != &marker || plain_len != 92) goto done;
+    blob[blob_len - 1] ^= 1;
+    if (zuptsdk_easy_decrypt(public_path, blob, blob_len, &plain, &plain_len) != -6 ||
+        zuptsdk_easy_decrypt(private_path, blob, blob_len, &plain, &plain_len) != -2 ||
+        plain != &marker || plain_len != 92) goto done;
+    t->deny = 0;
+    if (zuptsdk_easy_decrypt(private_path, blob, blob_len, &plain, &plain_len) != 0 ||
+        plain != t->live[1] || plain_len != sizeof input ||
+        memcmp(plain, input, sizeof input) != 0) goto done;
+    zuptsdk_free(plain);
+    zuptsdk_free(blob);
+    bad = t->unknown_frees || t->live[0] || t->live[1];
+done:
+    t->deny = 0;
+    unlink(private_path);
+    unlink(public_path);
+    rmdir(dir);
+    return bad;
 }
 
 static int check_password_blobs(struct tracker *t) {
@@ -152,7 +206,8 @@ int main(void) {
     struct tracker t = {0};
     zuptsdk_allocator_t hooks = { allocate, release, resize, &t };
     if (zuptsdk_set_allocator(&hooks) != 0) return 1;
-    if (check_recipient_reader_bounds() != 0 || check_password_blobs(&t) != 0) return 1;
+    if (check_recipient_reader_bounds() != 0 || check_native_recipient(&t) != 0 ||
+        check_password_blobs(&t) != 0) return 1;
     t.deny = 1;
     if (check_key_setup() != 0 || check_entropy_failure() != 0) return 1;
     if (zuptsdk_easy_encrypt_field(key, "synthetic", &encoded) != -2 || encoded != &marker) return 1;

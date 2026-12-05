@@ -45,6 +45,20 @@ pub(super) fn legacy_sdk_private(path: &Path) -> Result<RecipientKey> {
     RecipientKey::read(input, Mode::Sdk, true).map_err(|err| Error::new(-6, err.to_string()))
 }
 
+#[cfg(feature = "full-sdk-fields")]
+pub(super) fn native_sdk_key(path: &Path, private: bool) -> Result<RecipientKey> {
+    let (input, _) = open_key(path)?;
+    let key = RecipientKey::read(input, Mode::Hybrid1024, private)
+        .map_err(|err| Error::new(-6, err.to_string()))?;
+    if !key.is_hybrid1024_role(private) {
+        return Err(Error::new(
+            -6,
+            "expected hybrid ML-KEM-1024 key with the selected role",
+        ));
+    }
+    Ok(key)
+}
+
 unsafe fn read(path_ptr: *const c_char, private: bool) -> Result<Key> {
     let (input, identity) = open_key(path(path_ptr)?)?;
     let key = Key(

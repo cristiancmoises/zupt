@@ -8,5 +8,5 @@ ZUPTSDK_2.1 {
     global: zuptsdk_easy_encrypt_field; zuptsdk_easy_decrypt_field;
             zuptsdk_easy_derive_key; zuptsdk_easy_random_salt;
             zuptsdk_easy_encrypt_password; zuptsdk_easy_decrypt_password;
-            zuptsdk_easy_decrypt;
+            zuptsdk_easy_keygen; zuptsdk_easy_encrypt; zuptsdk_easy_decrypt;
 } ZUPTSDK_2.0;

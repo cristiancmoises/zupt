@@ -255,3 +255,48 @@ fn key_files_roundtrip_unicode_paths_and_protect_recipient_aliases() -> io::Resu
     }
     Ok(())
 }
+
+#[cfg(feature = "full-sdk-fields")]
+#[test]
+fn easy_keygen_requires_distinct_new_paths_and_creates_matching_cli_keys() -> io::Result<()> {
+    use crate::fields::zuptsdk_easy_keygen;
+    let scratch = Scratch::new()?;
+    let public = scratch.path("ç.pub");
+    let private = scratch.path("ç.key");
+    for (first, second) in [
+        ("Public", "public"),
+        ("é.pub", "e\u{301}.pub"),
+        ("Unicode", "ç"),
+        ("LONGFI~1.PUB", "LongFilename.Public"),
+        ("public.", "public"),
+        ("public ", "public"),
+    ] {
+        // Windows may reject the trailing-dot/space leaf while selecting it.
+        assert_ne!(
+            unsafe {
+                zuptsdk_easy_keygen(scratch.path(first).as_ptr(), scratch.path(second).as_ptr())
+            },
+            0
+        );
+    }
+    assert!(fs::read_dir(&scratch.0)?.next().is_none());
+    assert_eq!(
+        unsafe { zuptsdk_easy_keygen(public.as_ptr(), private.as_ptr()) },
+        0
+    );
+    assert_eq!(
+        unsafe { zuptsdk_easy_keygen(public.as_ptr(), ptr::null()) },
+        -1
+    );
+    assert_ne!(
+        unsafe { zuptsdk_easy_keygen(public.as_ptr(), private.as_ptr()) },
+        0
+    );
+    let public_bytes = fs::read(scratch.0.join("ç.pub"))?;
+    assert_eq!(&public_bytes[..8], b"ZKEY\x02\0\0\0");
+    assert_eq!(public_bytes.len(), 1616);
+    let secret = keys::native_sdk_key(&scratch.0.join("ç.key"), true).unwrap();
+    assert_eq!(secret.public_bytes()?, public_bytes);
+    assert_eq!(fs::metadata(scratch.0.join("ç.key"))?.len(), 4816);
+    Ok(())
+}

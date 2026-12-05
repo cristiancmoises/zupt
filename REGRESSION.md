@@ -83,12 +83,13 @@ the original ELF symbol map and SONAME, and runs shared and static C callers
 with a counted allocator. It also runs as part of `make test-rust-sdk`.
 
 The optional `full-sdk-fields` feature supplies an isolated Linux field preview,
-`libvuptsdk-fields-preview.so.0`. Its nine exports are the two `easy_*_field`
+`libvuptsdk-fields-preview.so.0`. Its eleven exports are the two `easy_*_field`
 functions, the two `easy_*_password` buffer functions, `zuptsdk_easy_derive_key`,
-`zuptsdk_easy_random_salt`, `zuptsdk_easy_decrypt`, `zuptsdk_free` and
+`zuptsdk_easy_random_salt`, `zuptsdk_easy_keygen`, `zuptsdk_easy_encrypt`,
+`zuptsdk_easy_decrypt`, `zuptsdk_free` and
 `zuptsdk_set_allocator`; it cannot
 replace either
-the base library or the full SDK. The wire format is padded Base64 containing
+the base library or the full SDK. The field wire format is padded Base64 containing
 a 24-byte nonce followed by XChaCha20-Poly1305 ciphertext and a 16-byte tag,
 with empty associated data. This symmetric field format is separate from
 the CLI's ML-KEM recipient envelopes.
@@ -111,7 +112,7 @@ the historical lower-level API's SENSITIVE preset and higher custom budgets;
 it preserves the easy API writer's profile. Passwords contain 1–65,536 bytes
 before the first NUL. Both output slots remain unchanged on error.
 
-The read-only `zuptsdk_easy_decrypt` opens historical ZKEY v1 recipient keys
+The `zuptsdk_easy_decrypt` compatibility path opens historical ZKEY v1 recipient keys
 and ZSDK v2 XChaCha20-Poly1305 buffers. It does not create legacy recipient
 keys or ciphertext, or change the CLI ML-KEM-1024 default. Historical v1
 headers and the AES-SIV suite remain unsupported. The preview limits plaintext
@@ -119,6 +120,30 @@ to 64 MiB, rejecting larger buffers with -15 before key I/O or cryptographic
 work. Authentication failures use the generic -7 result. Successful payloads
 use the paired SDK allocator; both output slots stay unchanged on error.
 The archive wrapper continues to require an exactly 32-byte wrapped key.
+
+New `zuptsdk_easy_keygen` keys use the CLI's native ZKEY v2 hybrid
+ML-KEM-1024/X25519 profile. `zuptsdk_easy_encrypt` accepts only the public
+role of this profile. It writes ZSDK v3 buffers with an exact 1,681-byte
+header and 1,701-byte total overhead. The native recipient envelope feeds
+a separate SDK HKDF domain; XChaCha20-Poly1305 authenticates the length
+prefix and entire header, including the independent nonce and mandatory
+key commitment. No plaintext checksum is exposed. The reader dispatches
+by version, limits plaintext to 64 MiB before key I/O and never falls back
+to historical cryptography after a v3 authentication failure. New buffers
+share key files with the CLI, not its archive payload format.
+
+Key generation never replaces existing files and preflights both destinations.
+For one pinned parent directory, case-equivalent names and ambiguous short
+names are rejected. Non-ASCII pairs require distinct safe ASCII extensions
+(such as `.pub` and `.key`), otherwise use distinct directories.
+It publishes the public file first; any later failure may leave that new
+public file behind. It must never publish private bytes through a public-path
+alias or remove a file installed by another actor.
+
+Native archives retain their existing clear plaintext block checksums. Their
+wire compatibility tests do not establish protection against plaintext-guess
+confirmation or repeated-block recognition. Do not substitute an archive for
+the v3 buffer format or claim whole-application confidentiality from these tests.
 
 Field preview acceptance commands:
 
@@ -145,6 +170,12 @@ blobs with the digest-pinned historical C runtime and compares arbitrary
 plaintext sizes, malformed keys and authenticated-field mutations. Require
 unchanged input and output slots on failure and preserve the archive-length
 checks. Generated private keys must remain outside published artifacts.
+Run `tests/full_sdk_mlkem1024_contract.py` in the independent SDK repository
+with `--candidate "$RUST_FIELD_LIBRARY" --cli "$RUST_ZUPT" --openssl "$OPENSSL"`
+and `--sodium "$SODIUM_LIBRARY"`. Require OpenSSL ML-KEM-1024, libsodium
+X25519/XChaCha20-Poly1305 and independent Python HKDF results in both directions,
+CLI key-file interoperability, native-version/role enforcement, unchanged
+failed outputs, no-overwrite key publication and pre-I/O resource limits.
 Require known-answer vectors, malformed and tampered input rejection, entropy
 failure handling, paired custom allocation, allocation failures and unchanged
 output slots on failure. The preview requires canonical Base64 and preserves

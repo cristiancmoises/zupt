@@ -67,6 +67,16 @@ impl KeyDestination {
         })
     }
 
+    /// Compare names relative to their open directories, including directory aliases.
+    #[cfg(feature = "full-sdk-fields")]
+    pub fn may_alias(&self, other: &Self) -> io::Result<bool> {
+        use std::os::unix::fs::MetadataExt;
+        let left = self.parent.metadata()?;
+        let right = other.parent.metadata()?;
+        Ok((left.dev(), left.ino()) == (right.dev(), right.ino())
+            && super::ambiguous_key_names(self.leaf.to_bytes(), other.leaf.to_bytes()))
+    }
+
     pub fn save(&self, key: &RecipientKey) -> io::Result<()> {
         let workspace = Workspace::new(self)?;
         let mut first = workspace.create(c"key")?;

@@ -135,6 +135,58 @@ pub unsafe extern "C" fn zuptsdk_easy_decrypt_password(
     )
 }
 
+fn recipient_error(err: zupt_format::sdk_fields::recipient::RecipientBlobError) -> Error {
+    Error::new(err as i32, format!("SDK recipient blob: {err:?}"))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn zuptsdk_easy_keygen(
+    public_path: *const c_char,
+    private_path: *const c_char,
+) -> i32 {
+    use zupt_format::pq::{keyfile::KeyDestination, Mode};
+    guard(|| {
+        let public_path = path(public_path)?;
+        let private_path = path(private_path)?;
+        let public = KeyDestination::new(public_path, Mode::Hybrid1024, true)?;
+        let private = KeyDestination::new(private_path, Mode::Hybrid1024, false)?;
+        if public.may_alias(&private)? {
+            return Err(invalid("key destinations must be unambiguously distinct"));
+        }
+        let key = RecipientKey::generate(Mode::Hybrid1024)
+            .map_err(|err| Error::new(-18, err.to_string()))?;
+        public.save(&key)?;
+        // Each install is create-new. A failure here can leave the public file.
+        private.save(&key).map_err(|err| {
+            Error::new(
+                -3,
+                format!("public key created; private key publication failed: {err}"),
+            )
+        })
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn zuptsdk_easy_encrypt(
+    public_path: *const c_char,
+    plaintext: *const u8,
+    size: usize,
+    blob_out: *mut *mut u8,
+    blob_len: *mut usize,
+) -> i32 {
+    use zupt_format::sdk_fields::recipient;
+    guard(|| {
+        if public_path.is_null() || blob_out.is_null() || blob_len.is_null() {
+            return Err(invalid("null recipient blob argument"));
+        }
+        let plain = bytes(plaintext, size)?;
+        recipient::check_plain_size(size).map_err(recipient_error)?;
+        let key = keys::native_sdk_key(path(public_path)?, false)?;
+        let blob = recipient::encrypt(&key, plain).map_err(recipient_error)?;
+        memory::return_data(&blob, blob_out, blob_len)
+    })
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn zuptsdk_easy_decrypt(
     private_path: *const c_char,
@@ -150,7 +202,15 @@ pub unsafe extern "C" fn zuptsdk_easy_decrypt(
         if private_path.is_null() || plaintext_out.is_null() || plaintext_len.is_null() {
             return Err(invalid("null recipient blob argument"));
         }
-        let framed = LegacySdkBlob::parse(bytes(blob, size)?).map_err(failure)?;
+        let input = bytes(blob, size)?;
+        use zupt_format::sdk_fields::recipient::RecipientBlob;
+        if RecipientBlob::recognizes(input) {
+            let framed = RecipientBlob::parse(input).map_err(recipient_error)?;
+            let key = keys::native_sdk_key(path(private_path)?, true)?;
+            let plain = framed.decrypt(&key).map_err(recipient_error)?;
+            return memory::return_data(&plain, plaintext_out, plaintext_len);
+        }
+        let framed = LegacySdkBlob::parse(input).map_err(failure)?;
         let path = path(private_path).map_err(|_| Error::new(-3, "invalid recipient key path"))?;
         let key = keys::legacy_sdk_private(path)?;
         let plain = framed.decrypt(&key).map_err(failure)?;

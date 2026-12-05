@@ -38,6 +38,17 @@ impl KeyDestination {
         })
     }
 
+    #[cfg(feature = "full-sdk-fields")]
+    pub fn may_alias(&self, other: &Self) -> io::Result<bool> {
+        use zupt_linux_io::file_identity;
+        Ok(file_identity(self.primary.parent_directory())?
+            == file_identity(other.primary.parent_directory())?
+            && super::ambiguous_key_names(
+                self.primary.leaf_name().as_encoded_bytes(),
+                other.primary.leaf_name().as_encoded_bytes(),
+            ))
+    }
+
     pub fn save(&self, key: &RecipientKey) -> io::Result<()> {
         if self.public {
             let bytes = key.public_bytes()?;

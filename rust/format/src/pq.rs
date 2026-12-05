@@ -158,6 +158,32 @@ impl Mode {
     }
 }
 
+/// A same-directory pair must stay distinct even if the public entry is
+/// concurrently removed between the two create-new publications.
+#[cfg(feature = "full-sdk-fields")]
+fn ambiguous_key_names(left: &[u8], right: &[u8]) -> bool {
+    if [left, right]
+        .iter()
+        .any(|name| name.contains(&b'~') || matches!(name.last(), Some(b' ' | b'.')))
+    {
+        return true;
+    }
+    if left.is_ascii() && right.is_ascii() {
+        return left.eq_ignore_ascii_case(right);
+    }
+    // Unicode case folding and normalization depend on the filesystem. Distinct
+    // ASCII extensions provide a separator that survives both operations.
+    fn extension(name: &[u8]) -> Option<&[u8]> {
+        let dot = name.iter().rposition(|&c| c == b'.')?;
+        let ext = &name[dot + 1..];
+        (!ext.is_empty() && ext.iter().all(u8::is_ascii_alphanumeric)).then_some(ext)
+    }
+    match (extension(left), extension(right)) {
+        (Some(a), Some(b)) => a.eq_ignore_ascii_case(b),
+        _ => true,
+    }
+}
+
 /// The key file is retained in one fixed-capacity, zeroizing allocation.
 pub struct RecipientKey {
     mode: Mode,
@@ -204,6 +230,12 @@ fn derive(mode: Mode, ikm: &B32, transcript: &[u8]) -> Zeroizing<[u8; 64]> {
 impl RecipientKey {
     pub fn mode(&self) -> Mode {
         self.mode
+    }
+
+    /// The easy recipient ABI requires the exact on-disk key family and role.
+    #[cfg(feature = "full-sdk-fields")]
+    pub fn is_hybrid1024_role(&self, private: bool) -> bool {
+        self.mode == Mode::Hybrid1024 && self.bytes[5] == self.mode.role(private)
     }
 
     /// Read the requested recipient family. A native 1024 selector accepts its
