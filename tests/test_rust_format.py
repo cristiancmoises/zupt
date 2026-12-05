@@ -12,6 +12,15 @@ def main():
     root = Path(__file__).resolve().parents[1]
     cargo = os.environ.get("CARGO") or "cargo"
     reference = os.environ.get("ZUPT_REFERENCE") or "zupt"
+    subprocess.run(
+        [
+            sys.executable,
+            "-B",
+            str(root / "rust/format/tests/test_reference_rejection.py"),
+        ],
+        check=True,
+        cwd=root,
+    )
     with tempfile.TemporaryDirectory(prefix="zupt-format-") as work:
         target = Path(work) / "target"
         env = {**os.environ, "CARGO_TARGET_DIR": str(target)}

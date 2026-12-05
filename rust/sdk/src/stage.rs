@@ -14,38 +14,63 @@ pub(super) fn scratch() -> Result<File> {
 }
 
 #[cfg(unix)]
+pub(super) struct Destination {
+    parent: File,
+    leaf: CString,
+}
+
+#[cfg(unix)]
+impl Destination {
+    pub(super) fn new(destination: &Path) -> Result<Self> {
+        let parent = destination
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        let leaf = destination
+            .file_name()
+            .filter(|leaf| {
+                destination
+                    .as_os_str()
+                    .as_encoded_bytes()
+                    .ends_with(leaf.as_encoded_bytes())
+            })
+            .ok_or_else(|| invalid("invalid output basename"))?;
+        let parent = File::open(parent.join("."))?;
+        let leaf = CString::new(leaf.as_encoded_bytes())
+            .map_err(|_| invalid("invalid output basename"))?;
+        Ok(Self { parent, leaf })
+    }
+
+    fn stage(&self, mode: u32, write: impl FnOnce(&mut File) -> Result<()>) -> Result<PrivateFile> {
+        let stage = PrivateFile::new(&self.parent, self.leaf.to_bytes())?;
+        let mut output = stage.file().try_clone()?;
+        write(&mut output)?;
+        output.flush()?;
+        output.set_permissions(fs::Permissions::from_mode(mode))?;
+        output.sync_all()?;
+        // Surface delayed writer-close errors before exposing the completed file.
+        close(output)?;
+        Ok(stage)
+    }
+
+    #[cfg(feature = "full-sdk-fields")]
+    pub(super) fn publish_new(self, data: &[u8]) -> Result<()> {
+        let stage = self.stage(0o600, |file| Ok(file.write_all(data)?))?;
+        Ok(stage.publish_new(&self.parent, &self.leaf)?)
+    }
+}
+
+#[cfg(unix)]
 pub(super) fn publish_file(
     destination: &Path,
     mode: u32,
     write: impl FnOnce(&mut File) -> Result<()>,
 ) -> Result<()> {
-    let parent = destination
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
-    let leaf = destination
-        .file_name()
-        .filter(|leaf| {
-            destination
-                .as_os_str()
-                .as_encoded_bytes()
-                .ends_with(leaf.as_encoded_bytes())
-        })
-        .ok_or_else(|| invalid("invalid output basename"))?;
-    let parent = File::open(parent.join("."))?;
-    let leaf =
-        CString::new(leaf.as_encoded_bytes()).map_err(|_| invalid("invalid output basename"))?;
-    let stage = PrivateFile::new(&parent, leaf.to_bytes())?;
-    let mut output = stage.file().try_clone()?;
-    write(&mut output)?;
-    output.flush()?;
-    output.set_permissions(fs::Permissions::from_mode(mode))?;
-    output.sync_all()?;
-    // Surface delayed writer-close errors before exposing the completed file.
-    close(output)?;
-    Ok(stage.publish_replace(&parent, &leaf, || {
+    let target = Destination::new(destination)?;
+    let stage = target.stage(mode, write)?;
+    Ok(stage.publish_replace(&target.parent, &target.leaf, || {
         #[cfg(feature = "libvuptsdk-base")]
-        match zupt_linux_io::posix::stat(&parent, &leaf) {
+        match zupt_linux_io::posix::stat(&target.parent, &target.leaf) {
             Ok(entry) if entry.st_mode & libc::S_IFMT != libc::S_IFREG => {
                 return Err(io::Error::other("base key output must be a regular file"));
             }
@@ -98,4 +123,23 @@ pub(super) fn publish_file(
 #[cfg(windows)]
 pub(super) fn close(file: File) -> Result<()> {
     Ok(zupt_linux_io::close_file(file)?)
+}
+
+#[cfg(all(windows, feature = "full-sdk-fields"))]
+pub(super) struct Destination(zupt_linux_io::FileDestination);
+
+#[cfg(all(windows, feature = "full-sdk-fields"))]
+impl Destination {
+    pub(super) fn new(path: &Path) -> Result<Self> {
+        Ok(Self(zupt_linux_io::FileDestination::new(path)?))
+    }
+
+    pub(super) fn publish_new(self, data: &[u8]) -> Result<()> {
+        use std::io::Write;
+        self.0
+            .publish(zupt_linux_io::PublishMode::CreateNew, |file| {
+                file.write_all(data)
+            })?;
+        Ok(())
+    }
 }

@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from extract_native import reject_reference
 from password_write import encrypted_frames
 from write_native import SENTINEL, executable, succeed
 
@@ -81,8 +82,10 @@ def interop(candidate, reference, root, sdk_reference=None, box_reference=None):
                 list(encrypted_frames(wire))
             if tag == "rust-c" and encrypted:
                 for command_name in ("list", "test"):
-                    reject(consumer, root, command_name, *read_options, archive)
-                reject(
+                    reject_reference(
+                        consumer, root, command_name, *read_options, archive
+                    )
+                reject_reference(
                     consumer, root, "disk", "restore", *read_options, archive, restored
                 )
                 reader = candidate
@@ -166,9 +169,11 @@ def interop(candidate, reference, root, sdk_reference=None, box_reference=None):
         assert restored.read_bytes() == content
         if oracle is not None:
             # C's disk command has no SDK/box switches; its generic readers do.
-            reject(oracle, root, "test", flag, private, archive)
+            reject_reference(oracle, root, "test", flag, private, archive)
             extracted = root / (key_flag + "-c-extracted")
-            reject(oracle, root, "extract", flag, private, "-o", extracted, archive)
+            reject_reference(
+                oracle, root, "extract", flag, private, "-o", extracted, archive
+            )
             assert not extracted.exists()
     for name in ("CON.raw", "image:stream.raw"):
         path = root / name
@@ -263,14 +268,13 @@ def preservation(candidate, reference, root, source, archive, password):
             assert (path.stat().st_ino, path.read_bytes()) == expected, path
         assert output.read_bytes()[7] == (6 if label == "c" else 7)
         if label == "rust":
-            reject(
+            reject_reference(
                 reader,
                 root,
                 "test",
                 "--pass-file",
                 password,
                 output,
-                protected=[archive, source, password, output],
             )
             reader = candidate
         succeed(reader, root, "test", "--pass-file", password, output)

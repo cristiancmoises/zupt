@@ -93,10 +93,11 @@ the original ELF symbol map and SONAME, and runs shared and static C callers
 with a counted allocator. It also runs as part of `make test-rust-sdk`.
 
 The optional `full-sdk-fields` feature supplies an isolated Linux field preview,
-`libvuptsdk-fields-preview.so.0`. Its eleven exports are the two `easy_*_field`
+`libvuptsdk-fields-preview.so.0`. Its thirteen exports are the two `easy_*_field`
 functions, the two `easy_*_password` buffer functions, `zuptsdk_easy_derive_key`,
 `zuptsdk_easy_random_salt`, `zuptsdk_easy_keygen`, `zuptsdk_easy_encrypt`,
-`zuptsdk_easy_decrypt`, `zuptsdk_free` and
+`zuptsdk_easy_decrypt`, `zuptsdk_easy_encrypt_file`, `zuptsdk_easy_decrypt_file`,
+`zuptsdk_free` and
 `zuptsdk_set_allocator`; it cannot
 replace either
 the base library or the full SDK. The field wire format is padded Base64 containing
@@ -150,6 +151,23 @@ It publishes the public file first; any later failure may leave that new
 public file behind. It must never publish private bytes through a public-path
 alias or remove a file installed by another actor.
 
+The recipient file wrappers share the buffer wire formats: new ZSDK v3 output
+and historical v2/current v3 input. The preview's 64 MiB plaintext limit also
+applies to files; it is not an unlimited or streaming implementation. The
+historical C implementation reads the whole file despite its Python binding's
+streaming description. File inputs, recipient selection and the output parent
+are resolved before callbacks can change caller strings or the working directory.
+Callbacks run synchronously without a cancellation return: start is
+`(0, input_bytes)` and completion is `(plaintext_bytes, plaintext_bytes)`.
+Completion precedes output publication; only a successful return confirms it.
+
+Unlike the historical C overwrite behavior, preview file output uses private
+atomic create-new publication. Existing entries and late collisions must remain
+unchanged, including hard links and symlinks. Keep the existing trusted staging
+directory policy. On Windows, a close failure after the atomic rename can report
+an error with the complete new output already installed; preserve that output.
+Do not promise a coherent input snapshot against concurrent same-size writers.
+
 Native encrypted archives through version 1.6 expose plaintext block checksums.
 Version 1.7 moves these checksums inside authenticated ciphertext, with separate
 keys and strict version checks. Size, codec and deduplication structure remain
@@ -187,6 +205,14 @@ and `--sodium "$SODIUM_LIBRARY"`. Require OpenSSL ML-KEM-1024, libsodium
 X25519/XChaCha20-Poly1305 and independent Python HKDF results in both directions,
 CLI key-file interoperability, native-version/role enforcement, unchanged
 failed outputs, no-overwrite key publication and pre-I/O resource limits.
+Run `tests/full_sdk_file_contract.py` in the independent SDK repository with
+`--candidate "$RUST_FIELD_LIBRARY" --openssl "$OPENSSL" --sodium "$SODIUM_LIBRARY"`
+and `--legacy-fixtures "$C_FILE_FIXTURES" --work-dir "$NEW_PRIVATE_TEST_DIRECTORY"`.
+Generate the legacy fixtures separately with that script's `--emit-legacy`
+mode and the digest-pinned C runtime. Require independent v3 crypto, real C v2
+file restoration, exact callback counts/units on success and failure, caller
+userdata preservation, callback reentrancy, mutable caller strings, changed cwd,
+renamed output parents, late destination collisions and size-limit enforcement.
 Require known-answer vectors, malformed and tampered input rejection, entropy
 failure handling, paired custom allocation, allocation failures and unchanged
 output slots on failure. The preview requires canonical Base64 and preserves

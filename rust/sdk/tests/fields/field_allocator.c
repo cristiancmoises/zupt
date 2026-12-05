@@ -24,6 +24,55 @@ int zuptsdk_easy_decrypt_password(const char *pw, const uint8_t *data, size_t le
                                   uint8_t **out, size_t *out_len);
 
 
+typedef void (*easy_progress)(uint64_t done, uint64_t total, void *state);
+int zuptsdk_easy_encrypt_file(const char *key, const char *input, const char *output,
+                              easy_progress callback, void *state);
+int zuptsdk_easy_decrypt_file(const char *key, const char *input, const char *output,
+                              easy_progress callback, void *state);
+
+struct events { unsigned count; uint64_t done[2], total[2]; };
+
+static void progress(uint64_t done, uint64_t total, void *opaque) {
+    struct events *events = opaque;
+    if (events->count < 2) {
+        events->done[events->count] = done;
+        events->total[events->count] = total;
+    }
+    events->count++;
+}
+
+static int check_files(const char *dir, const char *pub, const char *priv) {
+    char in[128], blob[128], out[128];
+    snprintf(in, sizeof in, "%s/in", dir);
+    snprintf(blob, sizeof blob, "%s/blob", dir);
+    snprintf(out, sizeof out, "%s/out", dir);
+    const unsigned char bytes[] = {0, 0xff, 1};
+    struct events e = {0}, d = {0};
+    int failed = 1;
+    FILE *f = fopen(in, "wb");
+    if (!f) return 1;
+    size_t written = fwrite(bytes, 1, sizeof bytes, f);
+    if (fclose(f) != 0 || written != sizeof bytes) goto done;
+    if (zuptsdk_easy_encrypt_file(pub, in, NULL, progress, &e) != -1 || e.count ||
+        zuptsdk_easy_encrypt_file(pub, in, blob, progress, &e) || e.count != 2 ||
+        e.done[0] || e.total[0] != 3 || e.done[1] != 3 || e.total[1] != 3 ||
+        zuptsdk_easy_decrypt_file(priv, blob, out, progress, &d) || d.count != 2 ||
+        d.done[0] || d.total[0] != 1704 || d.done[1] != 3 || d.total[1] != 3 ||
+        zuptsdk_easy_encrypt_file(pub, in, out, NULL, NULL) != -3) goto done;
+    f = fopen(out, "rb");
+    if (f) {
+        unsigned char recovered[4];
+        failed = fread(recovered, 1, sizeof recovered, f) != sizeof bytes ||
+                 memcmp(recovered, bytes, sizeof bytes);
+        if (fclose(f)) failed = 1;
+    }
+done:
+    unlink(in);
+    unlink(blob);
+    unlink(out);
+    return failed;
+}
+
 struct tracker {
     void *live[2];
     unsigned unknown_frees;
@@ -101,6 +150,7 @@ static int check_native_recipient(struct tracker *t) {
         stat(private_path, &info) != 0 || (info.st_mode & 0077) || info.st_size != 4816 ||
         stat(public_path, &info) != 0 || info.st_size != 1616) goto done;
     t->deny = 1;
+    if (check_files(dir, public_path, private_path)) goto done;
     if (zuptsdk_easy_encrypt(private_path, input, sizeof input, &blob, &blob_len) != -6 ||
         zuptsdk_easy_encrypt(public_path, input, sizeof input, &blob, &blob_len) != -2 ||
         blob != &marker || blob_len != 91) goto done;

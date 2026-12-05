@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from extract_native import expected_tree, reject, tree_snapshot
+from extract_native import expected_tree, reject, reject_reference, tree_snapshot
 from store_native import read_varint
 from write_native import SENTINEL, executable, succeed
 
@@ -212,6 +212,27 @@ def main():
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(data)
         options = ("--pass-file", "pass", "--kdf", args.kdf)
+        # A supported encrypted archive must work before a newer-format
+        # rejection can establish anything about the reference reader.
+        baseline = root / "reference-v16.zupt"
+        succeed(args.reference, root, "c", *options, "--store", baseline, "first")
+        assert baseline.read_bytes()[6:8] == bytes((1, 6))
+        for command_name in ("list", "test"):
+            succeed(args.reference, root, command_name, "--pass-file", "pass", baseline)
+        baseline_output = root / "reference-v16-output"
+        succeed(
+            args.binary,
+            root,
+            "x",
+            "--pass-file",
+            "pass",
+            "-o",
+            baseline_output,
+            baseline,
+        )
+        assert tree_snapshot(baseline_output) == expected_tree(
+            {"first": files["first"]}
+        )
         for layout in ("flat", "solid", "dedup"):
             for codec in ("store", "fast", "lzhp", "vv"):
                 label = f"{layout}-{codec}"
@@ -238,7 +259,7 @@ def main():
                     b"secret-name" not in wire and b"secret archive comment" not in wire
                 )
                 for command_name in ("list", "test"):
-                    reject(
+                    reject_reference(
                         args.reference,
                         root,
                         command_name,
@@ -246,7 +267,7 @@ def main():
                         "pass",
                         archive,
                     )
-                reject(
+                reject_reference(
                     args.reference,
                     root,
                     "x",
@@ -375,7 +396,9 @@ def main():
             default = root / "default.zupt"
             succeed(args.binary, root, "c", "--pass-file", "pass", default, "empty")
             assert next(encrypted_frames(default.read_bytes()))[2][0] == 4
-            reject(args.reference, root, "test", "--pass-file", "pass", default)
+            reject_reference(
+                args.reference, root, "test", "--pass-file", "pass", default
+            )
             succeed(args.binary, root, "test", "--pass-file", "pass", default)
     print(
         f"Rust {args.kdf} v1.7 writer restored all layouts/codecs; old-reader rejection, nonce and atomic failure checks passed"

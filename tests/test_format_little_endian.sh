@@ -160,9 +160,13 @@ def write_mutation(name, replacement):
     struct.pack_into("<Q", changed, changed_footer, index_offset + delta)
     (out / name).write_bytes(changed)
 
+write_mutation("varint-canonical.zupt", b"\x01")
 write_mutation("varint-overlong.zupt", b"\x81\x00")
 write_mutation("varint-overflow.zupt", b"\x81" + b"\x80" * 8 + b"\x02")
 PY
+
+"$bin" test --allow-legacy-no-ait "$tmp/varint-canonical.zupt" >/dev/null 2>&1 ||
+    fail 'canonical trailerless varint control was rejected'
 
 for malformed in "$tmp/varint-overlong.zupt" "$tmp/varint-overflow.zupt"; do
     if "$bin" test --allow-legacy-no-ait "$malformed" >/dev/null 2>&1; then

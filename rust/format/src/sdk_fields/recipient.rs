@@ -20,7 +20,10 @@ const ENVELOPE: Range<usize> = 12..1629;
 const NONCE: Range<usize> = 1629..1653;
 const COMMITMENT: Range<usize> = 1653..1685;
 const AAD: usize = 4 + HEADER;
-const MAX_PLAIN: usize = 64 << 20;
+/// Maximum plaintext accepted by recipient buffer and file operations.
+pub const MAX_PLAIN: usize = 64 << 20;
+/// Length prefix, authenticated header and tag of a v3 recipient blob.
+pub const OVERHEAD: usize = AAD + TAG;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(i32)]
@@ -107,7 +110,7 @@ impl<'a> RecipientBlob<'a> {
     pub fn parse(bytes: &'a [u8]) -> Result<Self, RecipientBlobError> {
         let len = bytes
             .len()
-            .checked_sub(AAD + TAG)
+            .checked_sub(OVERHEAD)
             .ok_or(RecipientBlobError::Malformed)?;
         check_plain_size(len)?;
         let (aad, sealed) = bytes.split_at(AAD);

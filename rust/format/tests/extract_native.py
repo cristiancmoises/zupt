@@ -72,6 +72,27 @@ def reject(binary, work, *argv):
         )
 
 
+def check_reference_rejection(result, work, before):
+    """Old C readers may return exit 1 without printing a diagnostic.
+
+    Keep this separate from Rust's diagnostic requirement. Signals, loader
+    failures, success, plaintext output and filesystem changes are never a pass.
+    """
+    if tree_snapshot(work, identity=True) != before:
+        raise AssertionError("reference rejection changed files or left staging")
+    if result.returncode != 1 or result.stdout:
+        raise AssertionError(
+            f"expected reference exit 1 without stdout; exit={result.returncode}, "
+            f"stdout_bytes={len(result.stdout)}"
+        )
+
+
+def reject_reference(binary, work, *argv):
+    before = tree_snapshot(work, identity=True)
+    result = run(binary, work, *argv)
+    check_reference_rejection(result, work, before)
+
+
 def make_archives(binary, reference, root):
     fixtures = root / "fixtures"
     fixtures.mkdir()

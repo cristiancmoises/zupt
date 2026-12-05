@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from extract_native import expected_tree, reject, tree_snapshot
+from extract_native import expected_tree, reject, reject_reference, tree_snapshot
 from password_write import encrypted_frames
 from write_native import SENTINEL, executable, succeed
 
@@ -85,10 +85,10 @@ def main():
                         assert wire[7] == (6 if direction == "c-rust" else 7)
                         if direction == "rust-c":
                             for command_name in ("list", "test"):
-                                reject(
+                                reject_reference(
                                     reader, root, command_name, flag, private, archive
                                 )
-                            reject(
+                            reject_reference(
                                 reader,
                                 root,
                                 "x",

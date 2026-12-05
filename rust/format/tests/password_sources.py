@@ -12,7 +12,7 @@ import termios
 import time
 from pathlib import Path
 
-from extract_native import expected_tree, tree_snapshot
+from extract_native import check_reference_rejection, expected_tree, tree_snapshot
 from write_native import SENTINEL, executable, succeed
 
 
@@ -139,23 +139,17 @@ def main():
                 assert archive.read_bytes()[7] == (6 if direction == "c-rust" else 7)
                 if direction == "rust-c":
                     for command_name in ("list", "test"):
+                        before_rejection = tree_snapshot(root, identity=True)
                         rejected = descriptor_run(
                             reader, root, [command_name, archive], line, kind
                         )
-                        assert (
-                            rejected.returncode == 1
-                            and rejected.stderr
-                            and not rejected.stdout
-                        )
+                        check_reference_rejection(rejected, root, before_rejection)
                     old_output = root / f"old-{label}"
+                    before_rejection = tree_snapshot(root, identity=True)
                     rejected = descriptor_run(
                         reader, root, ["x", "-o", old_output, archive], line, kind
                     )
-                    assert (
-                        rejected.returncode == 1
-                        and rejected.stderr
-                        and not rejected.stdout
-                    )
+                    check_reference_rejection(rejected, root, before_rejection)
                     assert not old_output.exists()
                 archive_reader = args.binary if direction == "rust-c" else reader
                 for command in ("list", "test"):
@@ -198,10 +192,11 @@ def main():
             [(b"Password:", password + b"\n"), (b"Confirm:", password + b"\n")],
             0,
         )
+        before_rejection = tree_snapshot(root, identity=True)
         rejected = descriptor_run(
             args.reference, root, ["test", "prompt.zupt"], line, "stdin"
         )
-        assert rejected.returncode == 1 and rejected.stderr and not rejected.stdout
+        check_reference_rejection(rejected, root, before_rejection)
         succeed(args.binary, root, "test", "--pass-file", "password", "prompt.zupt")
         target = root / "preserve.zupt"
         target.write_bytes(SENTINEL)

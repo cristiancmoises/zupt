@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Experimental full-SDK field ABI. Inputs must be live, disjoint C objects.
+mod files;
+
 use super::*;
 use zeroize::Zeroizing;
 use zupt_format::sdk_fields::{decrypt_password, encrypt_password, PasswordBlobError};
@@ -163,58 +165,6 @@ pub unsafe extern "C" fn zuptsdk_easy_keygen(
                 format!("public key created; private key publication failed: {err}"),
             )
         })
-    })
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn zuptsdk_easy_encrypt(
-    public_path: *const c_char,
-    plaintext: *const u8,
-    size: usize,
-    blob_out: *mut *mut u8,
-    blob_len: *mut usize,
-) -> i32 {
-    use zupt_format::sdk_fields::recipient;
-    guard(|| {
-        if public_path.is_null() || blob_out.is_null() || blob_len.is_null() {
-            return Err(invalid("null recipient blob argument"));
-        }
-        let plain = bytes(plaintext, size)?;
-        recipient::check_plain_size(size).map_err(recipient_error)?;
-        let key = keys::native_sdk_key(path(public_path)?, false)?;
-        let blob = recipient::encrypt(&key, plain).map_err(recipient_error)?;
-        memory::return_data(&blob, blob_out, blob_len)
-    })
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn zuptsdk_easy_decrypt(
-    private_path: *const c_char,
-    blob: *const u8,
-    size: usize,
-    plaintext_out: *mut *mut u8,
-    plaintext_len: *mut usize,
-) -> i32 {
-    use zupt_format::pq::{LegacySdkBlob, LegacySdkReadError};
-    let failure =
-        |err: LegacySdkReadError| Error::new(err as i32, format!("SDK recipient blob: {err:?}"));
-    guard(|| {
-        if private_path.is_null() || plaintext_out.is_null() || plaintext_len.is_null() {
-            return Err(invalid("null recipient blob argument"));
-        }
-        let input = bytes(blob, size)?;
-        use zupt_format::sdk_fields::recipient::RecipientBlob;
-        if RecipientBlob::recognizes(input) {
-            let framed = RecipientBlob::parse(input).map_err(recipient_error)?;
-            let key = keys::native_sdk_key(path(private_path)?, true)?;
-            let plain = framed.decrypt(&key).map_err(recipient_error)?;
-            return memory::return_data(&plain, plaintext_out, plaintext_len);
-        }
-        let framed = LegacySdkBlob::parse(input).map_err(failure)?;
-        let path = path(private_path).map_err(|_| Error::new(-3, "invalid recipient key path"))?;
-        let key = keys::legacy_sdk_private(path)?;
-        let plain = framed.decrypt(&key).map_err(failure)?;
-        memory::return_data(&plain, plaintext_out, plaintext_len)
     })
 }
 

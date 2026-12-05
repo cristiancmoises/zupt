@@ -111,6 +111,36 @@ before allocating the caller's output. Recipient authentication failures
 return `-7` and preserve both output slots. Release successful buffers,
 including empty plaintext, with `zuptsdk_free`.
 
+The file entry points `zuptsdk_easy_encrypt_file` and
+`zuptsdk_easy_decrypt_file` use the same recipient buffers. Encryption writes
+ZSDK v3. Decryption accepts v3 and the historical v2 XChaCha recipient format.
+Both APIs read a regular file into memory, with the same 64 MiB plaintext
+limit. A length change observed during the read returns an I/O error.
+Concurrent same-length writes can affect the bytes read. On Unix the selected
+input may be a symlink to a regular file. Windows requires a regular input
+through its existing reparse-point checks.
+
+Supply a new output name. A successful call publishes the complete file from
+private staging, with mode 0600 on Unix or a caller-only DACL on Windows.
+Unix stages in an owner-controlled or trusted sticky directory on the destination
+filesystem. When neither the selected directory nor the temporary directory
+can supply that staging area, publication returns an I/O error.
+Existing files, symlinks and hard links survive a collision. The 2.1.5 C
+library overwrites existing files and buffers the complete input despite the
+historical Python streaming description. On Windows, a final handle-close
+error after the atomic install can return an I/O error and leave the complete
+new output in place.
+
+The optional C callback takes `(uint64_t done, uint64_t total, void *userdata)`
+and returns void. It runs synchronously on the calling thread. After a
+successful input read it receives `(0, input_file_bytes, userdata)`. Successful
+cryptography produces a second call with both counts equal to the plaintext
+length, including zero for an empty file. This happens before publication.
+The SDK pins the selected key and output directory (or retains their lookup
+errors) before the first callback. A callback may reenter the SDK. An input
+read or size failure precedes both callbacks, and an authentication failure
+produces only the first.
+
 Fields use canonical padded Base64 of a 24-byte nonce, XChaCha20-Poly1305
 ciphertext and a 16-byte tag. The reader accepts canonical fields written by
 the historical 2.1.5 runtime distributed as `libvuptsdk.so.2.0.3`.
