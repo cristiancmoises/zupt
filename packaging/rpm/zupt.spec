@@ -36,6 +36,8 @@ BuildRequires:  make
 BuildRequires:  glibc-devel
 # The check target builds and runs instrumented UBSan harness regressions.
 BuildRequires:  libubsan
+# Independent AES-CTR oracle for the Rust archive parity checks.
+BuildRequires:  openssl
 BuildRequires:  python3 >= 3.8
 BuildRequires:  bash
 BuildRequires:  coreutils

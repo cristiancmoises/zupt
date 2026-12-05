@@ -142,7 +142,7 @@ jobs:
       - name: Install build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential clang file libarchive-tools python3 unzip
+          sudo apt-get install -y build-essential clang file libarchive-tools openssl python3 unzip
       - name: Clean source-only build
         run: |
           make clean
@@ -407,7 +407,7 @@ jobs:
       - name: Install Debian package tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential binutils dpkg-dev file git libarchive-tools python3 python3-pyqt6 unzip \
+          sudo apt-get install -y build-essential binutils dpkg-dev file git libarchive-tools openssl python3 python3-pyqt6 unzip \
             qt6-base-dev qt6-declarative-dev qt6-qpa-plugins \
             qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-dialogs \
             qml6-module-qtquick-layouts qml6-module-qtquick-templates qml6-module-qtquick-window \
@@ -487,7 +487,7 @@ jobs:
           fi
           zypper --non-interactive install --no-recommends \
             bash binutils cargo cpio coreutils diffutils fdupes file findutils gawk gcc git-core grep gzip \
-            libxml2-tools make osc obs-service-obs_scm obs-service-recompress \
+            libxml2-tools make openssl osc obs-service-obs_scm obs-service-recompress \
             obs-service-tar python3-base rpm-build rpmlint rust sed \
             shadow spec-cleaner tar unzip util-linux
       - name: Confirm the Factory architecture gate
@@ -585,7 +585,7 @@ jobs:
       - name: Install native build, package, audit and GUI runtime tools
         run: |
           dnf install -y \
-            binutils cargo cpio file findutils gcc gcc-c++ git-core gzip libarchive libubsan make \
+            binutils cargo cpio file findutils gcc gcc-c++ git-core gzip libarchive libubsan make openssl \
             python3 rpm-build rpmdevtools rust tar unzip qt6-qtbase-devel qt6-qtdeclarative-devel
       - name: Build and content-test the GUI RPM and source RPM
         run: |
@@ -664,7 +664,7 @@ jobs:
       - name: Install build and archive tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential binutils file python3 xz-utils
+          sudo apt-get install -y build-essential binutils file openssl python3 xz-utils
       - name: Build and audit the native executable
         run: |
           test "$(uname -m)" = x86_64

@@ -18,6 +18,7 @@ Build-Depends:
  libarchive-tools,
  make,
  libc6-dev,
+ openssl,
  python3 (>= 3.8),
  rustc (>= 1.93),
  sed,

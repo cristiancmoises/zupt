@@ -37,6 +37,8 @@ BuildRequires:  git-core
 BuildRequires:  grep
 BuildRequires:  gzip
 BuildRequires:  make
+# Independent AES-CTR oracle for the Rust archive parity checks.
+BuildRequires:  openssl
 BuildRequires:  python3-base
 BuildRequires:  rust >= 1.93
 BuildRequires:  sed
