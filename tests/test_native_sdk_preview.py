@@ -136,6 +136,9 @@ def exercise(library: Path, work: Path) -> None:
     assert bytes(scratch) == bytes([1, 0, 0, 0, 5])
     wipe(None, 0)
     generate = bind("keypair_generate", c.c_int, handle, slot)
+    create_context = bind("ctx_create", c.c_int, slot)
+    destroy_context = bind("ctx_destroy", None, handle)
+    detail = bind("last_error_detail", c.c_char_p)
     save = bind("keypair_save_private", c.c_int, handle, c.c_char_p)
     load_private = bind("privkey_load", c.c_int, c.c_char_p, slot)
     derive = bind("privkey_get_public", c.c_int, handle, slot)
@@ -144,11 +147,17 @@ def exercise(library: Path, work: Path) -> None:
     destroy_public = bind("pubkey_destroy", None, handle)
     decode = bind("pubkey_from_bytes", c.c_int, handle, c.c_size_t, slot)
     fingerprint = bind("pubkey_fingerprint", c.c_int, handle, handle)
-    pair, private, public, imported = (handle() for _ in range(4))
+    context, pair, private, public, imported = (handle() for _ in range(5))
     try:
         path = work / "recipient.key"
         key_path = os.fsencode(path)
-        assert generate(None, c.byref(pair)) == 0 and pair.value
+        assert detail() == b""
+        assert load_private(key_path, c.byref(private)) != 0 and not private.value
+        previous_error = detail()
+        assert previous_error
+        assert create_context(c.byref(context)) == 0 and context.value
+        assert detail() == previous_error
+        assert generate(context, c.byref(pair)) == 0 and pair.value
         assert save(pair, key_path) == 0
         encoded = path.read_bytes()
         assert len(encoded) == 4816 and encoded[:5] == b"ZKEY\x02"
@@ -168,6 +177,7 @@ def exercise(library: Path, work: Path) -> None:
         destroy_public(public)
         destroy_private(private)
         destroy_pair(pair)
+        destroy_context(context)
 
 
 def main():

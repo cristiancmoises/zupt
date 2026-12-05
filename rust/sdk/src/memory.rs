@@ -81,6 +81,14 @@ pub(super) unsafe fn destroy<T>(p: *mut T) {
         zuptsdk_free(p.cast())
     }
 }
+#[cfg(feature = "full-sdk-fields")]
+pub(super) unsafe fn destroy_wiped<T>(p: *mut T) {
+    if !p.is_null() {
+        ptr::drop_in_place(p);
+        zuptsdk_secure_zero(p.cast(), mem::size_of::<T>());
+        zuptsdk_free(p.cast());
+    }
+}
 pub(super) unsafe fn return_data(data: &[u8], out: *mut *mut u8, len: *mut usize) -> Result<()> {
     if out.is_null() || len.is_null() {
         return Err(invalid("null output pointer or length"));

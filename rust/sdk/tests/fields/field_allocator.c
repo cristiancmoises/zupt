@@ -85,15 +85,28 @@ struct tracker {
     unsigned unwiped;
     unsigned unknown_frees;
     int deny;
+    int reenter;
+    unsigned reentries;
 };
 
 static void *allocate(void *state, size_t len) {
     struct tracker *t = state;
     if (t->deny) return NULL;
+    if (t->reenter) {
+        zuptsdk_ctx_t *nested = NULL;
+        t->reenter = 0;
+        if (zuptsdk_ctx_create(NULL) != -1 ||
+            !strstr(zuptsdk_last_error_detail(), "[Invalid argument]") ||
+            zuptsdk_ctx_create(&nested) || !nested) return NULL;
+        zuptsdk_ctx_destroy(nested);
+        t->reentries++;
+    }
     for (size_t i = 0; i < 2; i++) {
         if (!t->live[i]) {
             t->sizes[i] = len;
-            return t->live[i] = malloc(len);
+            void *p = malloc(len);
+            if (p) memset(p, 0xa5, len);
+            return t->live[i] = p;
         }
     }
     return NULL;
@@ -351,6 +364,32 @@ static int check_key_setup(void) {
     return 0;
 }
 
+/* Called first on this thread, after installing the allocator. */
+static int check_context(struct tracker *t) {
+    zuptsdk_ctx_t *ctx = NULL;
+    zuptsdk_keypair_t *pair = NULL;
+    const char *detail = zuptsdk_last_error_detail();
+    if (!detail || *detail || zuptsdk_ctx_create(NULL) != -1 ||
+        !strstr(zuptsdk_last_error_detail(), "[Invalid argument]")) return 1;
+    zuptsdk_ctx_destroy(NULL);
+    t->check_wipe = 1;
+    t->reenter = 1;
+    if (zuptsdk_ctx_create(&ctx) || !ctx || ctx != t->live[0] ||
+        !strstr(zuptsdk_last_error_detail(), "[Invalid argument]")) return 1;
+    zuptsdk_ctx_t *saved = ctx;
+    t->deny = 1;
+    if (zuptsdk_ctx_create(&ctx) != -2 || ctx != saved ||
+        !strstr(zuptsdk_last_error_detail(), "[Out of memory]")) return 1;
+    t->deny = 0;
+    t->reenter = 1;
+    if (zuptsdk_keypair_generate(ctx, &pair) || !pair || t->reentries != 2) return 1;
+    zuptsdk_ctx_destroy(ctx);
+    zuptsdk_keypair_destroy(pair);
+    t->check_wipe = 0;
+    return t->live[0] || t->live[1] || t->unwiped || t->unknown_frees ||
+        !strstr(zuptsdk_last_error_detail(), "[Invalid argument]");
+}
+
 static int check_binding_helpers(void) {
     /* The error strings are part of the historical full SDK's diagnostics. */
     const char *messages[] = {
@@ -384,7 +423,7 @@ int main(void) {
     struct tracker t = {0};
     zuptsdk_allocator_t hooks = { allocate, release, resize, &t };
     if (zuptsdk_set_allocator(&hooks) != 0) return 1;
-    if (check_binding_helpers() || check_key_lifecycle(&t) || check_serialized_public(&t) || check_recipient_reader_bounds() != 0 || check_native_recipient(&t) != 0 ||
+    if (check_context(&t) || check_binding_helpers() || check_key_lifecycle(&t) || check_serialized_public(&t) || check_recipient_reader_bounds() != 0 || check_native_recipient(&t) != 0 ||
         check_password_blobs(&t) != 0) return 1;
     t.deny = 1;
     if (check_key_setup() != 0 || check_entropy_failure() != 0) return 1;

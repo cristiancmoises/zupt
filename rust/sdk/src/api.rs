@@ -29,10 +29,25 @@ pub(super) struct Ctx {
 }
 #[no_mangle]
 pub unsafe extern "C" fn zuptsdk_ctx_create(out: *mut *mut Ctx) -> i32 {
+    #[cfg(all(feature = "full-sdk-fields", not(feature = "libvuptsdk-base")))]
+    {
+        guard(|| {
+            if out.is_null() {
+                return Err(invalid("null context output pointer"));
+            }
+            // Full SDK publishes a new handle only after successful allocation.
+            out.write(memory::create_handle(Ctx::default())?);
+            Ok(())
+        })
+    }
+    #[cfg(not(all(feature = "full-sdk-fields", not(feature = "libvuptsdk-base"))))]
     guard(|| out_handle(out, || Ok(Ctx::default())))
 }
 #[no_mangle]
 pub unsafe extern "C" fn zuptsdk_ctx_destroy(p: *mut Ctx) {
+    #[cfg(all(feature = "full-sdk-fields", not(feature = "libvuptsdk-base")))]
+    memory::destroy_wiped(p);
+    #[cfg(not(all(feature = "full-sdk-fields", not(feature = "libvuptsdk-base"))))]
     destroy(p)
 }
 #[cfg(feature = "libvuptsdk-base")]
@@ -281,4 +296,42 @@ flag!(zuptsdk_archive_info_is_disk_image, 64);
 #[no_mangle]
 pub unsafe extern "C" fn zuptsdk_archive_info_uuid(p: *const Info) -> *const c_char {
     p.as_ref().map_or(c"".as_ptr(), |i| i.uuid.as_ptr().cast())
+}
+
+#[cfg(all(test, feature = "full-sdk-fields", not(feature = "libvuptsdk-base")))]
+mod tests {
+    use super::*;
+
+    fn detail() -> Vec<u8> {
+        unsafe { CStr::from_ptr(zuptsdk_last_error_detail()) }
+            .to_bytes()
+            .to_vec()
+    }
+
+    #[test]
+    fn context_detail_persists_across_success_and_is_private_to_each_thread() {
+        assert_eq!(unsafe { zuptsdk_ctx_create(ptr::null_mut()) }, -1);
+        let outer = detail();
+        assert!(outer.starts_with(b"[Invalid argument]"));
+        std::thread::spawn(|| {
+            assert!(detail().is_empty());
+            let mut out = ptr::null_mut();
+            let key = [0u8; 32];
+            assert_eq!(
+                unsafe {
+                    fields::zuptsdk_easy_decrypt_field(key.as_ptr(), c"!".as_ptr(), &mut out)
+                },
+                -4
+            );
+            let inner = detail();
+            assert!(inner.starts_with(b"[Malformed header]"));
+            let mut ctx = ptr::null_mut();
+            assert_eq!(unsafe { zuptsdk_ctx_create(&mut ctx) }, 0);
+            unsafe { zuptsdk_ctx_destroy(ctx) };
+            assert_eq!(detail(), inner);
+        })
+        .join()
+        .unwrap();
+        assert_eq!(detail(), outer);
+    }
 }

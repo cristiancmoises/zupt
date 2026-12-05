@@ -148,8 +148,20 @@ errors) before the first callback. A callback may reenter the SDK. An input
 read or size failure precedes both callbacks, and an authentication failure
 produces only the first.
 
-The preview also exposes the low-level key lifecycle. Pass a null context to
-`zuptsdk_keypair_generate` to create a native ML-KEM-1024/X25519 keypair.
+Create an opaque context with `zuptsdk_ctx_create(&ctx)`. It leaves the
+output slot untouched on failure. `zuptsdk_ctx_destroy(ctx)` wipes the
+handle before returning it to the configured allocator and accepts null.
+Keep the installed allocator and its userdata valid until all objects and
+buffers allocated with it are released.
+
+`zuptsdk_last_error_detail()` returns a borrowed, NUL-terminated string for
+the calling thread. A fresh thread sees an empty string. A failed call that
+records a diagnostic replaces it. Successful calls preserve it. Copy the
+string before another failure or before the thread exits. Diagnostics include
+the Rust source location and a description of the failure.
+
+Pass a live context or null to `zuptsdk_keypair_generate` to create a native
+ML-KEM-1024/X25519 keypair. The keypair has its own lifetime.
 `zuptsdk_keypair_save_private` and `zuptsdk_keypair_save_public` install each
 complete output at a new name. Unix modes are 0600 and 0644 respectively.
 Windows uses a caller-only DACL. A collision returns `-3` and preserves the

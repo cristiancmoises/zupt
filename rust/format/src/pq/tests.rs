@@ -154,6 +154,23 @@ fn mlkem1024_envelopes_match_independent_vectors() -> io::Result<()> {
     ] {
         assert_eq!(Sha3_256::digest(bytes).as_slice(), hex(expected));
     }
+    // OpenSSL decapsulation and SHAKE256(z || modified ciphertext) agree
+    // on the implicit-rejection secret for each single-bit change.
+    for (index, expected) in [
+        (
+            0,
+            "1c9437917b358135fbbdb412ef7ff253205dc69bc818b6bc04c690614f157e11",
+        ),
+        (
+            ct.len() - 1,
+            "3c54e26bacb988874afa74641df1cbaf19a09f827a61fe8908de5807f80e2b83",
+        ),
+    ] {
+        let mut modified = ct;
+        modified[index] ^= 1;
+        let rejected = dk.decapsulate(&modified);
+        assert_eq!(Sha3_256::digest(rejected).as_slice(), hex(expected));
+    }
     for (mode, id, expected) in [
         (
             Mode::Hybrid1024,

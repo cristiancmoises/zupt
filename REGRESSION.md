@@ -100,11 +100,15 @@ functions, the two `easy_*_password` buffer functions, `zuptsdk_easy_derive_key`
 `zuptsdk_free`, `zuptsdk_set_allocator`, the three `zuptsdk_pubkey_*`
 serialization/fingerprint functions, `zuptsdk_pubkey_destroy`,
 `zuptsdk_constant_time_compare` and eight functions for generating, saving,
-loading, deriving and destroying recipient keys. Three additional functions
-bring the preview to 29 exports. `zuptsdk_version_string` returns
+loading, deriving and destroying recipient keys. The preview has 32 exports,
+including context creation, destruction and thread-local error details.
+`zuptsdk_version_string` returns
 `0.0.0-rust-preview`, `zuptsdk_strerror` returns the historical SDK error
 descriptions, and `zuptsdk_secure_zero` wipes a caller-owned mutable buffer.
 The existing Python binding can select this library using `ZUPTSDK_LIBRARY`.
+Verify that a fresh thread starts with an empty error detail, a reported failure
+sets its detail, and successful context creation preserves the previous error.
+Exercise key generation with a live context and destroy both handles.
 
 The field wire format is padded Base64 containing
 a 24-byte nonce followed by XChaCha20-Poly1305 ciphertext and a 16-byte tag,

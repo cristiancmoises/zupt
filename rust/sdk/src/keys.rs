@@ -166,13 +166,7 @@ pub unsafe extern "C" fn zuptsdk_keypair_save_public(key: *const Key, p: *const 
 }
 unsafe fn destroy_key(key: *mut Key) {
     #[cfg(feature = "full-sdk-fields")]
-    {
-        if !key.is_null() {
-            ptr::drop_in_place(key);
-            memory::zuptsdk_secure_zero(key.cast(), std::mem::size_of::<Key>());
-            memory::zuptsdk_free(key.cast());
-        }
-    }
+    memory::destroy_wiped(key);
     #[cfg(not(feature = "full-sdk-fields"))]
     destroy(key)
 }
