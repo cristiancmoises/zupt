@@ -118,6 +118,10 @@ fn guard(call: impl FnOnce() -> Result<()>) -> i32 {
         Err(_) => record(&Error::new(-99, "unexpected SDK failure")),
     }
 }
+#[cfg(all(feature = "full-sdk-fields", not(feature = "libvuptsdk-base")))]
+use fields::description;
+
+#[cfg(not(all(feature = "full-sdk-fields", not(feature = "libvuptsdk-base"))))]
 fn description(code: i32) -> &'static CStr {
     match code {
         0 => c"Success",
@@ -156,6 +160,8 @@ pub extern "C" fn zuptsdk_last_error_detail() -> *const c_char {
 pub extern "C" fn zuptsdk_version_string() -> *const c_char {
     if cfg!(feature = "libvuptsdk-base") {
         c"2.1.0-base.1".as_ptr()
+    } else if cfg!(feature = "full-sdk-fields") {
+        c"0.0.0-rust-preview".as_ptr()
     } else {
         c"1.0.0".as_ptr()
     }
@@ -366,6 +372,23 @@ impl<'a> Ops<'a> {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn runtime_identification_and_diagnostics_follow_the_selected_profile() {
+    let (expected_version, expected_error) = if cfg!(feature = "libvuptsdk-base") {
+        (c"2.1.0-base.1", c"Feature not supported on this platform")
+    } else if cfg!(feature = "full-sdk-fields") {
+        (c"0.0.0-rust-preview", c"Version mismatch")
+    } else {
+        (c"1.0.0", c"Feature not supported on this platform")
+    };
+    unsafe {
+        assert_eq!(CStr::from_ptr(zuptsdk_version_string()), expected_version);
+        assert_eq!(CStr::from_ptr(zuptsdk_strerror(-14)), expected_error);
+        assert_eq!(CStr::from_ptr(zuptsdk_strerror(i32::MIN)), c"Unknown error");
     }
 }
 

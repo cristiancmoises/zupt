@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 ZUPTSDK_1.0 {
     global: zuptsdk_free; zuptsdk_set_allocator;
+            zuptsdk_strerror; zuptsdk_version_string; zuptsdk_secure_zero;
             zuptsdk_pubkey_from_bytes; zuptsdk_pubkey_to_bytes;
             zuptsdk_pubkey_fingerprint; zuptsdk_pubkey_destroy;
             zuptsdk_constant_time_compare;

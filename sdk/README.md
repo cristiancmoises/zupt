@@ -40,6 +40,13 @@ signatures are unchanged. See [PQ format and migration](../THREAT_MODEL.md#curre
 ### Historical full SDK field preview
 
 On Linux, `make rust-sdk-fields` builds `libvuptsdk-fields-preview.so.0`.
+To use the original Python ctypes binding, set `ZUPTSDK_LIBRARY` to the
+absolute path of this shared library before importing `vuptsdk`. Its
+`version()` returns `0.0.0-rust-preview`. The separate SONAME and version
+identify the partial Rust ABI. `zuptsdk_strerror` returns the historical full
+SDK's static error descriptions. `zuptsdk_secure_zero` wipes the requested
+byte count, including bytes after an embedded NUL.
+
 Enable the corresponding Cargo feature with `full-sdk-fields`. The preview
 exports the historical `zuptsdk_easy_encrypt_field`, `zuptsdk_easy_decrypt_field`,
 `zuptsdk_set_allocator` and `zuptsdk_free` functions. Install allocator hooks

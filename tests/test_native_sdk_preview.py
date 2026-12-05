@@ -125,6 +125,16 @@ def exercise(library: Path, work: Path) -> None:
 
     handle = c.c_void_p
     slot = c.POINTER(handle)
+    version = bind("version_string", c.c_char_p)
+    strerror = bind("strerror", c.c_char_p, c.c_int)
+    wipe = bind("secure_zero", None, handle, c.c_size_t)
+    assert version() == b"0.0.0-rust-preview"
+    assert strerror(-18) == b"CSPRNG failure"
+    assert strerror(1) == b"Unknown error"
+    scratch = (c.c_ubyte * 5)(1, 2, 0, 4, 5)
+    wipe(c.byref(scratch, 1), 3)
+    assert bytes(scratch) == bytes([1, 0, 0, 0, 5])
+    wipe(None, 0)
     generate = bind("keypair_generate", c.c_int, handle, slot)
     save = bind("keypair_save_private", c.c_int, handle, c.c_char_p)
     load_private = bind("privkey_load", c.c_int, c.c_char_p, slot)
@@ -180,7 +190,7 @@ def main():
             subprocess.run(
                 [sys.executable, "-B", __file__, "--library", str(library)], check=True
             )
-    print("PASS: native preview key lifecycle and legacy public fingerprint")
+    print("PASS: native preview diagnostics, memory wiping and recipient keys")
 
 
 if __name__ == "__main__":

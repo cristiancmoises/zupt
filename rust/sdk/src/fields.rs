@@ -6,6 +6,34 @@ use super::*;
 use zeroize::Zeroizing;
 use zupt_format::sdk_fields::{decrypt_password, encrypt_password, PasswordBlobError};
 
+/// Error codes in this DSO follow the full SDK 2.1.5 ABI.
+#[cfg(not(feature = "libvuptsdk-base"))]
+pub(super) fn description(code: i32) -> &'static CStr {
+    match code {
+        0 => c"Success",
+        -1 => c"Invalid argument",
+        -2 => c"Out of memory",
+        -3 => c"I/O error",
+        -4 => c"Malformed header",
+        -5 => c"Wrong password",
+        -6 => c"Bad key",
+        -7 => c"AEAD authentication failed",
+        -8 => c"Key commitment mismatch",
+        -9 => c"Unsupported format version",
+        -10 => c"Buffer too small",
+        -11 => c"Password required",
+        -12 => c"Private key required",
+        -13 => c"Not supported",
+        -14 => c"Version mismatch",
+        -15 => c"Output too large",
+        -16 => c"Crypto primitive failed",
+        -17 => c"X25519 low-order point",
+        -18 => c"CSPRNG failure",
+        -99 => c"Internal error (please report)",
+        _ => c"Unknown error",
+    }
+}
+
 unsafe fn field(
     key: *const u8,
     input: *const c_char,

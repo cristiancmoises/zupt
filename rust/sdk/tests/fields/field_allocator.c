@@ -351,6 +351,30 @@ static int check_key_setup(void) {
     return 0;
 }
 
+static int check_binding_helpers(void) {
+    /* The error strings are part of the historical full SDK's diagnostics. */
+    const char *messages[] = {
+        "Success", "Invalid argument", "Out of memory", "I/O error", "Malformed header",
+        "Wrong password", "Bad key", "AEAD authentication failed", "Key commitment mismatch",
+        "Unsupported format version", "Buffer too small", "Password required", "Private key required",
+        "Not supported", "Version mismatch", "Output too large", "Crypto primitive failed",
+        "X25519 low-order point", "CSPRNG failure"
+    };
+    for (size_t i = 0; i < sizeof messages / sizeof messages[0]; i++) {
+        if (strcmp(zuptsdk_strerror(-(int)i), messages[i])) return 1;
+    }
+    if (strcmp(zuptsdk_strerror(-99), "Internal error (please report)") ||
+        strcmp(zuptsdk_strerror(-19), "Unknown error") ||
+        strcmp(zuptsdk_strerror(1), "Unknown error") ||
+        strcmp(zuptsdk_version_string(), "0.0.0-rust-preview")) return 1;
+    uint8_t buf[] = {0xa5, 7, 0, 8, 9, 0x5a};
+    const uint8_t expected[] = {0xa5, 0, 0, 0, 0, 0x5a};
+    zuptsdk_secure_zero(NULL, 0);
+    zuptsdk_secure_zero(buf, 0);
+    zuptsdk_secure_zero(buf + 1, 4);
+    return memcmp(buf, expected, sizeof buf) != 0;
+}
+
 int main(void) {
     uint8_t key[32] = {0}, wrong[32] = {1};
     /* The field reader accepts canonical padding. The frozen empty vector
@@ -360,7 +384,7 @@ int main(void) {
     struct tracker t = {0};
     zuptsdk_allocator_t hooks = { allocate, release, resize, &t };
     if (zuptsdk_set_allocator(&hooks) != 0) return 1;
-    if (check_key_lifecycle(&t) || check_serialized_public(&t) || check_recipient_reader_bounds() != 0 || check_native_recipient(&t) != 0 ||
+    if (check_binding_helpers() || check_key_lifecycle(&t) || check_serialized_public(&t) || check_recipient_reader_bounds() != 0 || check_native_recipient(&t) != 0 ||
         check_password_blobs(&t) != 0) return 1;
     t.deny = 1;
     if (check_key_setup() != 0 || check_entropy_failure() != 0) return 1;
