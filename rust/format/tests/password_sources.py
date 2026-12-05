@@ -136,9 +136,31 @@ def main():
                     kind,
                 )
                 assert result.returncode == 0, result.stderr
+                assert archive.read_bytes()[7] == (6 if direction == "c-rust" else 7)
+                if direction == "rust-c":
+                    for command_name in ("list", "test"):
+                        rejected = descriptor_run(
+                            reader, root, [command_name, archive], line, kind
+                        )
+                        assert (
+                            rejected.returncode == 1
+                            and rejected.stderr
+                            and not rejected.stdout
+                        )
+                    old_output = root / f"old-{label}"
+                    rejected = descriptor_run(
+                        reader, root, ["x", "-o", old_output, archive], line, kind
+                    )
+                    assert (
+                        rejected.returncode == 1
+                        and rejected.stderr
+                        and not rejected.stdout
+                    )
+                    assert not old_output.exists()
+                archive_reader = args.binary if direction == "rust-c" else reader
                 for command in ("list", "test"):
                     actual = descriptor_run(
-                        reader, root, [command, archive], line, kind
+                        archive_reader, root, [command, archive], line, kind
                     )
                     assert actual.returncode == 0, actual.stderr
                     expected = succeed(
@@ -146,7 +168,7 @@ def main():
                     )
                     assert actual.stdout.strip() == expected.stdout.strip()
                 result = descriptor_run(
-                    reader, root, ["x", "-o", label, archive], line, kind
+                    archive_reader, root, ["x", "-o", label, archive], line, kind
                 )
                 assert result.returncode == 0, result.stderr
                 assert tree_snapshot(root / label) == expected_tree(files)
@@ -176,7 +198,11 @@ def main():
             [(b"Password:", password + b"\n"), (b"Confirm:", password + b"\n")],
             0,
         )
-        succeed(args.reference, root, "test", "--pass-file", "password", "prompt.zupt")
+        rejected = descriptor_run(
+            args.reference, root, ["test", "prompt.zupt"], line, "stdin"
+        )
+        assert rejected.returncode == 1 and rejected.stderr and not rejected.stdout
+        succeed(args.binary, root, "test", "--pass-file", "password", "prompt.zupt")
         target = root / "preserve.zupt"
         target.write_bytes(SENTINEL)
         before = tree_snapshot(root, identity=True)
@@ -266,7 +292,7 @@ def main():
             assert result.returncode == 1 and b"credential" in result.stderr
             assert tree_snapshot(root, identity=True) == before
     print(
-        "Password file/fd/pipe/stdin C/Rust parity, hidden prompts, rejection and preservation passed"
+        "Password transport C recovery, private Rust recovery, old-reader rejection, hidden prompts and preservation passed"
     )
 
 

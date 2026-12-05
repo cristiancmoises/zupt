@@ -181,7 +181,7 @@ fn check_disk_index(
     let has_hash = meta.flags & 2048 != 0;
     let mut allowed = 64 | 2048 | 128 | 4 | 16;
     if authenticated {
-        allowed |= 1 | 8 | 256 | 512 | 1024;
+        allowed |= 1 | 8 | 256 | 512 | 1024 | crate::password::v17::FLAG;
     }
     if meta.flags & 64 == 0
         || meta.flags & !allowed != 0
@@ -428,7 +428,7 @@ fn check_restore_index(
         4 | 16
     };
     if authenticated {
-        allowed_flags |= 1 | 8 | 256 | 512 | 1024;
+        allowed_flags |= 1 | 8 | 256 | 512 | 1024 | crate::password::v17::FLAG;
         if meta.flags & 128 != 0 && meta.flags & 1024 == 0 {
             return Err(io::Error::new(
                 io::ErrorKind::Unsupported,
@@ -667,10 +667,11 @@ fn visit_with_pool_hash(
             .ok_or_else(|| invalid("decoded size exceeds member"))?;
         consume(data)
     };
+    let overhead = key.map_or(0, |(key, _)| key.package_overhead());
     for number in 0..entry.blocks {
         let limits = (
             raw_left.min(MAX_BLOCK as u64) as usize,
-            stored_left.min((MAX_BLOCK + 48) as u64) as usize,
+            stored_left.min((MAX_BLOCK + overhead) as u64) as usize,
         );
         let block = match key {
             Some((key, prefix)) => key.read_block(

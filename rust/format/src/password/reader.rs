@@ -143,7 +143,7 @@ impl EncryptedBlocks {
                     meta.comment_offset,
                     end,
                     Frame::Comment,
-                    (4096, 4144),
+                    (4096, 4096 + self.package_overhead()),
                     u64::MAX - 1,
                 )?
                 .decode()?;
@@ -157,10 +157,13 @@ impl EncryptedBlocks {
                 meta.index_offset,
                 end,
                 Frame::Index,
-                (LIMIT, LIMIT + 48),
+                (LIMIT, LIMIT + self.package_overhead()),
                 u64::MAX,
             )?
             .decode()?;
+        if self.flags & super::v17::FLAG != 0 && input.stream_position()? != end {
+            return Err(invalid("encrypted index does not end at footer"));
+        }
         if meta.integrity_trailer.is_none() && input.stream_position()? != end {
             return Err(invalid("legacy encrypted index does not end at footer"));
         }
@@ -277,8 +280,13 @@ impl EncryptedBlocks {
         input.seek(SeekFrom::Start(start))?;
         let mut block = input.take(end - start);
         let tag = index::fixed::<3>(&mut block)?;
-        let reference = tag == [0xbb, 1, 4] && matches!(frame, Frame::DedupData);
-        if tag != [0xbb, 1, kind] && !reference {
+        let frame_version = if self.flags & super::v17::FLAG != 0 {
+            super::v17::FRAME
+        } else {
+            1
+        };
+        let reference = tag == [0xbb, frame_version, 4] && matches!(frame, Frame::DedupData);
+        if tag != [0xbb, frame_version, kind] && !reference {
             return Err(invalid("incorrect encrypted block type"));
         }
         let header = BlockHeader {
@@ -289,9 +297,11 @@ impl EncryptedBlocks {
             stored_size: index::varint(&mut block)?,
             checksum: u64::from_le_bytes(index::fixed(&mut block)?),
         };
+        let overhead = self.package_overhead();
         if header.raw_size == 0
             || header.raw_size > limits.0 as u64
-            || header.stored_size < 48
+            || header.stored_size < overhead as u64
+            || (self.flags & super::v17::FLAG != 0 && header.checksum != 0)
             || header.stored_size > limits.1 as u64
             || header.stored_size > block.limit()
         {
@@ -301,10 +311,15 @@ impl EncryptedBlocks {
         package.try_reserve_exact(header.stored_size as usize)?;
         package.resize(header.stored_size as usize, 0);
         block.read_exact(&mut package)?;
-        if reference && (self.flags & 1024 == 0 || header.codec != 0 || header.stored_size != 64) {
+        if reference
+            && (self.flags & 1024 == 0
+                || header.codec != 0
+                || header.stored_size != (overhead + 16) as u64)
+        {
             return Err(invalid("invalid authenticated dedup reference"));
         }
-        let mut plain = self.decrypt_block(&header, sequence, &package, limits.1)?;
+        let (checksum, mut plain) =
+            self.decrypt_block_with_checksum(&header, sequence, &package, limits.1 - overhead)?;
         if reference {
             if plain.len() != 16 {
                 return Err(invalid("invalid dedup reference payload"));
@@ -321,12 +336,12 @@ impl EncryptedBlocks {
                 Frame::Data {
                     allow_compression: true,
                 },
-                (header.raw_size as usize, LIMIT + 48),
+                (header.raw_size as usize, LIMIT + overhead),
                 target_sequence,
             );
             input.seek(SeekFrom::Start(resume))?;
             let mut referenced = referenced?;
-            if referenced.raw as u64 != header.raw_size || referenced.checksum != header.checksum {
+            if referenced.raw as u64 != header.raw_size || referenced.checksum != checksum {
                 return Err(invalid("dedup reference does not match DATA"));
             }
             referenced.stored = header.stored_size as usize;
@@ -347,7 +362,7 @@ impl EncryptedBlocks {
             raw: header.raw_size as usize,
             stored: header.stored_size as usize,
             codec: header.codec,
-            checksum: header.checksum,
+            checksum,
             data: std::mem::take(&mut *plain),
             frame,
         })

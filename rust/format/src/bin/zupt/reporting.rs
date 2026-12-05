@@ -4,7 +4,10 @@ use std::io::{self, Write};
 pub(super) fn version(mut out: impl Write) -> io::Result<()> {
     writeln!(out, "zupt {} (Rust)", env!("CARGO_PKG_VERSION"))?;
     writeln!(out, "Implementation: Rust")?;
-    writeln!(out, "Format: ZUPT v1.6; codec: VaptVupt (0x0010)")?;
+    writeln!(
+        out,
+        "Format: ZUPT v1.6 plaintext, v1.7 encrypted; codec: VaptVupt (0x0010)"
+    )?;
     writeln!(
         out,
         "KDF: Argon2id (default), PBKDF2-SHA256 (600000 iterations)"
@@ -30,7 +33,7 @@ pub(super) fn version(mut out: impl Write) -> io::Result<()> {
 
 pub(super) fn help(mut out: impl Write) -> io::Result<()> {
     writeln!(out, "zupt {} (Rust)", env!("CARGO_PKG_VERSION"))?;
-    writeln!(out, "Format: v1.6")?;
+    writeln!(out, "Format: v1.6 plaintext, v1.7 encrypted")?;
     writeln!(out, "Compression: VaptVupt LZ + ANS (default)")?;
     writeln!(
         out,

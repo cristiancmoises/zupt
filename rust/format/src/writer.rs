@@ -51,9 +51,13 @@ fn bad_input(message: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, message)
 }
 
-fn header() -> io::Result<[u8; 64]> {
+fn header(encrypted: bool) -> io::Result<[u8; 64]> {
     let mut bytes = [0; 64];
     bytes[..8].copy_from_slice(b"ZUPT\x1a\0\x01\x06");
+    if encrypted {
+        bytes[7] = crate::password::v17::MINOR;
+        bytes[8..12].copy_from_slice(&crate::password::v17::FLAG.to_le_bytes());
+    }
     let seconds = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|_| invalid("archive creation time precedes Unix epoch"))?
@@ -166,19 +170,20 @@ fn write_frame(
     payload: &[u8],
     checksum: u64,
 ) -> io::Result<()> {
-    write_frame_flags(out, kind, codec, 0, raw_len, payload, checksum)
+    write_frame_flags(out, [0xbb, 1, kind], codec, 0, raw_len, payload, checksum)
 }
 
 fn write_frame_flags(
     out: &mut impl Write,
-    kind: u8,
+    marker: [u8; 3],
     codec: u8,
     flags: u8,
     raw_len: usize,
     payload: &[u8],
     checksum: u64,
 ) -> io::Result<()> {
-    out.write_all(&[0xbb, 1, kind, codec, 0, flags, 0])?;
+    out.write_all(&marker)?;
+    out.write_all(&[codec, 0, flags, 0])?;
     let mut buffer = [0; 10];
     out.write_all(varint(raw_len as u64, &mut buffer))?;
     out.write_all(varint(payload.len() as u64, &mut buffer))?;
@@ -642,7 +647,7 @@ pub(crate) fn write_disk_image_with_size<R: Read>(
     let block_count = size.div_ceil(block_size as u64);
     let _ = u32::try_from(block_count).map_err(|_| bad_input("too many disk image blocks"))?;
     let encryption = encryption.prepare()?;
-    let mut header = header()?;
+    let mut header = header(encryption.is_some())?;
     let mut flags = u32::from_le_bytes(header[8..12].try_into().unwrap()) | 64 | 2048;
     let mut dedup = if layout == Layout::Dedup {
         flags |= 128;
@@ -662,7 +667,15 @@ pub(crate) fn write_disk_image_with_size<R: Read>(
     out.write_all(&header)?;
     if let Some(encryption) = &encryption {
         let envelope = encryption.envelope();
-        write_frame(out, 3, 0, envelope.len(), envelope, xxh64(envelope))?;
+        write_frame_flags(
+            out,
+            [0xbb, crate::password::v17::FRAME, 3],
+            0,
+            0,
+            envelope.len(),
+            envelope,
+            xxh64(envelope),
+        )?;
     }
     // Disk C uses one archive-wide logical block counter starting at zero.
     let mut frames = Frames {
@@ -1051,7 +1064,7 @@ fn write_members<'name, 'input>(
     index.try_reserve_exact(capacity.min(MAX_FRAME))?;
     let mut scalar = [0; 10];
     index.extend_from_slice(varint(names.len() as u64, &mut scalar));
-    let mut header = header()?;
+    let mut header = header(encryption.is_some())?;
     let mut dedup = if layout == Layout::Dedup {
         header[8] = 128;
         let estimate = estimate_blocks(block_size);
@@ -1096,7 +1109,15 @@ fn write_members<'name, 'input>(
     out.write_all(&header)?;
     if let Some(encryption) = &encryption {
         let envelope = encryption.envelope();
-        write_frame(out, 3, 0, envelope.len(), envelope, xxh64(envelope))?;
+        write_frame_flags(
+            out,
+            [0xbb, crate::password::v17::FRAME, 3],
+            0,
+            0,
+            envelope.len(),
+            envelope,
+            xxh64(envelope),
+        )?;
     }
     let mut frames = Frames {
         output: out,

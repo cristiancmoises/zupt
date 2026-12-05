@@ -11,6 +11,7 @@ mod block;
 mod encrypt;
 mod legacy_disk;
 mod reader;
+pub(crate) mod v17;
 pub use block::BlockHeader;
 pub(crate) use encrypt::Encryption;
 pub use encrypt::PasswordKdf;
@@ -277,7 +278,12 @@ fn read_envelope(
     // Read canonical varints through a body-bounded reader. Validate supported
     // lengths before payload allocation or any expensive key derivation.
     let mut body = input.take(end - offset);
-    if crate::index::fixed::<7>(&mut body)? != [0xbb, 1, 3, 0, 0, 0, 0] {
+    let frame_version = if flags & v17::FLAG != 0 {
+        v17::FRAME
+    } else {
+        1
+    };
+    if crate::index::fixed::<7>(&mut body)? != [0xbb, frame_version, 3, 0, 0, 0, 0] {
         return Err(io::Error::new(
             io::ErrorKind::Unsupported,
             if pq {
@@ -311,7 +317,10 @@ fn read_envelope(
     if xxh64(&envelope) != checksum {
         return Err(invalid("encryption header checksum mismatch"));
     }
-    let keys = derive(&envelope)?;
+    let mut keys = derive(&envelope)?;
+    if flags & v17::FLAG != 0 {
+        keys = v17::frame_keys(keys, &envelope);
+    }
     Ok(EncryptedBlocks {
         keys,
         flags,
@@ -324,6 +333,60 @@ fn read_envelope(
 mod tests {
     use super::*;
     use std::io::Cursor;
+
+    #[test]
+    fn v17_checks_declared_footer_location_and_authenticated_index_extent() {
+        use crate::{
+            pq::{Mode, RecipientKey},
+            writer,
+        };
+        let private = RecipientKey::generate(Mode::Hybrid1024).unwrap();
+        let public = RecipientKey::read(
+            private.public_bytes().unwrap().as_slice(),
+            Mode::Hybrid1024,
+            false,
+        )
+        .unwrap();
+        let mut out = Cursor::new(Vec::new());
+        writer::write_single_reader(
+            &mut out,
+            "data",
+            3,
+            &mut b"abc".as_slice(),
+            writer::WriteOptions {
+                block_size: 16,
+                compression: writer::Compression::Store,
+                layout: writer::Layout::Flat,
+                index_level: 1,
+                comment: Default::default(),
+            },
+            1,
+            writer::DiskEncryption::Recipient(&public),
+        )
+        .unwrap();
+        let mut bytes = out.into_inner();
+        let keys = authenticate_recipient(&mut Cursor::new(&bytes), &private).unwrap();
+        assert_eq!(keys.read_index(&mut Cursor::new(&bytes)).unwrap().len(), 1);
+        let original = bytes.len() - 64;
+        bytes.insert(original, 0xa5);
+        assert!(authenticate_recipient(&mut Cursor::new(&bytes), &private).is_err());
+
+        // A valid AIT for the new physical position cannot authenticate the
+        // unclaimed byte between the INDEX and the footer.
+        let actual = original + 1;
+        bytes[actual + 16..actual + 24].copy_from_slice(&(actual as u64).to_le_bytes());
+        let mut mac = Hmac::<Sha256>::new_from_slice(&keys.0.keys[32..]).unwrap();
+        mac.update(&bytes[..64]);
+        mac.update(&bytes[actual..actual + 24]);
+        bytes[actual + 32..].copy_from_slice(&mac.finalize().into_bytes());
+        let keys = authenticate_recipient(&mut Cursor::new(&bytes), &private).unwrap();
+        assert_eq!(
+            keys.read_index(&mut Cursor::new(&bytes))
+                .unwrap_err()
+                .to_string(),
+            "encrypted index does not end at footer"
+        );
+    }
 
     #[test]
     fn sdk_session_labels_match_independent_sha3_vectors() {

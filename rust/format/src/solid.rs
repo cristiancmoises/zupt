@@ -104,7 +104,7 @@ pub(super) fn stream_with_key<W: Write>(
                             position,
                             data_end,
                             frame,
-                            (raw_limit, MAX_BLOCK + 48),
+                            (raw_limit, MAX_BLOCK + key.package_overhead()),
                             (1 << 32) | data_blocks,
                         )?
                         .decode()?,

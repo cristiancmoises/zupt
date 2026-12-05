@@ -56,7 +56,7 @@ impl Encryption {
             }
         };
         Ok(Self {
-            keys,
+            keys: super::v17::frame_keys(keys, &envelope),
             envelope,
             entropy,
         })
@@ -65,7 +65,7 @@ impl Encryption {
     pub(crate) fn recipient(recipient: &crate::pq::RecipientKey) -> io::Result<Self> {
         let (keys, envelope) = recipient.encapsulate()?;
         Ok(Self {
-            keys,
+            keys: super::v17::frame_keys(keys, &envelope),
             envelope,
             entropy: entropy::open()?,
         })
@@ -85,22 +85,27 @@ impl<R: Read> Encryption<R> {
         &mut self,
         header: &BlockHeader,
         sequence: u64,
+        checksum: u64,
         plaintext: &[u8],
     ) -> io::Result<Vec<u8>> {
         let size = plaintext
             .len()
-            .checked_add(48)
+            .checked_add(super::v17::OVERHEAD)
             .ok_or_else(|| invalid("encrypted block is too large"))?;
-        if header.flags != 1 || header.stored_size != size as u64 {
+        if header.flags != 1 || header.checksum != 0 || header.stored_size != size as u64 {
             return Err(invalid("invalid encrypted block envelope"));
         }
         let mut package = Vec::new();
         package.try_reserve_exact(size)?;
         package.resize(size - 32, 0);
-        let (nonce, ciphertext) = package.split_at_mut(16);
+        let (nonce, encrypted) = package.split_at_mut(16);
+        let (inner_checksum, ciphertext) = encrypted.split_at_mut(8);
         self.entropy.read_exact(nonce)?;
         let mut cipher = ctr::Ctr64BE::<aes::Aes256>::new_from_slices(&self.keys[..32], nonce)
             .map_err(|_| invalid("invalid cipher key or nonce"))?;
+        cipher
+            .try_apply_keystream_b2b(&checksum.to_le_bytes(), inner_checksum)
+            .map_err(|_| invalid("cipher counter exhausted"))?;
         cipher
             .try_apply_keystream_b2b(plaintext, ciphertext)
             .map_err(|_| invalid("cipher counter exhausted"))?;
@@ -130,10 +135,166 @@ impl<R: Read> Encryption<R> {
 mod tests {
     use super::*;
 
+    // Minimal metadata and one STORE frame. A one-round fixture KDF keeps the
+    // authenticated-metadata and decoded-checksum tests inexpensive.
+    fn sample(checksum: u64, reference_checksum: Option<u64>) -> (Vec<u8>, usize, BlockHeader) {
+        let mut envelope = vec![0; 53];
+        envelope[0] = 1;
+        envelope[49..].copy_from_slice(&1u32.to_le_bytes());
+        let base = super::super::derive(b"fixture", &[0; 32], 1, 1).unwrap();
+        let ivs = [[0x19; 16], [0x1a; 16]].concat();
+        let mut encryption = Encryption {
+            keys: super::super::v17::frame_keys(base, &envelope),
+            envelope,
+            entropy: ivs.as_slice(),
+        };
+        let mut header = [0; 64];
+        header[..8].copy_from_slice(b"ZUPT\x1a\0\x01\x07");
+        let mut flags = super::super::v17::FLAG | 1 | 256 | 512;
+        if reference_checksum.is_some() {
+            flags |= 128 | 1024;
+        }
+        header[8..12].copy_from_slice(&flags.to_le_bytes());
+        header[36..44].copy_from_slice(&64u64.to_le_bytes());
+        let mut archive = header.to_vec();
+        archive.extend([0xbb, 2, 3, 0, 0, 0, 0, 53, 53]);
+        archive.extend(crate::checksum::xxh64(&encryption.envelope).to_le_bytes());
+        archive.extend(&encryption.envelope);
+        let start = archive.len();
+        let block = BlockHeader {
+            kind: 0,
+            codec: 0,
+            flags: 1,
+            raw_size: 3,
+            stored_size: 59,
+            checksum: 0,
+        };
+        archive.extend([0xbb, 2, 0, 0, 0, 1, 0, 3, 59]);
+        archive.extend([0; 8]);
+        archive.extend(encryption.seal(&block, 1, checksum, b"abc").unwrap());
+        if let Some(reference_checksum) = reference_checksum {
+            let reference = BlockHeader {
+                kind: 4,
+                stored_size: 72,
+                ..block
+            };
+            let target = [(start as u64).to_le_bytes(), 1u64.to_le_bytes()].concat();
+            archive.extend([0xbb, 2, 4, 0, 0, 1, 0, 3, 72]);
+            archive.extend([0; 8]);
+            archive.extend(
+                encryption
+                    .seal(&reference, 2, reference_checksum, &target)
+                    .unwrap(),
+            );
+        }
+        let mut fields = [0; 24];
+        fields[..8].copy_from_slice(&(start as u64).to_le_bytes());
+        fields[8..16].copy_from_slice(&(1 + u64::from(reference_checksum.is_some())).to_le_bytes());
+        fields[16..].copy_from_slice(&(archive.len() as u64).to_le_bytes());
+        archive.extend(fields);
+        archive.extend(*b"ZEND\x01\0\0\0");
+        archive.extend(encryption.metadata_tag(&header, &fields).unwrap());
+        (archive, start, block)
+    }
+
+    #[test]
+    fn private_checksum_is_still_checked_after_frame_authentication() {
+        use std::io::Cursor;
+        let expected = crate::checksum::xxh64(b"abc");
+        for checksum in [expected, expected ^ 1] {
+            let (archive, start, header) = sample(checksum, None);
+            let mut input = Cursor::new(archive.as_slice());
+            let keys = super::super::authenticate(&mut input, b"fixture", 1).unwrap();
+            let end = archive.len() - 64;
+            let package = &archive[start + 17..end];
+            assert_eq!(
+                keys.decrypt_block(&header, 1, package, 3)
+                    .unwrap_err()
+                    .kind(),
+                io::ErrorKind::Unsupported
+            );
+            assert!(keys
+                .decrypt_block_with_checksum(&header, 1, package, 2)
+                .is_err());
+            let (recovered, encoded) = keys
+                .decrypt_block_with_checksum(&header, 1, package, 3)
+                .unwrap();
+            assert_eq!(recovered, checksum);
+            assert_eq!(encoded.as_slice(), b"abc");
+            let result = keys
+                .read_block(
+                    &mut input,
+                    start as u64,
+                    end as u64,
+                    crate::index::Frame::Data {
+                        allow_compression: true,
+                    },
+                    (3, 59),
+                    1,
+                )
+                .unwrap()
+                .decode();
+            if checksum == expected {
+                assert_eq!(result.unwrap(), b"abc");
+            } else {
+                assert_eq!(result.unwrap_err().to_string(), "DATA checksum mismatch");
+            }
+        }
+    }
+
+    #[test]
+    fn authenticated_ref_requires_the_checksum_of_referenced_data() {
+        use std::io::Cursor;
+        let expected = crate::checksum::xxh64(b"abc");
+        for reference in [expected, expected ^ 1] {
+            let (archive, start, data_header) = sample(expected, Some(reference));
+            let mut input = Cursor::new(archive.as_slice());
+            let keys = super::super::authenticate(&mut input, b"fixture", 1).unwrap();
+            let ref_start = start as u64 + 17 + data_header.stored_size;
+            let result = keys
+                .read_block(
+                    &mut input,
+                    ref_start,
+                    archive.len() as u64 - 64,
+                    crate::index::Frame::DedupData,
+                    (3, 72),
+                    2,
+                )
+                .and_then(|b| b.decode());
+            if reference == expected {
+                assert_eq!(result.unwrap(), b"abc");
+            } else {
+                assert_eq!(
+                    result.unwrap_err().to_string(),
+                    "dedup reference does not match DATA"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn envelope_nonce_requires_authentication_even_with_matching_public_checksum() {
+        use std::io::Cursor;
+        let (mut archive, _, _) = sample(0, None);
+        assert!(super::super::authenticate(&mut Cursor::new(&archive), b"fixture", 1).is_ok());
+        archive[81 + 33] ^= 1;
+        let checksum = crate::checksum::xxh64(&archive[81..134]);
+        archive[73..81].copy_from_slice(&checksum.to_le_bytes());
+        assert_eq!(
+            super::super::authenticate(&mut Cursor::new(&archive), b"fixture", 1)
+                .err()
+                .unwrap()
+                .to_string(),
+            "metadata authentication failed"
+        );
+        archive.truncate(archive.len() - 32);
+        assert!(crate::read_metadata(&mut Cursor::new(archive)).is_err());
+    }
+
     #[test]
     fn matches_cipher_and_tag_vectors_and_propagates_short_entropy_reads() {
-        // AES-256-CTR from NIST SP 800-38A F.5.5. Both transcript tags were
-        // computed independently with Python hmac and little-endian struct.pack.
+        // OpenSSL AES-256-CTR over LE64(checksum) || payload, and Python HMAC
+        // over the canonical zero-checksum preface, IV, ciphertext and sequence.
         let mut keys = Zeroizing::new([0; 64]);
         keys[..32].copy_from_slice(&[
             0x60, 0x3d, 0xeb, 0x10, 0x15, 0xca, 0x71, 0xbe, 0x2b, 0x73, 0xae, 0xf0, 0x85, 0x7d,
@@ -154,42 +315,53 @@ mod tests {
             codec: 3,
             flags: 1,
             raw_size: 123,
-            stored_size: 79,
-            checksum: 0x0123456789abcdef,
+            stored_size: 87,
+            checksum: 0,
         };
         let plaintext = [
             0x6b, 0xc1, 0xbe, 0xe2, 0x2e, 0x40, 0x9f, 0x96, 0xe9, 0x3d, 0x7e, 0x11, 0x73, 0x93,
             0x17, 0x2a, 0xae, 0x2d, 0x8a, 0x57, 0x1e, 0x03, 0xac, 0x9c, 0x9e, 0xb7, 0x6f, 0xac,
             0x45, 0xaf, 0x8e, 0x51,
         ];
-        assert!(encryption.seal(&header, 11, &plaintext).is_err());
-        header.stored_size = 80;
+        assert!(encryption
+            .seal(&header, 11, 0x0123456789abcdef, &plaintext)
+            .is_err());
+        header.stored_size = 88;
         header.flags = 0;
-        assert!(encryption.seal(&header, 11, &plaintext).is_err());
+        assert!(encryption
+            .seal(&header, 11, 0x0123456789abcdef, &plaintext)
+            .is_err());
         header.flags = 1;
-        let package = encryption.seal(&header, 11, &plaintext).unwrap();
+        let package = encryption
+            .seal(&header, 11, 0x0123456789abcdef, &plaintext)
+            .unwrap();
         assert_eq!(&package[..16], &nonce);
         assert_eq!(
-            &package[16..48],
+            &package[16..56],
             &[
-                0x60, 0x1e, 0xc3, 0x13, 0x77, 0x57, 0x89, 0xa5, 0xb7, 0xa7, 0xf5, 0x04, 0xbb, 0xf3,
-                0xd2, 0x28, 0xf4, 0x43, 0xe3, 0xca, 0x4d, 0x62, 0xb5, 0x9a, 0xca, 0x84, 0xe9, 0x90,
-                0xca, 0xca, 0xf5, 0xc5,
+                0xe4, 0x12, 0xd6, 0x78, 0x3e, 0x52, 0x35, 0x32, 0x35, 0x5b, 0x35, 0xf7, 0xe6, 0x20,
+                0x5a, 0x94, 0xb3, 0x53, 0x17, 0x8c, 0x20, 0xf2, 0xe, 0x2c, 0xfa, 0x1e, 0xc, 0x6b,
+                0x91, 0x66, 0xd7, 0x8, 0x85, 0x76, 0x43, 0x30, 0x44, 0xce, 0x83, 0xc
             ]
         );
         assert_eq!(
-            &package[48..],
+            &package[56..],
             &[
-                0x82, 0x1c, 0x5b, 0xfe, 0x24, 0xb7, 0x03, 0x47, 0x86, 0xcc, 0x67, 0x84, 0x6e, 0x3b,
-                0xdb, 0x99, 0x3f, 0x21, 0xcc, 0xdd, 0xc3, 0x78, 0x94, 0x44, 0x42, 0x83, 0xcf, 0x78,
-                0x0a, 0x8f, 0xfb, 0xf1,
+                0x82, 0x8b, 0x5f, 0xbb, 0xb9, 0x72, 0xf0, 0x77, 0xf2, 0xa3, 0x9f, 0x49, 0xe1, 0x2,
+                0x4d, 0xe7, 0x55, 0x8f, 0xd9, 0xcb, 0x28, 0x3f, 0x44, 0xba, 0x35, 0x9b, 0xe3, 0x3f,
+                0xc8, 0xce, 0xad, 0x3
             ]
         );
-        let next = encryption.seal(&header, 12, &plaintext).unwrap();
+        let next = encryption
+            .seal(&header, 12, 0x0123456789abcdef, &plaintext)
+            .unwrap();
         assert_eq!(&next[..16], &[0x22; 16]);
         assert_ne!(&next[16..48], &package[16..48]);
         assert_eq!(
-            encryption.seal(&header, 13, &plaintext).unwrap_err().kind(),
+            encryption
+                .seal(&header, 13, 0x0123456789abcdef, &plaintext)
+                .unwrap_err()
+                .kind(),
             io::ErrorKind::UnexpectedEof,
         );
         assert_eq!(

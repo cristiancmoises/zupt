@@ -30,7 +30,7 @@ impl<W: Write + Seek> Frames<'_, W> {
         };
         let stored = if let Some(encryption) = &mut self.encryption {
             let stored_size = (payload.len() as u64)
-                .checked_add(48)
+                .checked_add(crate::password::v17::OVERHEAD as u64)
                 .ok_or_else(|| invalid("encrypted frame size overflow"))?;
             let header = BlockHeader {
                 kind,
@@ -38,13 +38,21 @@ impl<W: Write + Seek> Frames<'_, W> {
                 flags: 1,
                 raw_size: raw_len as u64,
                 stored_size,
-                checksum,
+                checksum: 0,
             };
-            let package = encryption.seal(&header, sequence, payload)?;
-            write_frame_flags(self.output, kind, codec, 1, raw_len, &package, checksum)?;
+            let package = encryption.seal(&header, sequence, checksum, payload)?;
+            write_frame_flags(
+                self.output,
+                [0xbb, crate::password::v17::FRAME, kind],
+                codec,
+                1,
+                raw_len,
+                &package,
+                0,
+            )?;
             stored_size
         } else {
-            write_frame_flags(self.output, kind, codec, 0, raw_len, payload, checksum)?;
+            super::write_frame(self.output, kind, codec, raw_len, payload, checksum)?;
             payload.len() as u64
         };
         if matches!(kind, 0 | 4) {

@@ -226,9 +226,28 @@ fn read_wire(input: &mut (impl Read + Seek)) -> io::Result<WireMetadata> {
         );
     }
 
+    let minor = header[7];
+    let flags = u32::from_le_bytes(header[8..12].try_into().unwrap());
+    let current_encrypted = minor == password::v17::MINOR;
+    if minor > password::v17::MINOR
+        || current_encrypted != (flags & password::v17::FLAG != 0)
+        || (current_encrypted && !password::v17::valid_flags(flags))
+    {
+        return Err(ArchiveError::MalformedMetadata("unsupported archive version or flags").into());
+    }
+
     // Probe the current layout first, as locate_footer_v15 does. The minor
     // version does not identify the position of the footer in legacy archives.
     if let Some((footer, has_trailer)) = info::find_footer(input, size, true)? {
+        if current_encrypted && !has_trailer {
+            return Err(
+                ArchiveError::MalformedMetadata("missing v1.7 authentication trailer").into(),
+            );
+        }
+        if current_encrypted && u64::from_le_bytes(footer[16..24].try_into().unwrap()) != size - 64
+        {
+            return Err(ArchiveError::MalformedMetadata("v1.7 footer position mismatch").into());
+        }
         let integrity_trailer = if has_trailer {
             let mut trailer = [0; 32];
             input.read_exact(&mut trailer)?;

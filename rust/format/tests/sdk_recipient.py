@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""SDK-v2 and PQ-box interop against explicitly enabled C references."""
+"""SDK-v2/PQ-box key interop, C recovery and private Rust archive writes."""
 
 import argparse
 import signal
@@ -82,6 +82,25 @@ def main():
                         )
                         succeed(writer, root, *command)
                         wire = archive.read_bytes()
+                        assert wire[7] == (6 if direction == "c-rust" else 7)
+                        if direction == "rust-c":
+                            for command_name in ("list", "test"):
+                                reject(
+                                    reader, root, command_name, flag, private, archive
+                                )
+                            reject(
+                                reader,
+                                root,
+                                "x",
+                                flag,
+                                private,
+                                "-o",
+                                root / f"old-{label}",
+                                archive,
+                            )
+                            reader_for_archive = args.binary
+                        else:
+                            reader_for_archive = reader
                         frames = list(encrypted_frames(wire))
                         envelope = frames[0][2]
                         assert envelope[0] == envelope_type
@@ -92,12 +111,14 @@ def main():
                         assert int.from_bytes(wire[8:12], "little") & 777 == 777
                         assert b"recipient private comment" not in wire
                         for name in ("list", "test"):
-                            result = succeed(reader, root, name, flag, private, archive)
+                            result = succeed(
+                                reader_for_archive, root, name, flag, private, archive
+                            )
                             oracle = succeed(writer, root, name, flag, private, archive)
                             assert result.stdout.strip() == oracle.stdout.strip()
                         output = root / label
                         succeed(
-                            reader,
+                            reader_for_archive,
                             root,
                             "x",
                             flag,
@@ -257,7 +278,7 @@ def main():
         assert result.returncode == 1 and result.stderr
         assert tree_snapshot(root, identity=True) == before
     print(
-        f"{args.mode} C/Rust key generation and archives matched in both directions; rejection and preservation passed"
+        f"{args.mode} key interop and C archive recovery passed; private Rust writes restored and old readers rejected"
     )
 
 

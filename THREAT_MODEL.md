@@ -73,7 +73,9 @@ The version 2 archive-key derivation uses HKDF-SHA512 as specified in
   32-byte X25519 shared secret for hybrid; just the KEM secret for pure PQ.
 - Expansion info: the complete envelope followed by the recipient's raw
   encapsulation key and, for hybrid, its X25519 public key.
-- Output: 64 bytes, split into existing 32-byte encryption and MAC keys.
+- Output: 64 bytes. Archive versions through 1.6 split this directly into
+  encryption and MAC keys; encrypted version 1.7 applies the additional
+  domain separation specified below.
 
 All fields have fixed widths within the suite. Non-contributory X25519 shared
 secrets and noncanonical version 2 recipient X25519 public encodings are rejected. The suite, ciphertext, ephemeral key, nonce and recipient
@@ -86,8 +88,9 @@ Version 1 key layouts and derivation remain unchanged for compatibility.
 The regression tests include deterministic OpenSSL ML-KEM-1024 outputs,
 independently computed HKDF outputs, key validation, archive round trips and
 negative cases. Passing vectors is not FIPS certification or an exhaustive
-cryptographic proof. The unchanged AES-256-CTR/HMAC-SHA256 archive machinery
-and its existing threat-model assumptions still apply.
+cryptographic proof. AES-256-CTR/HMAC-SHA256 and their existing threat-model
+assumptions still apply; encrypted archive version 1.7 changes key derivation
+and checksum placement as described below.
 
 Existing Jasmin safety, constant-time and compiler-output checks concern
 specific C/assembly kernels. They do not prove the Rust ML-KEM implementation,
@@ -165,6 +168,17 @@ implementations, OS randomness, and credential secrecy. In password mode it
 also depends on password entropy; PBKDF2-SHA256 slows but cannot prevent offline
 guessing of a weak password.
 
+New Rust encrypted archives use version 1.7. Their decoded block checksums are
+inside the authenticated encrypted payload; the outer checksum field is zero.
+This removes the direct plaintext-guess comparison available from clear XXH64
+checksums in older encrypted archives. Reading an older archive does not repair
+that disclosure. Re-encryption into a new archive is required.
+
+This does not conceal lengths, codecs, framing, or deduplication references.
+The complete [encrypted archive 1.7 contract](docs/ENCRYPTED_ARCHIVE_V17.md)
+specifies the extra key derivation, mandatory authentication trailer and
+compatibility boundary. The independent ZSDK v3 buffer format is unchanged.
+
 Prefer `--password-prompt`, `--pass-file`, or `--pass-fd`. A password supplied
 through `-p/--password` can be visible through process inspection or shell
 history. A password file is protected only by the caller's filesystem choices;
@@ -213,6 +227,8 @@ assumption and is outside this threat model. `info` is an unauthenticated
 framing inspection that reports apparent AIT presence but validates neither the
 trailer nor archive contents. These checks do not prevent deletion of the
 entire archive, rollback to an older valid archive, or storage-layer replay.
+Version 1.7 requires its authentication trailer even when this legacy recovery
+option is selected; it never retries the historical key schedule.
 
 Archive comments remain untrusted presentation data even when they are
 authenticated. Display paths render control bytes without emitting raw terminal

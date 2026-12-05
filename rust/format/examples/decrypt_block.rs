@@ -35,6 +35,7 @@ fn main() -> io::Result<()> {
         stored_size: u64::from_le_bytes(frame[13..21].try_into().unwrap()),
         checksum: u64::from_le_bytes(frame[21..29].try_into().unwrap()),
     };
-    let plain = keyring.decrypt_block(&header, sequence, &frame[29..], 1_048_576)?;
+    let (_, plain) =
+        keyring.decrypt_block_with_checksum(&header, sequence, &frame[29..], 1_048_576)?;
     io::stdout().lock().write_all(&plain)
 }

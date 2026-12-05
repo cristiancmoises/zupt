@@ -64,7 +64,10 @@ def main():
                         archive,
                         *files,
                     )
-                    envelope = next(encrypted_frames(archive.read_bytes()))[2]
+                    wire = archive.read_bytes()
+                    assert wire[7] == 7
+                    frames = list(encrypted_frames(wire))
+                    envelope = frames[0][2]
                     assert envelope[0] == kind and len(envelope) == envelope_size
                     info = succeed(args.binary, root, "info", archive)
                     assert b"ML-KEM-1024" in info.stdout
@@ -90,8 +93,9 @@ def main():
                     reject(args.binary, root, "test", other, private, archive)
             archive = root / f"{kind}-flat-store.zupt"
             if args.reference:
-                # Old readers must reject new envelopes, including the historical
-                # password fallback, without publishing even partial plaintext.
+                # These old readers also lack this native KEM suite. Rejection here
+                # tests unavailable-suite handling, not the v1.7 version gate.
+                # Password and ML-KEM-768 parity cover that gate separately.
                 (root / "password").write_bytes(b"synthetic wrong-mode password")
                 for credentials in (
                     (flag, private),

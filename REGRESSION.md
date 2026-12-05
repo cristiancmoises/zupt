@@ -29,6 +29,16 @@ envelopes must be rejected by readers that do not support them, without partial
 plaintext publication. Native suite IDs 7/8 and version-2 keys must not be
 silently mapped to ML-KEM-768. Preserve explicit legacy format selection.
 
+New encrypted archives use version 1.7 with private decoded checksums and
+version-specific keys; plain archives remain version 1.6. Run
+`python3 -B rust/format/tests/archive_privacy.py "$RUST_CLI" --reference "$LEGACY_CLI"`
+against both a trusted C reader and the previous Rust 1.6 reader. Require exact
+legacy restoration, rejection by old readers, mandatory AIT, rejection of mixed
+record versions and mutation failures without plaintext publication. Rewriting
+all framing to 1.6, even with a recomputed legacy AIT, must fail frame
+authentication. The password writer test independently checks HKDF, AIT,
+frame HMAC, AES-CTR and decoded checksums with Python/OpenSSL.
+
 ## In-tree SDK and GUI
 
 Downstream consumers: C ABI callers, Python CFFI users and packaged applications.
@@ -140,10 +150,11 @@ It publishes the public file first; any later failure may leave that new
 public file behind. It must never publish private bytes through a public-path
 alias or remove a file installed by another actor.
 
-Native archives retain their existing clear plaintext block checksums. Their
-wire compatibility tests do not establish protection against plaintext-guess
-confirmation or repeated-block recognition. Do not substitute an archive for
-the v3 buffer format or claim whole-application confidentiality from these tests.
+Native encrypted archives through version 1.6 expose plaintext block checksums.
+Version 1.7 moves these checksums inside authenticated ciphertext, with separate
+keys and strict version checks. Size, codec and deduplication structure remain
+observable. Do not substitute an archive for the v3 buffer format or claim
+whole-application confidentiality from these tests.
 
 Field preview acceptance commands:
 

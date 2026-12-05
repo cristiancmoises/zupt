@@ -78,8 +78,10 @@ jobs:
           set -euo pipefail
           if [ "$RUNNER_OS" = Windows ]; then
             python rust/format/tests/pq1024_native.py "$PWD/rust/format/target/debug/zupt.exe"
+            python rust/format/tests/archive_privacy.py "$PWD/rust/format/target/debug/zupt.exe"
           else
             python3 rust/format/tests/pq1024_native.py "$PWD/rust/format/target/debug/zupt"
+            python3 rust/format/tests/archive_privacy.py "$PWD/rust/format/target/debug/zupt"
           fi
       - name: Native filesystem and entropy API tests
         if: runner.os != 'Windows'

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Native hybrid/PQ-only key and archive compatibility in both C/Rust directions."""
+"""Native legacy key interop, C archive recovery and private Rust archive writes."""
 
 import argparse
 import os
@@ -132,6 +132,30 @@ def main():
                         )
                         succeed(writer, root, *command)
                         wire = archive.read_bytes()
+                        assert wire[7] == (6 if tag == "c" else 7)
+                        if tag == "rust":
+                            for command_name in ("list", "test"):
+                                reject(
+                                    reader,
+                                    root,
+                                    command_name,
+                                    f"--{mode}",
+                                    private,
+                                    archive,
+                                )
+                            reject(
+                                reader,
+                                root,
+                                "x",
+                                f"--{mode}",
+                                private,
+                                "-o",
+                                root / f"old-{label}",
+                                archive,
+                            )
+                            reader_for_archive = args.binary
+                        else:
+                            reader_for_archive = reader
                         frames = list(encrypted_frames(wire))
                         assert frames[0][2][0] == kind
                         assert len(frames[0][2]) == (1137 if kind == 2 else 1105)
@@ -144,7 +168,7 @@ def main():
                         assert len(set(nonces)) == len(nonces)
                         for command_name in ("list", "test"):
                             result = succeed(
-                                reader,
+                                reader_for_archive,
                                 root,
                                 command_name,
                                 f"--{mode}",
@@ -162,7 +186,7 @@ def main():
                             assert result.stdout.strip() == oracle.stdout.strip()
                         output = root / label
                         succeed(
-                            reader,
+                            reader_for_archive,
                             root,
                             "x",
                             f"--{mode}",
@@ -311,7 +335,7 @@ def main():
             assert result.returncode == 1 and result.stderr
             assert tree_snapshot(root, identity=True) == before
     print(
-        "Native hybrid/PQ-only keygen and archive C/Rust compatibility passed; failure cleanup passed"
+        "Native legacy key interop and C recovery passed; private Rust writes restored and old readers rejected"
     )
 
 

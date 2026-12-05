@@ -74,12 +74,26 @@ def interop(candidate, reference, root, sdk_reference=None, box_reference=None):
                 archive,
                 source,
             )
-            flags = int.from_bytes(archive.read_bytes()[8:12], "little")
+            wire = archive.read_bytes()
+            encrypted = bool(read_options)
+            assert wire[7] == (7 if tag == "rust-c" and encrypted else 6)
+            if encrypted:
+                list(encrypted_frames(wire))
+            if tag == "rust-c" and encrypted:
+                for command_name in ("list", "test"):
+                    reject(consumer, root, command_name, *read_options, archive)
+                reject(
+                    consumer, root, "disk", "restore", *read_options, archive, restored
+                )
+                reader = candidate
+            else:
+                reader = consumer
+            flags = int.from_bytes(wire[8:12], "little")
             assert flags & 0x840 == 0x840, (tag, flags)
-            succeed(consumer, root, "test", *read_options, archive)
-            listing = succeed(consumer, root, "list", *read_options, archive).stdout
+            succeed(reader, root, "test", *read_options, archive)
+            listing = succeed(reader, root, "list", *read_options, archive).stdout
             assert source.name.encode() in listing, (tag, listing)
-            succeed(consumer, root, "disk", "restore", *read_options, archive, restored)
+            succeed(reader, root, "disk", "restore", *read_options, archive, restored)
             assert restored.read_bytes() == content, (number, tag)
     # Keep Rust's Argon2id default; the baseline C binary has no Argon2 provider.
     native = root / "argon2.zupt"
@@ -95,7 +109,9 @@ def interop(candidate, reference, root, sdk_reference=None, box_reference=None):
         source,
     )
     output = root / "argon2.raw"
-    kind, _, envelope = next(encrypted_frames(native.read_bytes()))
+    native_wire = native.read_bytes()
+    assert native_wire[7] == 7
+    kind, _, envelope = next(encrypted_frames(native_wire))
     assert kind == 3 and envelope[0] == 4 and len(envelope) == 34
     result = subprocess.run(
         [str(candidate), "disk", "restore", "--pass-fd", "0", str(native), str(output)],
@@ -143,15 +159,17 @@ def interop(candidate, reference, root, sdk_reference=None, box_reference=None):
             archive,
             source,
         )
+        assert archive.read_bytes()[7] == 7
+        list(encrypted_frames(archive.read_bytes()))
         succeed(candidate, root, "test", flag, private, archive)
         succeed(candidate, root, "disk", "restore", flag, private, archive, restored)
         assert restored.read_bytes() == content
         if oracle is not None:
             # C's disk command has no SDK/box switches; its generic readers do.
-            succeed(oracle, root, "test", flag, private, archive)
+            reject(oracle, root, "test", flag, private, archive)
             extracted = root / (key_flag + "-c-extracted")
-            succeed(oracle, root, "extract", flag, private, "-o", extracted, archive)
-            assert (extracted / source.name).read_bytes() == content
+            reject(oracle, root, "extract", flag, private, "-o", extracted, archive)
+            assert not extracted.exists()
     for name in ("CON.raw", "image:stream.raw"):
         path = root / name
         path.write_bytes(b"portable label fixture")
@@ -220,7 +238,7 @@ def preservation(candidate, reference, root, source, archive, password):
 
     # An older archive is independent of this backup's image and password.
     # Both writers may replace its selected hardlink; the peer must keep its
-    # original inode and contents, and the opposite reader must verify the result.
+    # original inode and contents. Rust verifies new ciphertext after old C rejects it.
     before = {p: (p.stat().st_ino, p.read_bytes()) for p in (archive, source, password)}
     for label, writer, reader in (
         ("c", reference, candidate),
@@ -243,7 +261,24 @@ def preservation(candidate, reference, root, source, archive, password):
         assert not output.samefile(archive)
         for path, expected in before.items():
             assert (path.stat().st_ino, path.read_bytes()) == expected, path
+        assert output.read_bytes()[7] == (6 if label == "c" else 7)
+        if label == "rust":
+            reject(
+                reader,
+                root,
+                "test",
+                "--pass-file",
+                password,
+                output,
+                protected=[archive, source, password, output],
+            )
+            reader = candidate
         succeed(reader, root, "test", "--pass-file", password, output)
+        restored = root / f"{label}-hardlink-restored.raw"
+        succeed(
+            reader, root, "disk", "restore", "--pass-file", password, output, restored
+        )
+        assert restored.read_bytes() == source.read_bytes()
     reject(candidate, root, "disk", "backup", source, source, protected=[source])
     reject(candidate, root, "disk", "restore", archive, archive, protected=[archive])
     link = root / "target-link"
@@ -347,7 +382,7 @@ def main():
         preservation(args.candidate, args.reference, root, source, archive, password)
         legacy_disk(args.candidate, root)
     print(
-        "PASS: 18 C/Rust disk cross-restores, Argon2id, legacy v5.2.1, labels and preservation"
+        "PASS: plaintext cross-restores, encrypted C recovery and private Rust recovery; old-reader rejection, Argon2id, legacy disk, labels and preservation"
     )
 
 

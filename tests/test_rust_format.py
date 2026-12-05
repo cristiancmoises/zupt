@@ -172,6 +172,7 @@ def main():
                 "extract_native.py",
                 "password_extract.py",
                 "password_write.py",
+                "archive_privacy.py",
                 "password_sources.py",
                 "pq_native.py",
                 "disk_images.py",
