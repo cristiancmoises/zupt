@@ -7,14 +7,45 @@ use zupt_format::pq::Mode;
 #[cfg(windows)]
 use zupt_linux_io::FileIdentity as KeyIdentity;
 
-pub(super) struct Key(pub(super) RecipientKey, pub(super) Option<KeyIdentity>);
+#[cfg(feature = "full-sdk-fields")]
+mod serialized;
+
+// Keep the serialized bytes inside the handle allocated by the caller's hooks.
+#[cfg_attr(feature = "full-sdk-fields", expect(clippy::large_enum_variant))]
+pub(super) enum Key {
+    Recipient(RecipientKey, Option<KeyIdentity>),
+    #[cfg(feature = "full-sdk-fields")]
+    Serialized(zeroize::Zeroizing<[u8; zupt_format::pq::LEGACY_SDK_PUBLIC_BYTES]>),
+}
+
+impl Key {
+    pub(super) fn recipient(&self) -> Result<&RecipientKey> {
+        match self {
+            Self::Recipient(key, _) => Ok(key),
+            #[cfg(feature = "full-sdk-fields")]
+            Self::Serialized(_) => Err(Error::new(
+                -6,
+                "serialized public material is not a validated recipient key",
+            )),
+        }
+    }
+
+    pub(super) fn identity(&self) -> Option<&KeyIdentity> {
+        match self {
+            Self::Recipient(_, identity) => identity.as_ref(),
+            #[cfg(feature = "full-sdk-fields")]
+            Self::Serialized(_) => None,
+        }
+    }
+}
+
 fn public(key: &Key) -> Result<Key> {
-    let encoded = key.0.public_bytes()?;
+    let encoded = key.recipient()?.public_bytes()?;
     #[cfg(unix)]
-    let identity = key.1.clone();
+    let identity = key.identity().cloned();
     #[cfg(windows)]
-    let identity = key.1;
-    Ok(Key(
+    let identity = key.identity().copied();
+    Ok(Key::Recipient(
         RecipientKey::read(encoded.as_slice(), Mode::Hybrid1024, false)?,
         identity,
     ))
@@ -61,7 +92,7 @@ pub(super) fn native_sdk_key(path: &Path, private: bool) -> Result<RecipientKey>
 
 unsafe fn read(path_ptr: *const c_char, private: bool) -> Result<Key> {
     let (input, identity) = open_key(path(path_ptr)?)?;
-    let key = Key(
+    let key = Key::Recipient(
         RecipientKey::read(input, Mode::Hybrid1024, private)
             .map_err(|e| Error::new(-6, e.to_string()))?,
         Some(identity),
@@ -78,7 +109,7 @@ pub unsafe extern "C" fn zuptsdk_keypair_generate(_: *mut Ctx, out: *mut *mut Ke
     guard(|| {
         out_handle(out, || {
             RecipientKey::generate(Mode::Hybrid1024)
-                .map(|key| Key(key, None))
+                .map(|key| Key::Recipient(key, None))
                 .map_err(|err| Error::new(-18, err.to_string()))
         })
     })
@@ -87,13 +118,15 @@ pub unsafe extern "C" fn zuptsdk_keypair_generate(_: *mut Ctx, out: *mut *mut Ke
 pub unsafe extern "C" fn zuptsdk_keypair_save_private(key: *const Key, p: *const c_char) -> i32 {
     guard(|| {
         let key = required(key)?;
-        stage::publish_file(path(p)?, 0o600, |f| Ok(key.0.write_private(f)?))
+        stage::publish_file(path(p)?, 0o600, |f| {
+            Ok(key.recipient()?.write_private(f)?)
+        })
     })
 }
 #[no_mangle]
 pub unsafe extern "C" fn zuptsdk_keypair_save_public(key: *const Key, p: *const c_char) -> i32 {
     guard(|| {
-        let data = required(key)?.0.public_bytes()?;
+        let data = required(key)?.recipient()?.public_bytes()?;
         stage::publish_file(path(p)?, 0o644, |f| Ok(f.write_all(&data)?))
     })
 }
@@ -115,6 +148,15 @@ pub unsafe extern "C" fn zuptsdk_privkey_get_public(key: *const Key, out: *mut *
 }
 #[no_mangle]
 pub unsafe extern "C" fn zuptsdk_pubkey_destroy(key: *mut Key) {
+    #[cfg(feature = "full-sdk-fields")]
+    {
+        if !key.is_null() {
+            ptr::drop_in_place(key);
+            memory::zuptsdk_secure_zero(key.cast(), std::mem::size_of::<Key>());
+            memory::zuptsdk_free(key.cast());
+        }
+    }
+    #[cfg(not(feature = "full-sdk-fields"))]
     destroy(key)
 }
 #[no_mangle]

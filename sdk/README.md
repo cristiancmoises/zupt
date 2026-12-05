@@ -141,6 +141,29 @@ errors) before the first callback. A callback may reenter the SDK. An input
 read or size failure precedes both callbacks, and an authentication failure
 produces only the first.
 
+The historical public-key serialization functions accept exactly 1,216 raw
+bytes, comprising 1,184 legacy KEM public bytes and 32 X25519 public bytes.
+`zuptsdk_pubkey_from_bytes` copies this representation into an opaque handle
+using the configured allocator. An import failure preserves the output slot.
+Arbitrary values of this length can be stored and fingerprinted. Cryptographic
+operations require separately validated recipient keys. The native
+ML-KEM-1024 key files used by the easy API have their own encoding.
+
+`zuptsdk_pubkey_to_bytes` writes to caller-owned storage. A short non-null
+buffer returns `-10`, leaves the buffer untouched, and writes the required
+length to the supplied size slot. A null buffer returns `-1`. The fingerprint
+function writes 32 bytes of SHA3-256 over the ASCII label
+`ZUPTSDK-v1/pubkey-fingerprint` (no NUL) followed by all 1,216 bytes.
+It needs no scratch allocation, including when an allocator hook denies
+new requests. Release handles with `zuptsdk_pubkey_destroy`, which wipes
+the handle storage before calling the matching free hook.
+
+`zuptsdk_constant_time_compare(a, b, n)` compares two readable ranges of
+public length `n` using the existing constant-time comparison primitive. It
+returns 0 for equal bytes and 1 for unequal bytes. Empty ranges compare equal,
+including null pointers. For nonempty ranges a null pointer or a length above
+`isize::MAX` returns 1 without reading either range.
+
 Fields use canonical padded Base64 of a 24-byte nonce, XChaCha20-Poly1305
 ciphertext and a 16-byte tag. The reader accepts canonical fields written by
 the historical 2.1.5 runtime distributed as `libvuptsdk.so.2.0.3`.
@@ -420,6 +443,10 @@ Do not link against internal `zupt_*` symbols even if you find them in the stati
 
 - Concurrent calls on **distinct contexts** are safe (MT-Safe).
 - Concurrent calls on the **same context** are not safe.
+
+Keep a context alive until every active call using it returns. A callback
+invoked during that call may use a distinct context. It must leave the active
+context alive and unchanged, and avoid starting another operation on it.
 
 For parallel work, create one context per worker thread. Allocator hooks are
 global: install them with `zuptsdk_set_allocator()` before any other

@@ -17,7 +17,9 @@ mod native;
 mod pqbox;
 mod sdk;
 #[cfg(feature = "full-sdk-fields")]
-pub use sdk::{LegacySdkBlob, LegacySdkReadError};
+pub use sdk::{
+    legacy_public_fingerprint, LegacySdkBlob, LegacySdkReadError, LEGACY_SDK_PUBLIC_BYTES,
+};
 
 const HEADER: usize = 8;
 const CHECKSUM: usize = 8;

@@ -26,7 +26,10 @@
  * context's state and on caller-provided buffers. Concurrent calls on
  * DISTINCT contexts are safe (MT-Safe). Concurrent calls on the SAME
  * context are NOT safe (MT-Unsafe-Same-Context) unless explicitly
- * documented otherwise.
+ * documented otherwise. Keep a context alive until every active call using it
+ * returns. A callback invoked during that call must not destroy, reconfigure,
+ * or start another operation on that same context; callbacks may use distinct
+ * contexts.
  *
  * --------------------------------------------------------------------------
  * MEMORY OWNERSHIP

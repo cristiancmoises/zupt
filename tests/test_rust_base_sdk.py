@@ -133,6 +133,11 @@ def check_fields(library: Path) -> None:
         {
             ("zuptsdk_free@@ZUPTSDK_1.0", "T"),
             ("zuptsdk_set_allocator@@ZUPTSDK_1.0", "T"),
+            ("zuptsdk_pubkey_from_bytes@@ZUPTSDK_1.0", "T"),
+            ("zuptsdk_pubkey_to_bytes@@ZUPTSDK_1.0", "T"),
+            ("zuptsdk_pubkey_fingerprint@@ZUPTSDK_1.0", "T"),
+            ("zuptsdk_pubkey_destroy@@ZUPTSDK_1.0", "T"),
+            ("zuptsdk_constant_time_compare@@ZUPTSDK_1.0", "T"),
             ("zuptsdk_easy_derive_key@@ZUPTSDK_2.1", "T"),
             ("zuptsdk_easy_random_salt@@ZUPTSDK_2.1", "T"),
             ("zuptsdk_easy_encrypt_field@@ZUPTSDK_2.1", "T"),
@@ -147,7 +152,7 @@ def check_fields(library: Path) -> None:
         }
     )
     check_elf(library, "libvuptsdk-fields-preview.so.0", expected, parents)
-    print("PASS: field preview SONAME, thirteen versioned exports and version inheritance")
+    print("PASS: field preview SONAME, eighteen versioned exports and version inheritance")
 
 
 if __name__ == "__main__":

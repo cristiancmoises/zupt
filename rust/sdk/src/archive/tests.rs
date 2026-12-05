@@ -43,7 +43,7 @@ fn keypair() -> (Key, Key) {
         false,
     )
     .expect("read derived public key");
-    (Key(public, None), Key(private, None))
+    (Key::Recipient(public, None), Key::Recipient(private, None))
 }
 
 fn compress_buffer(data: &[u8], recipient: Option<&Key>) -> SdkBytes {
@@ -337,12 +337,12 @@ fn legacy_native_recipient_still_round_trips_through_sdk() {
     let old = RecipientKey::generate(Mode::Hybrid).expect("legacy fixture key");
     let mut encoded = Vec::new();
     old.write_private(&mut encoded).unwrap();
-    let private = Key(
+    let private = Key::Recipient(
         RecipientKey::read(encoded.as_slice(), Mode::Hybrid1024, true).unwrap(),
         None,
     );
-    assert_eq!(private.0.mode(), Mode::Hybrid);
-    let public = Key(
+    assert_eq!(private.recipient().unwrap().mode(), Mode::Hybrid);
+    let public = Key::Recipient(
         RecipientKey::read(
             old.public_bytes().unwrap().as_slice(),
             Mode::Hybrid1024,

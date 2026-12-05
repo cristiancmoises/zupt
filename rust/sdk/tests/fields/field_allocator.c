@@ -30,6 +30,11 @@ int zuptsdk_easy_encrypt_file(const char *key, const char *input, const char *ou
 int zuptsdk_easy_decrypt_file(const char *key, const char *input, const char *output,
                               easy_progress callback, void *state);
 
+int zuptsdk_pubkey_from_bytes(const uint8_t *data, size_t len, zuptsdk_pubkey_t **out);
+int zuptsdk_pubkey_to_bytes(const zuptsdk_pubkey_t *pk, uint8_t *out, size_t cap, size_t *len);
+int zuptsdk_pubkey_fingerprint(const zuptsdk_pubkey_t *pk, uint8_t *digest);
+int zuptsdk_constant_time_compare(const void *a, const void *b, size_t n);
+
 struct events { unsigned count; uint64_t done[2], total[2]; };
 
 static void progress(uint64_t done, uint64_t total, void *opaque) {
@@ -75,6 +80,9 @@ done:
 
 struct tracker {
     void *live[2];
+    size_t sizes[2];
+    int check_wipe;
+    unsigned unwiped;
     unsigned unknown_frees;
     int deny;
 };
@@ -83,7 +91,10 @@ static void *allocate(void *state, size_t len) {
     struct tracker *t = state;
     if (t->deny) return NULL;
     for (size_t i = 0; i < 2; i++) {
-        if (!t->live[i]) return t->live[i] = malloc(len);
+        if (!t->live[i]) {
+            t->sizes[i] = len;
+            return t->live[i] = malloc(len);
+        }
     }
     return NULL;
 }
@@ -93,6 +104,10 @@ static void release(void *state, void *ptr) {
     if (!ptr) return;
     for (size_t i = 0; i < 2; i++) {
         if (t->live[i] == ptr) {
+            if (t->check_wipe) {
+                const unsigned char *bytes = ptr;
+                for (size_t n = 0; n < t->sizes[i]; n++) if (bytes[n]) t->unwiped++;
+            }
             t->live[i] = NULL;
             free(ptr);
             return;
@@ -108,11 +123,48 @@ static void *resize(void *state, void *ptr, size_t len) {
     for (size_t i = 0; i < 2; i++) {
         if (t->live[i] == ptr && !t->deny) {
             void *next = realloc(ptr, len);
-            if (next) t->live[i] = next;
+            if (next) { t->live[i] = next; t->sizes[i] = len; }
             return next;
         }
     }
     return NULL;
+}
+
+static int check_serialized_public(struct tracker *t) {
+    const uint8_t expected[32] = {
+        0xd7,0x8a,0xed,0x03,0x88,0x52,0xde,0x75,0x4b,0x2f,0xc7,0x47,0xd8,0xd4,0x45,0xa0,
+        0x2a,0xa7,0x0a,0xa8,0x4a,0x5f,0x51,0x34,0xf6,0xf2,0xf7,0x81,0xc4,0x83,0xcf,0xab
+    };
+    uint8_t raw[1216], out[1218], digest[34];
+    for (size_t i = 0; i < sizeof raw; i++) raw[i] = (uint8_t)(13*i+17);
+    memset(out, 0xac, sizeof out);
+    memset(digest, 0xdd, sizeof digest);
+    zuptsdk_pubkey_t *marker = (void *)raw, *pk = marker;
+    size_t len = 778;
+    t->deny = 1;
+    if (zuptsdk_pubkey_from_bytes(raw, 1215, &pk) != -6 || pk != marker ||
+        zuptsdk_pubkey_from_bytes(raw, sizeof raw, &pk) != -2 || pk != marker) return 1;
+    t->deny = 0;
+    if (zuptsdk_pubkey_from_bytes(raw, sizeof raw, &pk) || (void *)pk != t->live[0]) return 1;
+    t->deny = 1;
+    if (zuptsdk_pubkey_to_bytes(pk, NULL, 0, &len) != -1 || len != 778 ||
+        zuptsdk_pubkey_to_bytes(pk, out+1, 1215, &len) != -10 || len != 1216 ||
+        out[1] != 0xac || out[1215] != 0xac ||
+        zuptsdk_pubkey_to_bytes(pk, out+1, sizeof raw, &len) || len != 1216 ||
+        out[0] != 0xac || out[1217] != 0xac || memcmp(raw, out+1, sizeof raw) ||
+        zuptsdk_pubkey_fingerprint(pk, digest+1) || digest[0] != 0xdd ||
+        digest[33] != 0xdd || memcmp(digest+1, expected, 32) ||
+        zuptsdk_constant_time_compare(NULL, NULL, 0) ||
+        zuptsdk_constant_time_compare(raw, out+1, 1216)) return 1;
+    raw[1215] ^= 1;
+    if (zuptsdk_constant_time_compare(raw, out+1, 1216) != 1 ||
+        zuptsdk_constant_time_compare(NULL, raw, 1) != 1) return 1;
+    t->check_wipe = 1;
+    zuptsdk_pubkey_destroy(pk);
+    t->check_wipe = 0;
+    zuptsdk_pubkey_destroy(NULL);
+    t->deny = 0;
+    return t->live[0] || t->live[1] || t->unknown_frees || t->unwiped;
 }
 
 static int check_recipient_reader_bounds(void) {
@@ -256,7 +308,7 @@ int main(void) {
     struct tracker t = {0};
     zuptsdk_allocator_t hooks = { allocate, release, resize, &t };
     if (zuptsdk_set_allocator(&hooks) != 0) return 1;
-    if (check_recipient_reader_bounds() != 0 || check_native_recipient(&t) != 0 ||
+    if (check_serialized_public(&t) || check_recipient_reader_bounds() != 0 || check_native_recipient(&t) != 0 ||
         check_password_blobs(&t) != 0) return 1;
     t.deny = 1;
     if (check_key_setup() != 0 || check_entropy_failure() != 0) return 1;

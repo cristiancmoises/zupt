@@ -93,14 +93,14 @@ the original ELF symbol map and SONAME, and runs shared and static C callers
 with a counted allocator. It also runs as part of `make test-rust-sdk`.
 
 The optional `full-sdk-fields` feature supplies an isolated Linux field preview,
-`libvuptsdk-fields-preview.so.0`. Its thirteen exports are the two `easy_*_field`
+`libvuptsdk-fields-preview.so.0`. Its eighteen exports are the two `easy_*_field`
 functions, the two `easy_*_password` buffer functions, `zuptsdk_easy_derive_key`,
 `zuptsdk_easy_random_salt`, `zuptsdk_easy_keygen`, `zuptsdk_easy_encrypt`,
 `zuptsdk_easy_decrypt`, `zuptsdk_easy_encrypt_file`, `zuptsdk_easy_decrypt_file`,
-`zuptsdk_free` and
-`zuptsdk_set_allocator`; it cannot
-replace either
-the base library or the full SDK. The field wire format is padded Base64 containing
+`zuptsdk_free`, `zuptsdk_set_allocator`, the three `zuptsdk_pubkey_*`
+serialization/fingerprint functions, `zuptsdk_pubkey_destroy` and
+`zuptsdk_constant_time_compare`; it cannot replace either the base library
+or the full SDK. The field wire format is padded Base64 containing
 a 24-byte nonce followed by XChaCha20-Poly1305 ciphertext and a 16-byte tag,
 with empty associated data. This symmetric field format is separate from
 the CLI's ML-KEM recipient envelopes.
@@ -174,6 +174,16 @@ keys and strict version checks. Size, codec and deduplication structure remain
 observable. Do not substitute an archive for the v3 buffer format or claim
 whole-application confidentiality from these tests.
 
+The historical public-key serialization accepts exactly 1,216 raw bytes and
+preserves arbitrary values without asserting KEM validity. These opaque handles
+are rejected by recipient cryptographic operations; native ML-KEM-1024 easy key
+files retain their separate format. Import owns a copy allocated with the caller
+hooks, and the paired destructor wipes the whole handle before freeing it.
+The legacy fingerprint is SHA3-256 over the historical domain label and raw
+bytes. It uses no scratch allocation, unlike the historical C implementation.
+Buffer comparison uses the existing constant-time primitive; functional tests
+do not constitute a timing proof.
+
 Field preview acceptance commands:
 
 ```sh
@@ -218,6 +228,14 @@ failure handling, paired custom allocation, allocation failures and unchanged
 output slots on failure. The preview requires canonical Base64 and preserves
 output slots even on allocation failure; these are deliberate differences
 from historical decoder permissiveness and late allocation-failure behavior.
+Run `tests/full_sdk_pubkey_contract.py` in the independent SDK repository,
+first without arguments against the pinned historical C runtime and then with
+`--candidate "$RUST_FIELD_LIBRARY"` in a separate process. Require independent
+Python/hashlib fingerprints, owned input copies, exact capacity reporting,
+canaries, null/error output preservation and comparator results. Reject native
+1,600/1,616-byte encodings in this legacy-only interface. The linked C allocator
+caller separately verifies paired allocation, denied allocation and complete
+handle wiping.
 Native feature unit checks do not qualify a macOS or Windows preview shared
 library. This preview does not establish the full SDK's remaining APIs.
 

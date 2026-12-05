@@ -65,7 +65,7 @@ pub unsafe extern "C" fn zuptsdk_disk_backup(
         let source = path(source)?;
         let archive = path(archive)?;
         let ops = Ops::new(ctx, options, password, recipient)?;
-        let credential = recipient.as_ref().and_then(|key| key.1.as_ref());
+        let credential = recipient.as_ref().and_then(Key::identity);
         ops.progress(0, 0)?;
         let result = zupt_format::disk::backup(
             source,
@@ -93,7 +93,7 @@ pub unsafe extern "C" fn zuptsdk_disk_restore(
         let archive = path(archive)?;
         let target = path(target)?;
         let ops = Ops::new(ctx, ptr::null(), password, recipient)?;
-        let credential = recipient.as_ref().and_then(|key| key.1.as_ref());
+        let credential = recipient.as_ref().and_then(Key::identity);
         ops.progress(0, 0)?;
         let result = zupt_format::disk::restore_with_blocks(
             archive,

@@ -63,6 +63,18 @@ pub(super) fn kem_decapsulate(key: &RecipientKey, ct: &Ciphertext) -> io::Result
     Ok(Zeroizing::new(private.decapsulate(ct)))
 }
 
+/// Raw public material serialized by the historical full SDK.
+pub const LEGACY_SDK_PUBLIC_BYTES: usize = ML_PUBLIC + super::X_KEY;
+
+/// Domain-separated identity of the historical public key serialization.
+pub fn legacy_public_fingerprint(raw: &[u8; LEGACY_SDK_PUBLIC_BYTES]) -> [u8; 32] {
+    Sha3_256::new()
+        .chain_update(b"ZUPTSDK-v1/pubkey-fingerprint")
+        .chain_update(raw)
+        .finalize()
+        .into()
+}
+
 fn recipient_context(key: &RecipientKey) -> [u8; 96] {
     let mut suite = [0; 64];
     suite[..23].copy_from_slice(b"ZUPTSDK-v2/hpke-context");
@@ -70,12 +82,11 @@ fn recipient_context(key: &RecipientKey) -> [u8; 96] {
     let mut context = [0; 96];
     context[..32].copy_from_slice(&Sha3_256::digest(suite));
     let public = &key.bytes[key.mode.header_len()..key.mode.public_end()];
-    context[32..64].copy_from_slice(
-        &Sha3_256::new()
-            .chain_update(b"ZUPTSDK-v1/pubkey-fingerprint")
-            .chain_update(public)
-            .finalize(),
-    );
+    context[32..64].copy_from_slice(&legacy_public_fingerprint(
+        public
+            .try_into()
+            .expect("fixed historical recipient public key length"),
+    ));
     context[64..].copy_from_slice(&Sha3_256::digest([]));
     context
 }

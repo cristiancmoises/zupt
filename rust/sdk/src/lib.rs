@@ -257,7 +257,7 @@ impl<'a> Ops<'a> {
             reader,
             opts,
             pw,
-            key: key.as_ref().map(|k| &k.0),
+            key: key.as_ref().map(Key::recipient).transpose()?,
             threads: ctx.map_or(0, |c| c.threads),
             staged_bytes: 0,
         })

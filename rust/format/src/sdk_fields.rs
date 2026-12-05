@@ -23,6 +23,11 @@ fn buffer(len: usize) -> io::Result<Zeroizing<Vec<u8>>> {
     Ok(bytes)
 }
 
+/// Compare public-length slices using the same constant-time primitive as recipient authentication.
+pub fn constant_time_equal(a: &[u8], b: &[u8]) -> bool {
+    bool::from(ctutils::CtEq::ct_eq(a, b))
+}
+
 /// Historical full SDK field key, Argon2id v1.3 at 256 MiB, three passes and one lane.
 pub fn derive_key(password: &[u8], salt: &[u8; 16]) -> io::Result<Zeroizing<[u8; 32]>> {
     crate::password::argon2::derive_seed(password, salt)
