@@ -26,6 +26,33 @@ pub(crate) fn hkdf(salt: &[u8], inputs: &[&[u8]], info: &[&[u8]]) -> Zeroizing<[
     output
 }
 
+/// RFC 5869 with two expansion blocks and empty info, for the historical
+/// stream key schedule: `T(1) || T(2)` where `T(2) = HMAC(PRK, T(1) || 0x02)`.
+#[cfg(feature = "full-sdk-fields")]
+pub(crate) fn hkdf_two_blocks(salt: &[u8], ikm: &[u8]) -> Zeroizing<[u8; 64]> {
+    let mut extract = SimpleHkdfExtract::<Sha3_256>::new(Some(salt));
+    extract.input_ikm(ikm);
+    let (mut prk, _) = extract.finalize();
+    let block = |previous: &[u8], counter: u8, out: &mut [u8; 32]| {
+        let mut expand = <SimpleHmac<Sha3_256> as hmac::KeyInit>::new_from_slice(&prk)
+            .expect("32-byte HMAC key");
+        hmac::Mac::update(&mut expand, previous);
+        hmac::Mac::update(&mut expand, &[counter]);
+        sha3::digest::FixedOutput::finalize_into(expand, out.into());
+    };
+    let mut output = Zeroizing::new([0; 64]);
+    let mut first = Zeroizing::new([0; 32]);
+    block(&[], 1, &mut first);
+    block(
+        &*first,
+        2,
+        (&mut output[32..]).try_into().expect("32-byte block"),
+    );
+    output[..32].copy_from_slice(&*first);
+    prk.as_mut_slice().zeroize();
+    output
+}
+
 pub(crate) struct WrapKeys {
     pub(crate) cipher: XChaCha20Poly1305,
     pub(crate) commitment: Zeroizing<[u8; 32]>,

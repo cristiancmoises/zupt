@@ -200,6 +200,179 @@ pub unsafe extern "C" fn zuptsdk_easy_decrypt_file(
     file_operation(key, input, output, progress, userdata, false)
 }
 
+/// Detached-envelope file APIs need the preview-only password and parameter
+/// modules, which the libvuptsdk-base profile omits.
+#[cfg(not(feature = "libvuptsdk-base"))]
+mod detached {
+    use super::*;
+
+    /// Read a regular file of at most `cap` bytes, rejecting growth during the read.
+    fn read_regular(path: &Path, cap: u64) -> Result<Zeroizing<Vec<u8>>> {
+        #[cfg(unix)]
+        let mut file = {
+            use std::os::unix::fs::OpenOptionsExt;
+            File::options()
+                .read(true)
+                .custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY)
+                .open(path)
+        }
+        .map_err(io_error)?;
+        #[cfg(windows)]
+        let mut file = zupt_linux_io::open_regular(path).map_err(io_error)?;
+        let meta = file.metadata().map_err(io_error)?;
+        if !meta.is_file() {
+            return Err(io_error("expected a regular file"));
+        }
+        if meta.len() > cap {
+            return Err(Error::new(-15, "input file is too large"));
+        }
+        let mut data = Zeroizing::new(Vec::new());
+        data.try_reserve_exact(meta.len() as usize)
+            .map_err(|_| Error::new(-2, "input allocation failed"))?;
+        data.resize(meta.len() as usize, 0);
+        file.read_exact(&mut data).map_err(io_error)?;
+        if file.read(&mut [0; 1]).map_err(io_error)? != 0 {
+            return Err(io_error("input grew during read"));
+        }
+        stage::close(file).map_err(io_error)?;
+        Ok(data)
+    }
+
+    /// Detached envelopes on disk are `header || ciphertext || tag` with no length
+    /// prefix, as 2.0.3 wrote them. Unlike 2.0.3, outputs are created privately
+    /// and atomically and never replace an existing entry.
+    const FILE_PLAIN_MAX: usize = recipient::MAX_PLAIN;
+    const PASSWORD_HEADER: usize = zupt_format::sdk_fields::PASSWORD_HEADER_LEN;
+    const RECIPIENT_V1_HEADER: usize = 1312;
+    const FILE_TAG: usize = 16;
+
+    unsafe fn detached_file(
+        input: *const c_char,
+        output: *const c_char,
+        cap: usize,
+        run: impl FnOnce(&[u8]) -> Result<Zeroizing<Vec<u8>>>,
+    ) -> Result<()> {
+        let input = path(input)?.to_owned();
+        let output = path(output)?.to_owned();
+        let data = read_regular(&input, cap as u64)?;
+        let destination = stage::Destination::new(&output).map_err(io_error)?;
+        let result = run(&data)?;
+        destination.publish_new(&result).map_err(io_error)
+    }
+
+    fn split_header(data: &[u8], header: usize) -> Result<(&[u8], &[u8])> {
+        data.split_at_checked(header)
+            .ok_or_else(|| Error::new(-4, "file is shorter than its header"))
+    }
+
+    #[no_mangle]
+    pub unsafe extern "C" fn zuptsdk_encrypt_file_password(
+        _ctx: *mut Ctx,
+        pw: *const Secure,
+        params: *const crate::params::PasswordParams,
+        input: *const c_char,
+        output: *const c_char,
+        aad: *const u8,
+        aad_len: usize,
+    ) -> i32 {
+        guard(|| {
+            let password = crate::password::password(pw)?;
+            let aad = crate::password::associated(aad, aad_len)?;
+            let costs =
+                params
+                    .as_ref()
+                    .map_or(zupt_format::sdk_fields::PasswordCosts::MODERATE, |p| {
+                        zupt_format::sdk_fields::PasswordCosts {
+                            memory_kib: p.memory_kib,
+                            passes: p.iterations,
+                            lanes: p.lanes,
+                        }
+                    });
+            detached_file(input, output, FILE_PLAIN_MAX, |plain| {
+                let (header, sealed) =
+                    zupt_format::sdk_fields::seal_password(password, plain, aad, costs)
+                        .map_err(crate::password::blob_error)?;
+                let mut file = Zeroizing::new(Vec::new());
+                file.try_reserve_exact(header.len() + sealed.len())
+                    .map_err(|_| Error::new(-2, "output allocation failed"))?;
+                file.extend_from_slice(&header);
+                file.extend_from_slice(&sealed);
+                Ok(file)
+            })
+        })
+    }
+
+    #[no_mangle]
+    pub unsafe extern "C" fn zuptsdk_decrypt_file_password(
+        _ctx: *mut Ctx,
+        pw: *const Secure,
+        input: *const c_char,
+        output: *const c_char,
+        aad: *const u8,
+        aad_len: usize,
+    ) -> i32 {
+        guard(|| {
+            let password = crate::password::password(pw)?;
+            let aad = crate::password::associated(aad, aad_len)?;
+            let cap = FILE_PLAIN_MAX + PASSWORD_HEADER + FILE_TAG;
+            detached_file(input, output, cap, |data| {
+                let (header, sealed) = split_header(data, PASSWORD_HEADER)?;
+                zupt_format::sdk_fields::open_password(password, header, sealed, aad)
+                    .map_err(crate::password::blob_error)
+            })
+        })
+    }
+
+    /// New recipient data is written only for native ML-KEM-1024 keys.
+    #[no_mangle]
+    pub unsafe extern "C" fn zuptsdk_encrypt_file_pq(
+        _ctx: *mut Ctx,
+        _public: *const Key,
+        _input: *const c_char,
+        _output: *const c_char,
+        _aad: *const u8,
+        _aad_len: usize,
+    ) -> i32 {
+        guard(|| {
+            Err(Error::new(
+                -13,
+                "new ML-KEM-768 recipient envelopes are not written by this preview",
+            ))
+        })
+    }
+
+    /// Reads version 1 files, as 2.0.3 did through `zuptsdk_decrypt_pq`.
+    #[no_mangle]
+    pub unsafe extern "C" fn zuptsdk_decrypt_file_pq(
+        _ctx: *mut Ctx,
+        private: *const Key,
+        input: *const c_char,
+        output: *const c_char,
+        aad: *const u8,
+        aad_len: usize,
+    ) -> i32 {
+        guard(|| {
+            let key = match required(private)? {
+                Key::Recipient(key, _) => key,
+                Key::Serialized(_) => {
+                    return Err(Error::new(
+                        -6,
+                        "serialized public material is not a private key",
+                    ))
+                }
+            };
+            let aad = crate::password::associated(aad, aad_len)?;
+            let cap = FILE_PLAIN_MAX + RECIPIENT_V1_HEADER + FILE_TAG;
+            detached_file(input, output, cap, |data| {
+                let (header, sealed) = split_header(data, RECIPIENT_V1_HEADER)?;
+                LegacySdkBlob::detached(header, sealed)
+                    .and_then(|blob| blob.decrypt_v1_with_aad(key, aad))
+                    .map_err(legacy_error)
+            })
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

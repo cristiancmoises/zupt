@@ -34,6 +34,11 @@ const RESERVED: std::ops::Range<usize> = 1152..1248;
 const EPHEMERAL: std::ops::Range<usize> = 1248..1280;
 const COMMITMENT: std::ops::Range<usize> = 1280..1312;
 const CONTEXT: std::ops::Range<usize> = 1312..1408;
+/// Version 1 recipient headers end before the context block.
+#[cfg(feature = "full-sdk-fields")]
+const SDK_HEADER_V1: usize = 1312;
+#[cfg(feature = "full-sdk-fields")]
+const SUITE_V1: &[u8; 8] = b"ZSDK\x01\x01\x01\x00";
 
 pub(super) fn kem_encapsulate(
     key: &RecipientKey,
@@ -214,6 +219,89 @@ fn sdk_reader_keys(key: &RecipientKey, header: &[u8], aad: &[u8]) -> Result<Wrap
 }
 
 /// The AEAD covers the caller's associated data followed by the header.
+/// Test-only version 1 writer; the preview never writes ML-KEM-768 data.
+#[cfg(all(test, feature = "full-sdk-fields"))]
+fn seal_v1(
+    key: &RecipientKey,
+    aad: &[u8],
+    plain: &[u8],
+    reserved: u8,
+) -> io::Result<(Vec<u8>, Vec<u8>)> {
+    let mut entropy = open_entropy()?;
+    let mut coins = Zeroizing::new(B32::default());
+    entropy.read_exact(coins.as_mut_slice())?;
+    let (ct, shared) = kem_encapsulate(key, &coins)?;
+    let mut x = Zeroizing::new([0; 32]);
+    entropy.read_exact(&mut *x)?;
+    let ephemeral = StaticSecret::from(*x);
+    let dh = ephemeral.diffie_hellman(&key.x_public());
+    let mut header = vec![0; SDK_HEADER_V1];
+    header[..8].copy_from_slice(SUITE_V1);
+    header[RESERVED].fill(reserved);
+    let public = &key.bytes[key.mode.header_len()..key.mode.public_end()];
+    header[FINGERPRINT].copy_from_slice(&legacy_public_fingerprint(public.try_into().unwrap()));
+    entropy.read_exact(&mut header[NONCE])?;
+    header[CT].copy_from_slice(&ct);
+    header[EPHEMERAL].copy_from_slice(PublicKey::from(&ephemeral).as_bytes());
+    let hybrid = hkdf(
+        b"ZUPTSDK-v1/kem-hybrid",
+        &[shared.as_slice(), dh.as_bytes()],
+        &[&header[CT], &header[EPHEMERAL]],
+    );
+    let wrap = WrapKeys::derive(&[hybrid.as_slice()]);
+    header[COMMITMENT].copy_from_slice(wrap.commitment.as_slice());
+    let mut sealed = plain.to_vec();
+    let nonce = (&header[NONCE]).try_into().unwrap();
+    let tag = wrap
+        .cipher
+        .encrypt_inout_detached(
+            nonce,
+            &[aad, &header].concat(),
+            sealed.as_mut_slice().into(),
+        )
+        .map_err(|_| invalid("test v1 sealing failed"))?;
+    sealed.extend_from_slice(&tag);
+    Ok((header, sealed))
+}
+
+/// Version 1 has no context block: the hybrid secret alone keys the AEAD.
+/// Associated data enters only the AEAD, never the key commitment.
+#[cfg(feature = "full-sdk-fields")]
+fn sdk_v1_reader_keys(key: &RecipientKey, header: &[u8]) -> Result<WrapKeys, SdkKeyError> {
+    if header.len() != SDK_HEADER_V1 || &header[..8] != SUITE_V1 {
+        return Err(SdkKeyError::Envelope);
+    }
+    let public = &key.bytes[key.mode.header_len()..key.mode.public_end()];
+    let fingerprint = legacy_public_fingerprint(
+        public
+            .try_into()
+            .expect("fixed historical recipient public key length"),
+    );
+    // The 2.0.3 version 1 writer left uninitialized heap bytes, including
+    // process addresses, in the reserved range. They are not checked, but the
+    // AEAD still authenticates them as part of the header.
+    if header[FINGERPRINT] != fingerprint {
+        return Err(SdkKeyError::Envelope);
+    }
+    let ct = (&header[CT]).try_into().expect("SDK KEM ciphertext length");
+    let shared = kem_decapsulate(key, ct).map_err(SdkKeyError::Key)?;
+    let peer = PublicKey::from(*x_bytes(&header[EPHEMERAL]));
+    let dh = key.x_private().diffie_hellman(&peer);
+    if !dh.was_contributory() {
+        return Err(SdkKeyError::Envelope);
+    }
+    let hybrid = hkdf(
+        b"ZUPTSDK-v1/kem-hybrid",
+        &[shared.as_slice(), dh.as_bytes()],
+        &[&header[CT], &header[EPHEMERAL]],
+    );
+    let wrap = WrapKeys::derive(&[hybrid.as_slice()]);
+    if !bool::from(wrap.commitment.as_slice().ct_eq(&header[COMMITMENT])) {
+        return Err(SdkKeyError::Commitment);
+    }
+    Ok(wrap)
+}
+
 fn open_payload(
     wrap: &WrapKeys,
     header: &[u8],

@@ -165,8 +165,24 @@ def check_fields(library: Path) -> None:
             ("zuptsdk_password_params_destroy@@ZUPTSDK_1.0", "T"),
             ("zuptsdk_encrypt_password@@ZUPTSDK_1.0", "T"),
             ("zuptsdk_decrypt_password@@ZUPTSDK_1.0", "T"),
+            ("zuptsdk_encrypt_pq@@ZUPTSDK_1.0", "T"),
+            ("zuptsdk_decrypt_pq@@ZUPTSDK_1.0", "T"),
+            ("zuptsdk_inspect_header@@ZUPTSDK_1.0", "T"),
+            ("zuptsdk_encrypt_stream_pq@@ZUPTSDK_1.0", "T"),
+            ("zuptsdk_decrypt_stream_pq@@ZUPTSDK_1.0", "T"),
+            ("zuptsdk_encrypt_file_password@@ZUPTSDK_1.0", "T"),
+            ("zuptsdk_decrypt_file_password@@ZUPTSDK_1.0", "T"),
+            ("zuptsdk_encrypt_file_pq@@ZUPTSDK_1.0", "T"),
+            ("zuptsdk_decrypt_file_pq@@ZUPTSDK_1.0", "T"),
             ("zuptsdk_encrypt_pq_v2@@ZUPTSDK_2.0", "T"),
             ("zuptsdk_decrypt_pq_v2@@ZUPTSDK_2.0", "T"),
+            ("zuptsdk_stream_pq_init_encrypt@@ZUPTSDK_2.0", "T"),
+            ("zuptsdk_stream_pq_init_decrypt@@ZUPTSDK_2.0", "T"),
+            ("zuptsdk_stream_chunk_encrypt@@ZUPTSDK_2.0", "T"),
+            ("zuptsdk_stream_chunk_decrypt@@ZUPTSDK_2.0", "T"),
+            ("zuptsdk_stream_rekey@@ZUPTSDK_2.0", "T"),
+            ("zuptsdk_stream_state_destroy@@ZUPTSDK_2.0", "T"),
+            ("zuptsdk_encrypt_pq_fs@@ZUPTSDK_2.0", "T"),
             ("zuptsdk_easy_derive_key@@ZUPTSDK_2.1", "T"),
             ("zuptsdk_easy_random_salt@@ZUPTSDK_2.1", "T"),
             ("zuptsdk_easy_encrypt_field@@ZUPTSDK_2.1", "T"),
@@ -186,7 +202,7 @@ def check_fields(library: Path) -> None:
         }
     )
     check_elf(library, "libvuptsdk-fields-preview.so.0", expected, parents)
-    print("PASS: field preview SONAME, fifty-two versioned exports and version inheritance")
+    print("PASS: field preview SONAME, sixty-eight versioned exports and version inheritance")
 
 
 if __name__ == "__main__":

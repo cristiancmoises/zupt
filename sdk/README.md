@@ -279,12 +279,68 @@ same codes. Only the XChaCha20-Poly1305 suite is supported; suite 2 returns
 `-13`. A public key handle returns `-6`. `zuptsdk_encrypt_pq_v2` returns
 `-13`: new recipient data is written only for native ML-KEM-1024 keys.
 
+Version 1 envelopes have a 1,312-byte header without the context block. The
+hybrid secret alone keys the AEAD, and associated data is bound only by the
+AEAD, so a mismatch returns `-7`. `zuptsdk_decrypt_pq` reads version 1 only;
+`zuptsdk_decrypt_pq_v2` and the easy reader accept both versions, as in
+2.0.3. Readers and error codes were compared with 2.0.3 across 32 mutation
+cases. `zuptsdk_encrypt_pq` takes the context first, as the 2.0.3 machine
+code and C++ binding do, and returns `-13`.
+
+`zuptsdk_inspect_header` reports unauthenticated header fields, following
+rules measured on 2.0.3. Input shorter than 8 bytes or without the `ZSDK`
+magic returns `-4` and leaves the output untouched. Otherwise the output is
+cleared and the version, mode and AEAD bytes are copied without validation.
+Password headers (mode 2) need 108 bytes for the Argon2id costs; recipient
+headers (mode 1) need 1,312 bytes for the fingerprint. A shorter header or
+another mode returns `-4` with those partial fields, as 2.0.3 did.
+
+The file variants store `header || ciphertext || tag` without a length
+prefix, as 2.0.3 did: `zuptsdk_encrypt_file_password` and
+`zuptsdk_decrypt_file_password` use the 108-byte password header and
+`zuptsdk_decrypt_file_pq` reads version 1 recipient files. Inputs are read
+from regular files of at most 64 MiB of plaintext plus the envelope.
+Outputs are created privately and atomically and never replace an existing
+entry, which returns `-3`; 2.0.3 created world-readable files and
+overwrote existing ones. `zuptsdk_encrypt_file_pq` returns `-13`. Files
+written by 2.0.3 decrypt in both directions where writing is supported.
+
+Security note on historical version 1 envelopes: the 2.0.3 version 1
+writer left uninitialized heap memory in header bytes 1152–1247, which
+are stored in clear. In observed envelopes of 1,000 bytes or more these
+bytes held process addresses. The reader accepts them because the AEAD
+authenticates the header, but such envelopes may disclose memory contents of
+the process that wrote them. Version 2 envelopes kept these bytes zero.
+
+The chunked stream readers follow the 2.0.3 construction recovered from its
+machine code. A 1,456-byte stream header is a version 2 recipient envelope
+around a 32-byte seed, opened with associated data
+`"ZUPTSDK-v2/stream-init|" || caller data`. HKDF-SHA3-256 expands the seed
+into a key and a 24-byte base nonce. Each chunk is `u32_le(len) || tag ||
+ciphertext || mac`; its nonce XORs the little-endian counter into the last
+eight base-nonce bytes, its associated data is the caller's data, the tag and
+the counter, and after every chunk the counter advances and the key is
+replaced. `zuptsdk_stream_rekey` replaces the key without advancing the
+counter. Failures leave the stream unchanged, bytes after a chunk are
+ignored, and a FINAL chunk closes it. Error codes match 2.0.3, including
+`-21` for a chunk shorter than 21 bytes, a value outside its error table.
+Chunk sequences of up to 70,000 bytes with explicit rekeys were compared
+with that runtime.
+
+`zuptsdk_decrypt_stream_pq` reads a version 1 envelope through callbacks
+in 4,096-byte requests up to the 64 MiB plaintext bound and makes a single
+write, including an empty one; 2.0.3 grew its requests with its buffer and
+crashed on null callbacks, which return `-1` here. The stream, callback and
+`zuptsdk_encrypt_pq_fs` writers return `-13` because they produce
+ML-KEM-768 envelopes. Chunk encryption therefore has no valid state and
+returns `-1`, as 2.0.3 did for a decryption state.
+
 Fields use canonical padded Base64 of a 24-byte nonce, XChaCha20-Poly1305
 ciphertext and a 16-byte tag. The reader accepts canonical fields written by
 the historical 2.1.5 runtime distributed as `libvuptsdk.so.2.0.3`.
 `make test-rust-sdk-fields` checks the wire vectors, shared-library ABI and a
-C caller with a custom allocator. Full SDK consumers also need the remaining
-historical exports.
+C caller with a custom allocator. The preview now provides all 68
+historical exports; writers that would produce ML-KEM-768 data return `-13`.
 
 ## Features
 

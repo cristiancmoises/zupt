@@ -9,12 +9,12 @@ use super::*;
 use crate::params::PasswordParams;
 use zupt_format::sdk_fields::{open_password, seal_password, PasswordBlobError, PasswordCosts};
 
-fn blob_error(err: PasswordBlobError) -> Error {
+pub(crate) fn blob_error(err: PasswordBlobError) -> Error {
     Error::new(err as i32, format!("SDK password envelope: {err:?}"))
 }
 
 /// Null associated data is valid only when empty; 2.0.3 dereferenced it.
-unsafe fn associated<'a>(aad: *const u8, len: usize) -> Result<&'a [u8]> {
+pub(crate) unsafe fn associated<'a>(aad: *const u8, len: usize) -> Result<&'a [u8]> {
     if aad.is_null() && len == 0 {
         Ok(&[])
     } else {
@@ -22,7 +22,7 @@ unsafe fn associated<'a>(aad: *const u8, len: usize) -> Result<&'a [u8]> {
     }
 }
 
-unsafe fn password<'a>(buf: *const Secure) -> Result<&'a [u8]> {
+pub(crate) unsafe fn password<'a>(buf: *const Secure) -> Result<&'a [u8]> {
     buf.as_ref()
         .map(Secure::as_slice)
         .ok_or_else(|| invalid("null password buffer"))

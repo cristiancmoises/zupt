@@ -100,8 +100,13 @@ functions, the two `easy_*_password` buffer functions, `zuptsdk_easy_derive_key`
 `zuptsdk_free`, `zuptsdk_set_allocator`, the three `zuptsdk_pubkey_*`
 serialization/fingerprint functions, `zuptsdk_pubkey_destroy`,
 `zuptsdk_constant_time_compare` and eight functions for generating, saving,
-loading, deriving and destroying recipient keys. The preview has 32 exports,
+loading, deriving and destroying recipient keys. The preview provides all
+68 exports of the historical library with their original symbol versions,
 including context creation, destruction and thread-local error details.
+Writers that would produce ML-KEM-768 data (`zuptsdk_encrypt_pq`,
+`zuptsdk_encrypt_pq_v2`, `zuptsdk_encrypt_pq_fs`, `zuptsdk_encrypt_file_pq`,
+`zuptsdk_encrypt_stream_pq` and `zuptsdk_stream_pq_init_encrypt`) return -13;
+chunk encryption therefore has no valid state and returns -1.
 `zuptsdk_version_string` returns
 `0.0.0-rust-preview`, `zuptsdk_strerror` returns the historical SDK error
 descriptions, and `zuptsdk_secure_zero` wipes a caller-owned mutable buffer.
@@ -136,9 +141,10 @@ before the first NUL. Both output slots remain unchanged on error.
 The `zuptsdk_easy_decrypt` compatibility path opens historical ZKEY v1 recipient keys
 and ZSDK v2 XChaCha20-Poly1305 buffers. It does not create legacy recipient
 keys or ciphertext, or change the CLI ML-KEM-1024 default. Historical v1
-headers and the AES-SIV suite remain unsupported. The preview limits plaintext
+headers are read; the v2 suite 2 remains unsupported (-13). The preview limits plaintext
 to 64 MiB, rejecting larger buffers with -15 before key I/O or cryptographic
-work. Authentication failures use the generic -7 result. Successful payloads
+work. Context and commitment failures return -8 and other authentication
+failures -7, matching 2.0.3. Successful payloads
 use the paired SDK allocator; both output slots stay unchanged on error.
 The archive wrapper continues to require an exactly 32-byte wrapped key.
 
@@ -252,7 +258,24 @@ and exercises key generation, private save/load, public derivation and a
 legacy fingerprint through the loaded library. On x86-64 Linux,
 `make test-rust-sdk-fields` compares the exported Rust comparator with the
 generated Jasmin routine for equal 32-byte MACs and all single-byte changes
-to a fixed MAC. This preview does not establish the full SDK's remaining APIs.
+to a fixed MAC.
+
+The lower-level readers, `zuptsdk_inspect_header`, the detached password
+envelope, the file variants and both stream forms must match the
+digest-pinned 2.0.3 runtime. Require bidirectional detached password
+envelopes with associated data; v1 and v2 recipient reads with associated
+data and both forward-secrecy flags, including v1 headers whose reserved
+bytes hold the historical writer's uninitialized memory; identical error
+codes across header, commitment, context and payload mutations; the measured
+`inspect_header` boundaries; historical file restoration with private
+create-new output; and chunk streams with explicit rekeys, length-field
+boundaries, unchanged state after failure and FINAL closure. Pin the stream
+key schedule with independent HMAC-SHA3-256 vectors. Run
+`tests/full_sdk_lowlevel_contract.py --candidate "$RUST_FIELD_LIBRARY"` in the
+independent SDK repository, optionally with `--work-dir` naming a new private
+directory. It compares each result with the pinned runtime and asserts the
+deliberate differences it lists. `tests/full_sdk_pq_read_contract.py` expects
+the same -8 and -7 classes as the pinned runtime.
 
 Acceptance commands in that repository:
 

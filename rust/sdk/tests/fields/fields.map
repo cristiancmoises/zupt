@@ -13,6 +13,11 @@ ZUPTSDK_1.0 {
             zuptsdk_build_info; zuptsdk_password_params_create;
             zuptsdk_password_params_set_custom; zuptsdk_password_params_destroy;
             zuptsdk_encrypt_password; zuptsdk_decrypt_password;
+            zuptsdk_encrypt_pq; zuptsdk_decrypt_pq;
+            zuptsdk_inspect_header;
+            zuptsdk_encrypt_stream_pq; zuptsdk_decrypt_stream_pq;
+            zuptsdk_encrypt_file_password; zuptsdk_decrypt_file_password;
+            zuptsdk_encrypt_file_pq; zuptsdk_decrypt_file_pq;
             zuptsdk_keypair_generate; zuptsdk_keypair_save_public; zuptsdk_keypair_save_private;
             zuptsdk_keypair_destroy; zuptsdk_pubkey_load; zuptsdk_privkey_load;
             zuptsdk_privkey_get_public; zuptsdk_privkey_destroy;
@@ -20,6 +25,10 @@ ZUPTSDK_1.0 {
 };
 ZUPTSDK_2.0 {
     global: zuptsdk_encrypt_pq_v2; zuptsdk_decrypt_pq_v2;
+            zuptsdk_stream_pq_init_encrypt; zuptsdk_stream_pq_init_decrypt;
+            zuptsdk_stream_chunk_encrypt; zuptsdk_stream_chunk_decrypt;
+            zuptsdk_stream_rekey; zuptsdk_stream_state_destroy;
+            zuptsdk_encrypt_pq_fs;
 } ZUPTSDK_1.0;
 ZUPTSDK_2.1 {
     global: zuptsdk_easy_encrypt_field; zuptsdk_easy_decrypt_field;

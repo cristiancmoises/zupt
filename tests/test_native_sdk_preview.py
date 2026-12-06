@@ -302,9 +302,90 @@ def exercise(library: Path, work: Path) -> None:
     assert bytes(plain[: plain_len.value]) == b"abc"
     free(plain)
     secure_destroy(secret)
+    secret_file = handle()
+    assert secure_copy(b"file-pw", 7, c.byref(secret_file)) == 0
     # Historical ML-KEM-768 recipient envelopes are read, never written.
     encrypt_v2 = bind("encrypt_pq_v2", c.c_int, *([handle] * 2), c.c_int, c.c_int)
     assert encrypt_v2(None, None, 1, 0) == -13
+    encrypt_v1 = bind("encrypt_pq", c.c_int, handle, handle)
+    assert encrypt_v1(None, None) == -13
+
+    class HeaderInfo(c.Structure):
+        _fields_ = [
+            ("version", c.c_int),
+            ("mode", c.c_int),
+            ("aead", c.c_int),
+            ("memory", c.c_uint32),
+            ("passes", c.c_uint32),
+            ("lanes", c.c_uint32),
+            ("fingerprint", c.c_ubyte * 32),
+        ]
+
+    inspect = bind("inspect_header", c.c_int, c.c_char_p, c.c_size_t, c.c_void_p)
+    info = HeaderInfo(-7, -7, -7, 7, 7, 7)
+    assert inspect(header[:7], 7, c.byref(info)) == -4 and info.mode == -7
+    assert inspect(header, len(header), c.byref(info)) == 0
+    assert (info.version, info.mode, info.aead) == (1, 2, 1)
+    assert (info.memory, info.passes, info.lanes) == (19456, 2, 1)
+    assert inspect(header[:107], 107, c.byref(info)) == -4 and info.memory == 0
+    assert inspect(header, len(header), None) == -1
+
+    enc_file = bind(
+        "encrypt_file_password",
+        c.c_int,
+        handle,
+        handle,
+        handle,
+        c.c_char_p,
+        c.c_char_p,
+        c.c_char_p,
+        c.c_size_t,
+    )
+    dec_file = bind(
+        "decrypt_file_password",
+        c.c_int,
+        handle,
+        handle,
+        c.c_char_p,
+        c.c_char_p,
+        c.c_char_p,
+        c.c_size_t,
+    )
+    source, sealed_file, restored = (work / n for n in ("in.bin", "in.zsdk", "out.bin"))
+    source.write_bytes(bytes(range(256)) * 20)
+    paths = [os.fsencode(x) for x in (source, sealed_file, restored)]
+    assert enc_file(None, secret_file, params, paths[0], paths[1], b"AD", 2) == 0
+    assert sealed_file.stat().st_size == 108 + 5120 + 16
+    assert dec_file(None, secret_file, paths[1], paths[2], b"AD", 2) == 0
+    assert restored.read_bytes() == source.read_bytes()
+    # Unlike 2.0.3, an existing output is preserved rather than replaced.
+    assert dec_file(None, secret_file, paths[1], paths[2], b"AD", 2) == -3
+    assert bind("encrypt_file_pq", c.c_int, handle, handle)(None, None) == -13
+
+    # Stream and callback writers need ML-KEM-768; their readers need 2.0.3
+    # input and are compared with that runtime outside this test.
+    assert bind("stream_pq_init_encrypt", c.c_int, handle, handle)(None, None) == -13
+    assert bind("encrypt_stream_pq", c.c_int, handle, handle)(None, None) == -13
+    assert bind("encrypt_pq_fs", c.c_int, handle, handle)(None, None) == -13
+    assert bind("stream_chunk_encrypt", c.c_int, handle, c.c_int)(None, 0) == -1
+    assert bind("stream_rekey", c.c_int, handle)(None) == -1
+    bind("stream_state_destroy", None, handle)(None)
+    state = handle(0x1000)
+    init_stream = bind(
+        "stream_pq_init_decrypt",
+        c.c_int,
+        handle,
+        handle,
+        c.c_char_p,
+        c.c_size_t,
+        c.c_char_p,
+        c.c_size_t,
+        slot,
+    )
+    assert init_stream(None, None, b"x", 1, None, 0, c.byref(state)) == -1
+    assert state.value == 0x1000
+    decrypt_cb = bind("decrypt_stream_pq", c.c_int, *([handle] * 6))
+    assert decrypt_cb(None, None, None, None, None, None) == -1
     params_destroy(params)
     params_destroy(None)
 

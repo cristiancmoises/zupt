@@ -24,6 +24,8 @@ mod archive;
 #[cfg(feature = "full-sdk-fields")]
 mod fields;
 mod files;
+#[cfg(all(feature = "full-sdk-fields", not(feature = "libvuptsdk-base")))]
+mod inspect;
 mod keys;
 mod memory;
 #[cfg(all(feature = "full-sdk-fields", not(feature = "libvuptsdk-base")))]
@@ -35,6 +37,8 @@ mod password;
 #[cfg(all(feature = "full-sdk-fields", not(feature = "libvuptsdk-base")))]
 mod recipient_v2;
 mod stage;
+#[cfg(all(feature = "full-sdk-fields", not(feature = "libvuptsdk-base")))]
+mod stream;
 use api::{Ctx, Options};
 use keys::Key;
 use memory::{destroy, out_handle, Secure};
