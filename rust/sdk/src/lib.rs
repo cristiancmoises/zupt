@@ -30,6 +30,10 @@ mod memory;
 mod metrics;
 #[cfg(all(feature = "full-sdk-fields", not(feature = "libvuptsdk-base")))]
 mod params;
+#[cfg(all(feature = "full-sdk-fields", not(feature = "libvuptsdk-base")))]
+mod password;
+#[cfg(all(feature = "full-sdk-fields", not(feature = "libvuptsdk-base")))]
+mod recipient_v2;
 mod stage;
 use api::{Ctx, Options};
 use keys::Key;

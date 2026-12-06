@@ -9,7 +9,10 @@ use zeroize::{Zeroize, Zeroizing};
 
 mod password_blob;
 pub mod recipient;
-pub use password_blob::{decrypt_password, encrypt_password, PasswordBlobError};
+pub use password_blob::{
+    decrypt_password, encrypt_password, open_password, seal_password, PasswordBlobError,
+    PasswordCosts, PASSWORD_HEADER_LEN,
+};
 
 const NONCE: usize = 24;
 const TAG: usize = 16;

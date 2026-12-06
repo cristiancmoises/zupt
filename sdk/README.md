@@ -254,6 +254,31 @@ types and checked against that runtime. An unknown preset is rejected
 before allocation. `zuptsdk_build_info` keeps the historical layout but
 describes this Rust preview's primitives instead of the 2.1.5 C runtime.
 
+`zuptsdk_encrypt_password` and `zuptsdk_decrypt_password` produce and read
+the detached form of the easy password envelope: a 108-byte header and
+`ciphertext || tag`. The AEAD covers the caller's associated data followed
+by the header; with empty associated data and the MODERATE preset the
+result is the easy blob without its length prefix. A null parameter handle
+selects MODERATE and a null context is accepted. Plaintext must be non-null
+even when empty, and null associated data is accepted only with length 0
+(2.0.3 crashed otherwise). Writers are held to the reader's cost bounds of
+19,456–262,144 KiB, two or three passes and 1–16 lanes, so the SENSITIVE
+preset is rejected with `-1` rather than producing an envelope this reader
+refuses. Envelopes interoperate with the 2.0.3 runtime in both directions.
+
+`zuptsdk_decrypt_pq_v2` reads the detached 2.0.3 recipient envelope: a
+1,408-byte header and `ciphertext || tag` for a historical ML-KEM-768/X25519
+private key. The header context hashes `[1, 2, aead, flag]` and the caller's
+associated data, and the AEAD covers that data followed by the header. Both
+values of the forward-secrecy flag are read; in 2.0.3 the flag only changes
+this domain separation. A request with any other nonzero flag was stored as
+1 but derived with the raw value, so 2.0.3 itself cannot open such envelopes,
+and neither can this reader. Context and commitment failures return `-8` and
+other envelope failures `-7`, as in 2.0.3; the easy reader now reports the
+same codes. Only the XChaCha20-Poly1305 suite is supported; suite 2 returns
+`-13`. A public key handle returns `-6`. `zuptsdk_encrypt_pq_v2` returns
+`-13`: new recipient data is written only for native ML-KEM-1024 keys.
+
 Fields use canonical padded Base64 of a 24-byte nonce, XChaCha20-Poly1305
 ciphertext and a 16-byte tag. The reader accepts canonical fields written by
 the historical 2.1.5 runtime distributed as `libvuptsdk.so.2.0.3`.

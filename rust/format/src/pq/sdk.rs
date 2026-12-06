@@ -75,10 +75,13 @@ pub fn legacy_public_fingerprint(raw: &[u8; LEGACY_SDK_PUBLIC_BYTES]) -> [u8; 32
         .into()
 }
 
-fn recipient_context(key: &RecipientKey) -> [u8; 96] {
+/// The 2.0.3 runtime hashes `[1, 2, aead, forward-secrecy flag]` and the
+/// caller's associated data into this context. The flag changes only this
+/// domain separation; no additional key agreement takes place.
+fn recipient_context(key: &RecipientKey, flag: u8, aad: &[u8]) -> [u8; 96] {
     let mut suite = [0; 64];
     suite[..23].copy_from_slice(b"ZUPTSDK-v2/hpke-context");
-    suite[23..27].copy_from_slice(&[1, 2, 1, 0]);
+    suite[23..27].copy_from_slice(&[1, 2, 1, flag]);
     let mut context = [0; 96];
     context[..32].copy_from_slice(&Sha3_256::digest(suite));
     let public = &key.bytes[key.mode.header_len()..key.mode.public_end()];
@@ -87,7 +90,7 @@ fn recipient_context(key: &RecipientKey) -> [u8; 96] {
             .try_into()
             .expect("fixed historical recipient public key length"),
     ));
-    context[64..].copy_from_slice(&Sha3_256::digest([]));
+    context[64..].copy_from_slice(&Sha3_256::digest(aad));
     context
 }
 
@@ -109,6 +112,16 @@ fn wrap_keys(
 }
 
 pub(super) fn encapsulate(key: &RecipientKey) -> io::Result<(Zeroizing<[u8; 64]>, Vec<u8>)> {
+    encapsulate_with(key, 0, &[])
+}
+
+/// Archives always use flag 0 without associated data. Tests also build the
+/// flagged, data-bound buffer envelopes that the 2.0.3 runtime wrote.
+fn encapsulate_with(
+    key: &RecipientKey,
+    flag: u8,
+    aad: &[u8],
+) -> io::Result<(Zeroizing<[u8; 64]>, Vec<u8>)> {
     let mut entropy = open_entropy()?;
     let mut coins = Zeroizing::new(B32::default());
     entropy.read_exact(coins.as_mut_slice())?;
@@ -124,7 +137,8 @@ pub(super) fn encapsulate(key: &RecipientKey) -> io::Result<(Zeroizing<[u8; 64]>
     envelope[5..PREFIX].copy_from_slice(&(SDK_HEADER as u32).to_le_bytes());
     let (header, out) = envelope[PREFIX..].split_at_mut(SDK_HEADER);
     header[..8].copy_from_slice(SUITE);
-    let context = recipient_context(key);
+    header[7] = flag;
+    let context = recipient_context(key, flag, aad);
     header[FINGERPRINT].copy_from_slice(&context[32..64]);
     entropy.read_exact(&mut header[NONCE])?;
     header[CT].copy_from_slice(&ct);
@@ -138,7 +152,11 @@ pub(super) fn encapsulate(key: &RecipientKey) -> io::Result<(Zeroizing<[u8; 64]>
     let nonce = (&header[NONCE]).try_into().expect("SDK nonce length");
     let tag = wrap
         .cipher
-        .encrypt_inout_detached(nonce, header, session.as_mut_slice().into())
+        .encrypt_inout_detached(
+            nonce,
+            &[aad, &*header].concat(),
+            session.as_mut_slice().into(),
+        )
         .map_err(|_| invalid("SDK session encryption failed"))?;
     out[..WRAPPED].copy_from_slice(session.as_slice());
     out[WRAPPED..].copy_from_slice(&tag);
@@ -147,31 +165,69 @@ pub(super) fn encapsulate(key: &RecipientKey) -> io::Result<(Zeroizing<[u8; 64]>
 
 // The archive and easy SDK share the same authenticated v2 recipient header.
 fn reader_keys(key: &RecipientKey, header: &[u8]) -> io::Result<WrapKeys> {
-    let context = recipient_context(key);
-    if &header[..8] != SUITE
-        || header[RESERVED].iter().any(|&x| x != 0)
-        || header[FINGERPRINT] != context[32..64]
-        || header[CONTEXT] != context
-    {
-        return Err(
-            crate::ArchiveError::RecipientAuthentication("invalid SDK recipient envelope").into(),
-        );
+    if &header[..8] != SUITE {
+        return Err(envelope_error());
+    }
+    sdk_reader_keys(key, header, &[]).map_err(|err| match err {
+        SdkKeyError::Envelope | SdkKeyError::Commitment => envelope_error(),
+        SdkKeyError::Key(err) => err,
+    })
+}
+
+fn envelope_error() -> io::Error {
+    crate::ArchiveError::RecipientAuthentication("invalid SDK recipient envelope").into()
+}
+
+/// Failure classes the 2.0.3 runtime reports as -7 and -8 respectively.
+pub(super) enum SdkKeyError {
+    Envelope,
+    Commitment,
+    Key(io::Error),
+}
+
+/// Buffer envelopes may also carry the forward-secrecy flag and caller data.
+/// Archive recipients stay on the fixed suite through `reader_keys`.
+fn sdk_reader_keys(key: &RecipientKey, header: &[u8], aad: &[u8]) -> Result<WrapKeys, SdkKeyError> {
+    let flag = header[7];
+    if header[..7] != SUITE[..7] {
+        return Err(SdkKeyError::Envelope);
+    }
+    if flag > 1 {
+        return Err(SdkKeyError::Commitment);
+    }
+    let context = recipient_context(key, flag, aad);
+    if header[RESERVED].iter().any(|&x| x != 0) || header[FINGERPRINT] != context[32..64] {
+        return Err(SdkKeyError::Envelope);
+    }
+    if header[CONTEXT] != context {
+        return Err(SdkKeyError::Commitment);
     }
     let ct = (&header[CT]).try_into().expect("SDK KEM ciphertext length");
-    let shared = kem_decapsulate(key, ct)?;
+    let shared = kem_decapsulate(key, ct).map_err(SdkKeyError::Key)?;
     let peer = PublicKey::from(*x_bytes(&header[EPHEMERAL]));
     let dh = key.x_private().diffie_hellman(&peer);
-    let wrap = wrap_keys(&shared, &dh, header, &context)?;
+    let wrap = wrap_keys(&shared, &dh, header, &context).map_err(|_| SdkKeyError::Envelope)?;
     if !bool::from(wrap.commitment.as_slice().ct_eq(&header[COMMITMENT])) {
-        return Err(
-            crate::ArchiveError::RecipientAuthentication("invalid SDK recipient envelope").into(),
-        );
+        return Err(SdkKeyError::Commitment);
     }
     Ok(wrap)
 }
 
-fn open_payload(wrap: &WrapKeys, header: &[u8], sealed: &[u8], plain: &mut [u8]) -> io::Result<()> {
+/// The AEAD covers the caller's associated data followed by the header.
+fn open_payload(
+    wrap: &WrapKeys,
+    header: &[u8],
+    aad: &[u8],
+    sealed: &[u8],
+    plain: &mut [u8],
+) -> io::Result<()> {
     // Both callers validate the fixed tag length and the plaintext length first.
+    let mut associated = Vec::new();
+    associated
+        .try_reserve_exact(aad.len() + header.len())
+        .map_err(|_| invalid("SDK associated data allocation failed"))?;
+    associated.extend_from_slice(aad);
+    associated.extend_from_slice(header);
     let (ciphertext, tag) = sealed.split_at(plain.len());
     let nonce = (&header[NONCE]).try_into().expect("fixed SDK nonce");
     let input_output = chacha20poly1305::aead::inout::InOutBuf::new(ciphertext, plain)
@@ -179,7 +235,7 @@ fn open_payload(wrap: &WrapKeys, header: &[u8], sealed: &[u8], plain: &mut [u8])
     wrap.cipher
         .decrypt_inout_detached(
             nonce,
-            header,
+            &associated,
             input_output,
             tag.try_into().expect("fixed SDK tag"),
         )
@@ -199,7 +255,7 @@ pub(super) fn decapsulate(key: &RecipientKey, envelope: &[u8]) -> io::Result<Zer
     let (header, sealed) = envelope[PREFIX..].split_at(SDK_HEADER);
     let wrap = reader_keys(key, header)?;
     let mut session = Zeroizing::new([0; WRAPPED]);
-    open_payload(&wrap, header, sealed, session.as_mut_slice())?;
+    open_payload(&wrap, header, &[], sealed, session.as_mut_slice())?;
     Ok(crate::password::sdk_archive_keys(&session))
 }
 

@@ -250,6 +250,61 @@ def exercise(library: Path, work: Path) -> None:
     assert list(values) == [65536, 2, 4]
     assert params_set(params, 19455, 2, 1) == -1 and list(values) == [65536, 2, 4]
     assert params_set(params, 19456, 2, 1) == 0 and list(values) == [19456, 2, 1]
+    params = handle()
+    assert params_create(1, c.byref(params)) == 0
+    assert params_set(params, 19456, 2, 1) == 0
+    u8p = c.POINTER(c.c_ubyte)
+    encrypt_pw = bind(
+        "encrypt_password",
+        c.c_int,
+        handle,
+        handle,
+        handle,
+        c.c_char_p,
+        c.c_size_t,
+        c.c_char_p,
+        c.c_size_t,
+        c.POINTER(u8p),
+        c.POINTER(c.c_size_t),
+        c.POINTER(u8p),
+        c.POINTER(c.c_size_t),
+    )
+    decrypt_pw = bind(
+        "decrypt_password",
+        c.c_int,
+        handle,
+        handle,
+        c.c_char_p,
+        c.c_size_t,
+        c.c_char_p,
+        c.c_size_t,
+        c.c_char_p,
+        c.c_size_t,
+        c.POINTER(u8p),
+        c.POINTER(c.c_size_t),
+    )
+    free = bind("free", None, handle)
+    secret = handle()
+    assert secure_copy(b"pw\x00", 3, c.byref(secret)) == 0
+    head, head_len, sealed, sealed_len = u8p(), c.c_size_t(), u8p(), c.c_size_t()
+    args = (c.byref(head), c.byref(head_len), c.byref(sealed), c.byref(sealed_len))
+    assert encrypt_pw(None, secret, params, b"abc", 3, None, 2, *args) == -1
+    assert encrypt_pw(None, secret, params, b"abc", 3, b"AD", 2, *args) == 0
+    assert (head_len.value, sealed_len.value) == (108, 19)
+    header = bytes(head[: head_len.value])
+    body = bytes(sealed[: sealed_len.value])
+    free(head)
+    free(sealed)
+    plain, plain_len = u8p(), c.c_size_t()
+    out = (c.byref(plain), c.byref(plain_len))
+    assert decrypt_pw(None, secret, header, 108, body, 19, b"AE", 2, *out) == -5
+    assert decrypt_pw(None, secret, header, 108, body, 19, b"AD", 2, *out) == 0
+    assert bytes(plain[: plain_len.value]) == b"abc"
+    free(plain)
+    secure_destroy(secret)
+    # Historical ML-KEM-768 recipient envelopes are read, never written.
+    encrypt_v2 = bind("encrypt_pq_v2", c.c_int, *([handle] * 2), c.c_int, c.c_int)
+    assert encrypt_v2(None, None, 1, 0) == -13
     params_destroy(params)
     params_destroy(None)
 

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Read-only interop with the v2 XChaCha recipient blobs written by libvuptsdk 2.1.5.
-use super::{open_payload, reader_keys, RecipientKey, SDK_HEADER, TAG};
+use super::{open_payload, sdk_reader_keys, RecipientKey, SdkKeyError, SDK_HEADER, TAG};
 use crate::pq::Mode;
 use zeroize::Zeroizing;
 
@@ -13,6 +13,7 @@ pub enum LegacySdkReadError {
     Malformed = -4,
     BadKey = -6,
     Authentication = -7,
+    Commitment = -8,
     Version = -9,
     Unsupported = -13,
     TooLarge = -15,
@@ -33,6 +34,12 @@ impl<'a> LegacySdkBlob<'a> {
         let (header, sealed) = framed
             .split_at_checked(header_len)
             .ok_or(LegacySdkReadError::Malformed)?;
+        Self::detached(header, sealed)
+    }
+
+    /// A header and `ciphertext || tag` supplied separately, as by the
+    /// historical `zuptsdk_decrypt_pq_v2`.
+    pub fn detached(header: &'a [u8], sealed: &'a [u8]) -> Result<Self, LegacySdkReadError> {
         if sealed.len() > MAX_PLAINTEXT + TAG {
             return Err(LegacySdkReadError::TooLarge);
         }
@@ -42,6 +49,15 @@ impl<'a> LegacySdkBlob<'a> {
     pub fn decrypt(
         &self,
         private: &RecipientKey,
+    ) -> Result<Zeroizing<Vec<u8>>, LegacySdkReadError> {
+        self.decrypt_with_aad(private, &[])
+    }
+
+    /// The caller's associated data is bound through the header context.
+    pub fn decrypt_with_aad(
+        &self,
+        private: &RecipientKey,
+        aad: &[u8],
     ) -> Result<Zeroizing<Vec<u8>>, LegacySdkReadError> {
         let h = self.header;
         if h.len() < 8 || &h[..4] != b"ZSDK" {
@@ -64,13 +80,16 @@ impl<'a> LegacySdkBlob<'a> {
         if private.mode() != Mode::Sdk || private.bytes[5] != Mode::Sdk.role(true) {
             return Err(LegacySdkReadError::BadKey);
         }
-        let wrap = reader_keys(private, h).map_err(|_| LegacySdkReadError::Authentication)?;
+        let wrap = sdk_reader_keys(private, h, aad).map_err(|err| match err {
+            SdkKeyError::Commitment => LegacySdkReadError::Commitment,
+            SdkKeyError::Envelope | SdkKeyError::Key(_) => LegacySdkReadError::Authentication,
+        })?;
         let mut plain = Zeroizing::new(Vec::new());
         plain
             .try_reserve_exact(len)
             .map_err(|_| LegacySdkReadError::Allocation)?;
         plain.resize(len, 0);
-        open_payload(&wrap, h, self.sealed, &mut plain)
+        open_payload(&wrap, h, aad, self.sealed, &mut plain)
             .map_err(|_| LegacySdkReadError::Authentication)?;
         Ok(plain)
     }
@@ -78,7 +97,7 @@ impl<'a> LegacySdkBlob<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{NONCE, PREFIX};
+    use super::super::{encapsulate_with, reader_keys, NONCE, PREFIX};
     use super::*;
     use chacha20poly1305::AeadInOut;
 
@@ -135,6 +154,50 @@ mod tests {
         let mut longer = envelope;
         longer.push(0);
         assert!(private.decapsulate(&longer).is_err());
+    }
+
+    // The C 2.0.3 runtime wrote these flagged, data-bound envelopes; separate
+    // interop runs checked this reader against its output in both suites.
+    #[test]
+    fn detached_envelopes_bind_associated_data_and_flag() {
+        use LegacySdkReadError::{Authentication, Commitment};
+        let private = RecipientKey::generate(Mode::Sdk).unwrap();
+        let encoded = private.public_bytes().unwrap();
+        let public = RecipientKey::read(encoded.as_slice(), Mode::Sdk, false).unwrap();
+        for (flag, aad) in [(0, &b"AD"[..]), (1, &b""[..]), (1, &[7u8; 100][..])] {
+            let (_, envelope) = encapsulate_with(&public, flag, aad).unwrap();
+            let (header, sealed) = envelope[PREFIX..].split_at(SDK_HEADER);
+            let blob = LegacySdkBlob::detached(header, sealed).unwrap();
+            assert_eq!(blob.decrypt_with_aad(&private, aad).unwrap().len(), 32);
+            assert_eq!(
+                blob.decrypt_with_aad(&private, b"other").unwrap_err(),
+                Commitment
+            );
+            let mut changed = header.to_vec();
+            changed[7] ^= 1;
+            let blob = LegacySdkBlob::detached(&changed, sealed).unwrap();
+            assert_eq!(
+                blob.decrypt_with_aad(&private, aad).unwrap_err(),
+                Commitment
+            );
+            // 2.0.3 stored flag 1 for any nonzero request; 2 is never valid.
+            changed[7] = 2;
+            let blob = LegacySdkBlob::detached(&changed, sealed).unwrap();
+            assert_eq!(
+                blob.decrypt_with_aad(&private, aad).unwrap_err(),
+                Commitment
+            );
+            let mut changed = sealed.to_vec();
+            *changed.last_mut().unwrap() ^= 1;
+            let blob = LegacySdkBlob::detached(header, &changed).unwrap();
+            assert_eq!(
+                blob.decrypt_with_aad(&private, aad).unwrap_err(),
+                Authentication
+            );
+        }
+        // Archive recipients keep the fixed flag-0 suite.
+        let (_, envelope) = encapsulate_with(&public, 1, &[]).unwrap();
+        assert!(private.decapsulate(&envelope).is_err());
     }
 
     #[test]

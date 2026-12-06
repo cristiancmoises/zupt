@@ -12,12 +12,15 @@ ZUPTSDK_1.0 {
             zuptsdk_secure_buf_get; zuptsdk_secure_buf_destroy;
             zuptsdk_build_info; zuptsdk_password_params_create;
             zuptsdk_password_params_set_custom; zuptsdk_password_params_destroy;
+            zuptsdk_encrypt_password; zuptsdk_decrypt_password;
             zuptsdk_keypair_generate; zuptsdk_keypair_save_public; zuptsdk_keypair_save_private;
             zuptsdk_keypair_destroy; zuptsdk_pubkey_load; zuptsdk_privkey_load;
             zuptsdk_privkey_get_public; zuptsdk_privkey_destroy;
     local: *;
 };
-ZUPTSDK_2.0 {} ZUPTSDK_1.0;
+ZUPTSDK_2.0 {
+    global: zuptsdk_encrypt_pq_v2; zuptsdk_decrypt_pq_v2;
+} ZUPTSDK_1.0;
 ZUPTSDK_2.1 {
     global: zuptsdk_easy_encrypt_field; zuptsdk_easy_decrypt_field;
             zuptsdk_easy_derive_key; zuptsdk_easy_random_salt;

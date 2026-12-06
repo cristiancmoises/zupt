@@ -41,68 +41,113 @@ fn password_len(password: &[u8]) -> Result<(), PasswordBlobError> {
     }
 }
 
+/// Argon2id costs written to a password header.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PasswordCosts {
+    pub memory_kib: u32,
+    pub passes: u32,
+    pub lanes: u32,
+}
+
+impl PasswordCosts {
+    /// The historical MODERATE preset, also used by the easy writer.
+    pub const MODERATE: Self = Self {
+        memory_kib: WRITE_MEMORY_KIB,
+        passes: WRITE_PASSES,
+        lanes: WRITE_LANES,
+    };
+
+    /// Costs this reader accepts from an untrusted header. Writers are held
+    /// to the same bounds so that every envelope they produce stays readable.
+    fn readable(self) -> bool {
+        (19456..=WRITE_MEMORY_KIB).contains(&self.memory_kib)
+            && (2..=WRITE_PASSES).contains(&self.passes)
+            && (1..=16).contains(&self.lanes)
+    }
+}
+
+/// Header length of the detached password envelope.
+pub const PASSWORD_HEADER_LEN: usize = HEADER;
+
 fn keys(password: &[u8], header: &[u8; HEADER]) -> Result<WrapKeys, PasswordBlobError> {
     let word = |at| u32::from_le_bytes(header[at..at + 4].try_into().expect("fixed SDK header"));
-    let (memory, passes, lanes) = (word(8), word(12), word(16));
-    if !(19456..=WRITE_MEMORY_KIB).contains(&memory)
-        || !(2..=WRITE_PASSES).contains(&passes)
-        || !(1..=16).contains(&lanes)
-    {
+    let costs = PasswordCosts {
+        memory_kib: word(8),
+        passes: word(12),
+        lanes: word(16),
+    };
+    if !costs.readable() {
         return Err(PasswordBlobError::Malformed);
     }
-    let seed = argon2::derive_with_costs(password, &header[SALT], memory, passes, lanes)
-        .map_err(|_| PasswordBlobError::Crypto)?;
+    let seed = argon2::derive_with_costs(
+        password,
+        &header[SALT],
+        costs.memory_kib,
+        costs.passes,
+        costs.lanes,
+    )
+    .map_err(|_| PasswordBlobError::Crypto)?;
     let master = hkdf(b"ZUPTSDK-v1/password-mode", &[seed.as_slice()], &[]);
     Ok(WrapKeys::derive(&[master.as_slice()]))
 }
 
-pub fn encrypt_password(
+/// The AEAD covers the caller's associated data followed by the header,
+/// as the historical runtime arranged it.
+fn associated(aad: &[u8], header: &[u8; HEADER]) -> Result<Vec<u8>, PasswordBlobError> {
+    let mut joined = Vec::new();
+    joined
+        .try_reserve_exact(aad.len() + HEADER)
+        .map_err(|_| PasswordBlobError::Allocation)?;
+    joined.extend_from_slice(aad);
+    joined.extend_from_slice(header);
+    Ok(joined)
+}
+
+/// Encrypt into a detached 108-byte header and `ciphertext || tag`.
+pub fn seal_password(
     password: &[u8],
     plain: &[u8],
-) -> Result<Zeroizing<Vec<u8>>, PasswordBlobError> {
+    aad: &[u8],
+    costs: PasswordCosts,
+) -> Result<([u8; HEADER], Zeroizing<Vec<u8>>), PasswordBlobError> {
     password_len(password)?;
-    if plain.len() as u64 >= MESSAGE_LIMIT {
+    if plain.len() as u64 >= MESSAGE_LIMIT || !costs.readable() {
         return Err(PasswordBlobError::Argument);
     }
     let size = plain
         .len()
-        .checked_add(PREFIX + HEADER + TAG)
+        .checked_add(TAG)
         .ok_or(PasswordBlobError::Argument)?;
     let mut header = [0; HEADER];
     header[..8].copy_from_slice(b"ZSDK\x01\x02\x01\0");
-    header[8..12].copy_from_slice(&WRITE_MEMORY_KIB.to_le_bytes());
-    header[12..16].copy_from_slice(&WRITE_PASSES.to_le_bytes());
-    header[16..20].copy_from_slice(&WRITE_LANES.to_le_bytes());
+    header[8..12].copy_from_slice(&costs.memory_kib.to_le_bytes());
+    header[12..16].copy_from_slice(&costs.passes.to_le_bytes());
+    header[16..20].copy_from_slice(&costs.lanes.to_le_bytes());
     entropy::open()
         .and_then(|mut src| src.read_exact(&mut header[SALT.start..NONCE.end]))
         .map_err(|_| PasswordBlobError::Entropy)?;
     let wrap = keys(password, &header)?;
     header[COMMITMENT].copy_from_slice(wrap.commitment.as_slice());
-    let mut blob = buffer(size).map_err(|_| PasswordBlobError::Allocation)?;
-    blob[..PREFIX].copy_from_slice(&(HEADER as u32).to_le_bytes());
-    blob[PREFIX..PREFIX + HEADER].copy_from_slice(&header);
-    let (message, tag) = blob[PREFIX + HEADER..].split_at_mut(plain.len());
+    let associated = associated(aad, &header)?;
+    let mut sealed = buffer(size).map_err(|_| PasswordBlobError::Allocation)?;
+    let (message, tag) = sealed.split_at_mut(plain.len());
     message.copy_from_slice(plain);
     let nonce = (&header[NONCE]).try_into().expect("fixed SDK nonce");
     let mac = wrap
         .cipher
-        .encrypt_inout_detached(nonce, &header, message.into())
+        .encrypt_inout_detached(nonce, &associated, message.into())
         .map_err(|_| PasswordBlobError::Crypto)?;
     tag.copy_from_slice(&mac);
-    Ok(blob)
+    Ok((header, sealed))
 }
 
-pub fn decrypt_password(
+/// Decrypt a detached header and `ciphertext || tag`.
+pub fn open_password(
     password: &[u8],
-    blob: &[u8],
+    header: &[u8],
+    sealed: &[u8],
+    aad: &[u8],
 ) -> Result<Zeroizing<Vec<u8>>, PasswordBlobError> {
-    let (prefix, framed) = blob
-        .split_at_checked(PREFIX)
-        .ok_or(PasswordBlobError::Malformed)?;
-    let header_len = u32::from_le_bytes(prefix.try_into().expect("fixed SDK prefix")) as usize;
-    let (header, sealed) = framed
-        .split_at_checked(header_len)
-        .ok_or(PasswordBlobError::Malformed)?;
     password_len(password)?;
     let header: &[u8; HEADER] = header
         .try_into()
@@ -127,6 +172,7 @@ pub fn decrypt_password(
     if !bool::from(wrap.commitment.as_slice().ct_eq(&header[COMMITMENT])) {
         return Err(PasswordBlobError::Commitment);
     }
+    let associated = associated(aad, header)?;
     let mut plain = buffer(len).map_err(|_| PasswordBlobError::Allocation)?;
     let (ciphertext, tag) = sealed.split_at(len);
     plain.copy_from_slice(ciphertext);
@@ -134,12 +180,43 @@ pub fn decrypt_password(
     wrap.cipher
         .decrypt_inout_detached(
             nonce,
-            header,
+            &associated,
             plain.as_mut_slice().into(),
             tag.try_into().expect("fixed SDK tag"),
         )
         .map_err(|_| PasswordBlobError::Authentication)?;
     Ok(plain)
+}
+
+/// Easy writer framing: `u32 header length || header || ciphertext || tag`.
+pub fn encrypt_password(
+    password: &[u8],
+    plain: &[u8],
+) -> Result<Zeroizing<Vec<u8>>, PasswordBlobError> {
+    let (header, sealed) = seal_password(password, plain, &[], PasswordCosts::MODERATE)?;
+    let size = sealed
+        .len()
+        .checked_add(PREFIX + HEADER)
+        .ok_or(PasswordBlobError::Argument)?;
+    let mut blob = buffer(size).map_err(|_| PasswordBlobError::Allocation)?;
+    blob[..PREFIX].copy_from_slice(&(HEADER as u32).to_le_bytes());
+    blob[PREFIX..PREFIX + HEADER].copy_from_slice(&header);
+    blob[PREFIX + HEADER..].copy_from_slice(&sealed);
+    Ok(blob)
+}
+
+pub fn decrypt_password(
+    password: &[u8],
+    blob: &[u8],
+) -> Result<Zeroizing<Vec<u8>>, PasswordBlobError> {
+    let (prefix, framed) = blob
+        .split_at_checked(PREFIX)
+        .ok_or(PasswordBlobError::Malformed)?;
+    let header_len = u32::from_le_bytes(prefix.try_into().expect("fixed SDK prefix")) as usize;
+    let (header, sealed) = framed
+        .split_at_checked(header_len)
+        .ok_or(PasswordBlobError::Malformed)?;
+    open_password(password, header, sealed, &[])
 }
 
 #[cfg(test)]
@@ -249,6 +326,56 @@ mod tests {
             let mut changed = LOW_COST.to_vec();
             changed[pos] ^= 1;
             assert_eq!(decrypt_password(pw, &changed).unwrap_err(), err);
+        }
+    }
+
+    #[test]
+    fn detached_envelopes_bind_caller_data_and_costs() {
+        use PasswordBlobError::{Argument, Authentication, Malformed};
+        let pw = b"synthetic\xff";
+        let low = PasswordCosts {
+            memory_kib: 19456,
+            passes: 2,
+            lanes: 1,
+        };
+        let (header, sealed) = seal_password(pw, b"hello", b"AD", low).unwrap();
+        assert_eq!(&header[8..20], &[0, 0x4c, 0, 0, 2, 0, 0, 0, 1, 0, 0, 0]);
+        assert_eq!(sealed.len(), 5 + TAG);
+        assert_eq!(
+            &**open_password(pw, &header, &sealed, b"AD").unwrap(),
+            b"hello"
+        );
+        for aad in [&b""[..], b"AE", b"ADX"] {
+            assert_eq!(
+                open_password(pw, &header, &sealed, aad).unwrap_err(),
+                Authentication
+            );
+        }
+        assert_eq!(
+            open_password(pw, &header[..HEADER - 1], &sealed, b"AD").unwrap_err(),
+            Malformed
+        );
+        assert_eq!(
+            open_password(pw, &header, &sealed[..TAG - 1], b"AD").unwrap_err(),
+            Malformed
+        );
+        let (header, sealed) = seal_password(pw, b"", b"", low).unwrap();
+        assert_eq!(sealed.len(), TAG);
+        assert!(open_password(pw, &header, &sealed, b"").unwrap().is_empty());
+        for costs in [
+            PasswordCosts {
+                memory_kib: 19455,
+                ..low
+            },
+            PasswordCosts {
+                memory_kib: 1 << 20,
+                passes: 4,
+                lanes: 4,
+            },
+            PasswordCosts { passes: 1, ..low },
+            PasswordCosts { lanes: 17, ..low },
+        ] {
+            assert_eq!(seal_password(pw, b"x", b"", costs).unwrap_err(), Argument);
         }
     }
 }
