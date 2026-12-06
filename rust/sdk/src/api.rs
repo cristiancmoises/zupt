@@ -103,7 +103,13 @@ pub unsafe extern "C" fn zuptsdk_ctx_set_log_callback(
 ) -> i32 {
     guard(|| {
         let ctx = required_mut(ctx)?;
-        if !cfg!(feature = "libvuptsdk-base") && !(0..=3).contains(&level) {
+        // Both historical C runtimes store any level unchanged; only the
+        // in-tree ABI validates it.
+        let historical = cfg!(any(
+            feature = "libvuptsdk-base",
+            feature = "full-sdk-fields"
+        ));
+        if !historical && !(0..=3).contains(&level) {
             return Err(invalid("bad log level"));
         }
         ctx.log = cb;
@@ -333,5 +339,52 @@ mod tests {
         .join()
         .unwrap();
         assert_eq!(detail(), outer);
+    }
+
+    unsafe extern "C" fn progress(_: *mut c_void, _: u64, _: u64) -> i32 {
+        0
+    }
+    unsafe extern "C" fn log(_: *mut c_void, _: i32, _: *const c_char) {}
+
+    #[test]
+    fn callback_setters_store_any_historical_level_and_clear() {
+        let mut ctx = ptr::null_mut();
+        assert_eq!(unsafe { zuptsdk_ctx_create(&mut ctx) }, 0);
+        let marker = ptr::dangling_mut::<c_void>();
+        for level in [-1, 0, 3, 4, i32::MAX] {
+            assert_eq!(
+                unsafe { zuptsdk_ctx_set_log_callback(ctx, Some(log), level, marker) },
+                0
+            );
+            let stored = unsafe { &*ctx };
+            assert!(stored.log.is_some() && stored.level == level && stored.log_ud == marker);
+        }
+        assert_eq!(
+            unsafe { zuptsdk_ctx_set_progress_callback(ctx, Some(progress), marker) },
+            0
+        );
+        assert!(unsafe { &*ctx }.progress.is_some());
+        assert_eq!(
+            unsafe { zuptsdk_ctx_set_progress_callback(ctx, None, ptr::null_mut()) },
+            0
+        );
+        assert_eq!(
+            unsafe { zuptsdk_ctx_set_log_callback(ctx, None, 0, ptr::null_mut()) },
+            0
+        );
+        let cleared = unsafe { &*ctx };
+        assert!(cleared.progress.is_none() && cleared.log.is_none());
+        assert!(cleared.progress_ud.is_null() && cleared.log_ud.is_null());
+        unsafe { zuptsdk_ctx_destroy(ctx) };
+
+        assert_eq!(
+            unsafe { zuptsdk_ctx_set_log_callback(ptr::null_mut(), Some(log), 0, marker) },
+            -1
+        );
+        assert!(detail().starts_with(b"[Invalid argument]"));
+        assert_eq!(
+            unsafe { zuptsdk_ctx_set_progress_callback(ptr::null_mut(), None, marker) },
+            -1
+        );
     }
 }

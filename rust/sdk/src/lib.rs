@@ -26,6 +26,10 @@ mod fields;
 mod files;
 mod keys;
 mod memory;
+#[cfg(all(feature = "full-sdk-fields", not(feature = "libvuptsdk-base")))]
+mod metrics;
+#[cfg(all(feature = "full-sdk-fields", not(feature = "libvuptsdk-base")))]
+mod params;
 mod stage;
 use api::{Ctx, Options};
 use keys::Key;
@@ -173,14 +177,21 @@ pub extern "C" fn zuptsdk_implementation() -> *const c_char {
 #[no_mangle]
 pub extern "C" fn zuptsdk_version_check(major: i32, minor: i32, patch: i32) -> i32 {
     guard(|| {
+        // The incomplete full-SDK preview must not satisfy callers that
+        // require any released full SDK, so it checks against 0.0.0 like
+        // its version string.
         let version = if cfg!(feature = "libvuptsdk-base") {
             (2, 1, 0)
+        } else if cfg!(feature = "full-sdk-fields") {
+            (0, 0, 0)
         } else {
             (1, 0, 0)
         };
         if (major, minor, patch) > version {
             let detail = if cfg!(feature = "libvuptsdk-base") {
                 "requested version exceeds 2.1.0"
+            } else if cfg!(feature = "full-sdk-fields") {
+                "requested version exceeds 0.0.0-rust-preview"
             } else {
                 "requested version exceeds 1.0.0"
             };

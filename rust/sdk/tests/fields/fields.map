@@ -2,10 +2,16 @@
 ZUPTSDK_1.0 {
     global: zuptsdk_free; zuptsdk_set_allocator;
             zuptsdk_ctx_create; zuptsdk_ctx_destroy; zuptsdk_last_error_detail;
+            zuptsdk_ctx_set_progress_callback; zuptsdk_ctx_set_log_callback;
             zuptsdk_strerror; zuptsdk_version_string; zuptsdk_secure_zero;
             zuptsdk_pubkey_from_bytes; zuptsdk_pubkey_to_bytes;
             zuptsdk_pubkey_fingerprint; zuptsdk_pubkey_destroy;
             zuptsdk_constant_time_compare;
+            zuptsdk_version_check;
+            zuptsdk_secure_buf_create; zuptsdk_secure_buf_from_data;
+            zuptsdk_secure_buf_get; zuptsdk_secure_buf_destroy;
+            zuptsdk_build_info; zuptsdk_password_params_create;
+            zuptsdk_password_params_set_custom; zuptsdk_password_params_destroy;
             zuptsdk_keypair_generate; zuptsdk_keypair_save_public; zuptsdk_keypair_save_private;
             zuptsdk_keypair_destroy; zuptsdk_pubkey_load; zuptsdk_privkey_load;
             zuptsdk_privkey_get_public; zuptsdk_privkey_destroy;
@@ -18,4 +24,7 @@ ZUPTSDK_2.1 {
             zuptsdk_easy_encrypt_password; zuptsdk_easy_decrypt_password;
             zuptsdk_easy_keygen; zuptsdk_easy_encrypt; zuptsdk_easy_decrypt;
             zuptsdk_easy_encrypt_file; zuptsdk_easy_decrypt_file;
+            zuptsdk_metrics_snapshot; zuptsdk_metrics_reset;
+            zuptsdk_metrics_render_prometheus; zuptsdk_set_op_log;
+            zuptsdk__metrics_record;
 } ZUPTSDK_2.0;

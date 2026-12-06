@@ -35,6 +35,22 @@ int zuptsdk_pubkey_to_bytes(const zuptsdk_pubkey_t *pk, uint8_t *out, size_t cap
 int zuptsdk_pubkey_fingerprint(const zuptsdk_pubkey_t *pk, uint8_t *digest);
 int zuptsdk_constant_time_compare(const void *a, const void *b, size_t n);
 
+/* Signatures recovered from the 2.0.3 runtime's DWARF types. */
+typedef struct { uint32_t memory_kib, iterations, lanes; } password_params_t;
+int zuptsdk_password_params_create(int preset, password_params_t **out);
+int zuptsdk_password_params_set_custom(password_params_t *p, uint32_t m, uint32_t t, uint32_t l);
+void zuptsdk_password_params_destroy(password_params_t *p);
+const char *zuptsdk_build_info(void);
+
+/* Signatures from the public full SDK zuptsdk_metrics.h. */
+typedef struct { uint64_t v[14]; } metrics_t;
+typedef void (*op_log_fn)(const char *op, int rc, size_t bytes, uint64_t ns, void *state);
+void zuptsdk_metrics_snapshot(metrics_t *out);
+void zuptsdk_metrics_reset(void);
+int zuptsdk_metrics_render_prometheus(char *buf, size_t size);
+void zuptsdk_set_op_log(op_log_fn cb, void *state);
+void zuptsdk__metrics_record(const char *op, int rc, size_t bytes, uint64_t ns);
+
 struct events { unsigned count; uint64_t done[2], total[2]; };
 
 static void progress(uint64_t done, uint64_t total, void *opaque) {
@@ -414,6 +430,130 @@ static int check_binding_helpers(void) {
     return memcmp(buf, expected, sizeof buf) != 0;
 }
 
+/* Historical 2.0.3 semantics: both allocations come from the caller's hooks,
+ * failures leave the slot unchanged and destroy wipes data and handle. */
+static int check_secure_buffers(struct tracker *t) {
+    zuptsdk_secure_buf_t *marker = (zuptsdk_secure_buf_t *)&marker, *buf = marker;
+    const uint8_t secret[] = "synthetic secret";
+    uint8_t *data = NULL;
+    size_t size = 0;
+    if (zuptsdk_version_check(0, 0, 0) || zuptsdk_version_check(2, 0, 3) != -15 ||
+        !strstr(zuptsdk_last_error_detail(), "0.0.0-rust-preview")) return 1;
+    if (zuptsdk_secure_buf_create(0, &buf) != -1 || buf != marker ||
+        zuptsdk_secure_buf_create(65537, &buf) != -1 || buf != marker ||
+        zuptsdk_secure_buf_from_data(NULL, 4, &buf) != -1 || buf != marker ||
+        zuptsdk_secure_buf_create(16, NULL) != -1) return 1;
+    t->deny = 1;
+    if (zuptsdk_secure_buf_from_data(secret, sizeof secret, &buf) != -2 || buf != marker ||
+        t->live[0] || t->live[1]) return 1;
+    t->deny = 0;
+    t->check_wipe = 1;
+    if (zuptsdk_secure_buf_from_data(secret, sizeof secret, &buf) || buf == marker ||
+        !t->live[0] || !t->live[1] ||
+        zuptsdk_secure_buf_get(buf, &data, &size) || size != sizeof secret ||
+        memcmp(data, secret, size) != 0) return 1;
+    uint8_t *saved = data;
+    if (zuptsdk_secure_buf_get(NULL, &data, &size) != -1 || data != saved ||
+        zuptsdk_secure_buf_get(buf, NULL, &size) != -1) return 1;
+    zuptsdk_secure_buf_destroy(buf);
+    zuptsdk_secure_buf_destroy(NULL);
+    t->check_wipe = 0;
+    return t->live[0] || t->live[1] || t->unwiped || t->unknown_frees;
+}
+
+static void count_log(void *state, zuptsdk_log_level_t level, const char *msg) {
+    (void)level; (void)msg;
+    ++*(unsigned *)state;
+}
+
+static int no_progress(void *state, uint64_t done, uint64_t total) {
+    (void)state; (void)done; (void)total;
+    return 0;
+}
+
+/* Historical 2.0.3 setters store any log level and reject only a null ctx. */
+static int check_callback_setters(struct tracker *t) {
+    zuptsdk_ctx_t *ctx = NULL;
+    zuptsdk_keypair_t *marker = (zuptsdk_keypair_t *)&marker, *pair = marker;
+    unsigned logs = 0;
+    if (zuptsdk_ctx_set_log_callback(NULL, count_log, ZUPTSDK_LOG_ERROR, &logs) != -1 ||
+        zuptsdk_ctx_set_progress_callback(NULL, no_progress, NULL) != -1 ||
+        zuptsdk_ctx_create(&ctx) || !ctx) return 1;
+    if (zuptsdk_ctx_set_log_callback(ctx, count_log, (zuptsdk_log_level_t)-1, &logs) ||
+        zuptsdk_ctx_set_log_callback(ctx, count_log, (zuptsdk_log_level_t)99, &logs) ||
+        zuptsdk_ctx_set_progress_callback(ctx, no_progress, NULL) ||
+        zuptsdk_ctx_set_progress_callback(ctx, NULL, NULL)) return 1;
+    t->deny = 1;
+    int rc = zuptsdk_keypair_generate(ctx, &pair);
+    t->deny = 0;
+    zuptsdk_ctx_destroy(ctx);
+    /* Measured on 2.0.3: this failure is not reported to the log callback. */
+    return rc != -2 || pair != marker || logs != 0 || t->live[0] || t->live[1];
+}
+
+static void count_ops(const char *op, int rc, size_t bytes, uint64_t ns, void *state) {
+    (void)op; (void)rc; (void)bytes; (void)ns;
+    ++*(unsigned *)state;
+}
+
+/* Expected values were measured on the historical 2.0.3 runtime. */
+static int check_metrics(void) {
+    const uint64_t expected[14] = {1, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 40, 0, 7};
+    unsigned ops = 0;
+    metrics_t m;
+    char text[1024], tiny[8];
+    zuptsdk_metrics_reset();
+    zuptsdk_set_op_log(count_ops, &ops);
+    zuptsdk__metrics_record("encrypt_pq", 0, 40, 3);
+    zuptsdk__metrics_record("decrypt_password", -7, 5, 4);
+    zuptsdk_set_op_log(NULL, NULL);
+    zuptsdk__metrics_record("unknown", 0, 0, 0);
+    zuptsdk_metrics_snapshot(&m);
+    zuptsdk_metrics_snapshot(NULL);
+    if (ops != 2 || memcmp(m.v, expected, sizeof expected) != 0) return 1;
+    int n = zuptsdk_metrics_render_prometheus(text, sizeof text);
+    if (n <= 0 || (size_t)n != strlen(text) ||
+        !strstr(text, "zuptsdk_encrypt_total{op=\"pq\"} 1\n") ||
+        !strstr(text, "zuptsdk_failures_total{type=\"mac\"} 1\n") ||
+        zuptsdk_metrics_render_prometheus(text, (size_t)n) != -1 ||
+        zuptsdk_metrics_render_prometheus(tiny, sizeof tiny) != -1 ||
+        strcmp(tiny, "# HELP ") != 0 ||
+        zuptsdk_metrics_render_prometheus(NULL, 0) != -1) return 1;
+    zuptsdk_metrics_reset();
+    zuptsdk_metrics_snapshot(&m);
+    for (size_t i = 0; i < 14; i++) if (m.v[i]) return 1;
+    return 0;
+}
+
+/* Values and failure ordering measured on the historical 2.0.3 runtime. */
+static int check_password_params(struct tracker *t) {
+    password_params_t *marker = (password_params_t *)&marker, *p = marker;
+    if (zuptsdk_password_params_create(0, &p) != -1 || p != marker ||
+        zuptsdk_password_params_create(4, &p) != -1 || p != marker ||
+        zuptsdk_password_params_create(1, NULL) != -1) return 1;
+    t->deny = 1;
+    int rc = zuptsdk_password_params_create(2, &p);
+    t->deny = 0;
+    if (rc != -2 || p != marker) return 1;
+    t->check_wipe = 1;
+    if (zuptsdk_password_params_create(3, &p) || p == marker || (void *)p != t->live[0] ||
+        p->memory_kib != 1048576 || p->iterations != 4 || p->lanes != 4 ||
+        zuptsdk_password_params_set_custom(p, 19455, 2, 1) != -1 ||
+        !strstr(zuptsdk_last_error_detail(), "below OWASP min 19456") ||
+        zuptsdk_password_params_set_custom(p, 19456, 1, 1) != -1 ||
+        zuptsdk_password_params_set_custom(p, 19456, 2, 0) != -1 ||
+        p->memory_kib != 1048576 ||
+        zuptsdk_password_params_set_custom(p, 19456, 2, 1) ||
+        p->memory_kib != 19456 || p->iterations != 2 || p->lanes != 1 ||
+        zuptsdk_password_params_set_custom(NULL, 19456, 2, 1) != -1) return 1;
+    zuptsdk_password_params_destroy(p);
+    zuptsdk_password_params_destroy(NULL);
+    t->check_wipe = 0;
+    const char *info = zuptsdk_build_info();
+    return t->live[0] || t->live[1] || t->unwiped || t->unknown_frees ||
+        !info || strncmp(info, "libvuptsdk 0.0.0-rust-preview\n", 30) != 0;
+}
+
 int main(void) {
     uint8_t key[32] = {0}, wrong[32] = {1};
     /* The field reader accepts canonical padding. The frozen empty vector
@@ -424,7 +564,9 @@ int main(void) {
     zuptsdk_allocator_t hooks = { allocate, release, resize, &t };
     if (zuptsdk_set_allocator(&hooks) != 0) return 1;
     if (check_context(&t) || check_binding_helpers() || check_key_lifecycle(&t) || check_serialized_public(&t) || check_recipient_reader_bounds() != 0 || check_native_recipient(&t) != 0 ||
-        check_password_blobs(&t) != 0) return 1;
+        check_password_blobs(&t) != 0 || check_secure_buffers(&t) != 0 ||
+        check_callback_setters(&t) != 0 || check_metrics() != 0 ||
+        check_password_params(&t) != 0) return 1;
     t.deny = 1;
     if (check_key_setup() != 0 || check_entropy_failure() != 0) return 1;
     if (zuptsdk_easy_encrypt_field(key, "synthetic", &encoded) != -2 || encoded != &marker) return 1;

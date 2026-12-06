@@ -184,6 +184,7 @@ pub unsafe extern "C" fn zuptsdk_secure_zero(buf: *mut c_void, len: usize) {
 }
 pub(super) struct Secure {
     allocation: NonNull<u8>,
+    allocation_len: usize,
     data: NonNull<u8>,
     len: usize,
 }
@@ -220,6 +221,7 @@ impl Secure {
         }
         Ok(Self {
             allocation: raw,
+            allocation_len,
             data,
             len,
         })
@@ -233,13 +235,30 @@ impl Drop for Secure {
         unsafe {
             zuptsdk_secure_zero(self.data.as_ptr().cast(), self.len);
             unlock_pages(self.data, self.len);
+            // Alignment slack never held caller data, but the complete
+            // allocation is returned to the caller's free hook wiped.
+            zuptsdk_secure_zero(self.allocation.as_ptr().cast(), self.allocation_len);
             zuptsdk_free(self.allocation.as_ptr().cast());
         }
     }
 }
 #[no_mangle]
 pub unsafe extern "C" fn zuptsdk_secure_buf_create(len: usize, out: *mut *mut Secure) -> i32 {
-    guard(|| out_handle(out, || Secure::new(len)))
+    guard(|| secure_out(out, || Secure::new(len)))
+}
+/// The full SDK leaves the caller's slot unchanged on failure, as the
+/// historical C runtime did; other profiles clear it first.
+unsafe fn secure_out(out: *mut *mut Secure, value: impl FnOnce() -> Result<Secure>) -> Result<()> {
+    if cfg!(feature = "full-sdk-fields") {
+        if out.is_null() {
+            return Err(invalid("null output pointer"));
+        }
+        let handle = create_handle(value()?)?;
+        out.write(handle);
+        Ok(())
+    } else {
+        out_handle(out, value)
+    }
 }
 #[no_mangle]
 pub unsafe extern "C" fn zuptsdk_secure_buf_from_data(
@@ -248,7 +267,7 @@ pub unsafe extern "C" fn zuptsdk_secure_buf_from_data(
     out: *mut *mut Secure,
 ) -> i32 {
     guard(|| {
-        out_handle(out, || {
+        secure_out(out, || {
             let data = bytes(data, len)?;
             let value = Secure::new(len)?;
             ptr::copy_nonoverlapping(data.as_ptr(), value.data.as_ptr(), len);
@@ -279,7 +298,10 @@ pub unsafe extern "C" fn zuptsdk_secure_buf_get(
 }
 #[no_mangle]
 pub unsafe extern "C" fn zuptsdk_secure_buf_destroy(buf: *mut Secure) {
-    destroy(buf)
+    #[cfg(feature = "full-sdk-fields")]
+    destroy_wiped(buf);
+    #[cfg(not(feature = "full-sdk-fields"))]
+    destroy(buf);
 }
 
 #[cfg(test)]
@@ -299,6 +321,59 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "full-sdk-fields")]
+    fn full_sdk_secure_buffers_preserve_failed_outputs_and_round_trip() {
+        let marker = ptr::dangling_mut::<Secure>();
+        let mut output = marker;
+        assert_eq!(unsafe { zuptsdk_secure_buf_create(0, &mut output) }, -1);
+        assert_eq!(unsafe { zuptsdk_secure_buf_create(65537, &mut output) }, -1);
+        assert_eq!(
+            unsafe { zuptsdk_secure_buf_from_data(ptr::null(), 1, &mut output) },
+            -1
+        );
+        let source = *b"secret";
+        assert_eq!(
+            unsafe { zuptsdk_secure_buf_from_data(source.as_ptr(), 0, &mut output) },
+            -1
+        );
+        assert_eq!(output, marker);
+        assert_eq!(unsafe { zuptsdk_secure_buf_create(1, ptr::null_mut()) }, -1);
+
+        assert_eq!(
+            unsafe { zuptsdk_secure_buf_from_data(source.as_ptr(), source.len(), &mut output) },
+            0
+        );
+        assert!(!output.is_null() && output != marker);
+        let mut data = ptr::null_mut();
+        let mut len = 0;
+        assert_eq!(
+            unsafe { zuptsdk_secure_buf_get(output, &mut data, &mut len) },
+            0
+        );
+        assert_eq!(unsafe { slice::from_raw_parts(data, len) }, &source);
+        let (unchanged_data, unchanged_len) = (data, len);
+        assert_eq!(
+            unsafe { zuptsdk_secure_buf_get(ptr::null_mut(), &mut data, &mut len) },
+            -1
+        );
+        assert_eq!((data, len), (unchanged_data, unchanged_len));
+        unsafe { zuptsdk_secure_buf_destroy(output) };
+        unsafe { zuptsdk_secure_buf_destroy(ptr::null_mut()) };
+
+        assert_eq!(unsafe { zuptsdk_secure_buf_create(65536, &mut output) }, 0);
+        assert_eq!(
+            unsafe { zuptsdk_secure_buf_get(output, &mut data, &mut len) },
+            0
+        );
+        assert_eq!(len, 65536);
+        assert!(unsafe { slice::from_raw_parts(data, len) }
+            .iter()
+            .all(|&b| b == 0));
+        unsafe { zuptsdk_secure_buf_destroy(output) };
+    }
+
+    #[test]
+    #[cfg(not(feature = "full-sdk-fields"))]
     fn invalid_secure_buffer_requests_clear_outputs() {
         let mut output = ptr::dangling_mut::<Secure>();
         assert_eq!(unsafe { zuptsdk_secure_buf_create(0, &mut output) }, -1);

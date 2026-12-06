@@ -212,6 +212,48 @@ returns 0 for equal bytes and 1 for unequal bytes. Empty ranges compare equal,
 including null pointers. For nonempty ranges a null pointer or a length above
 `isize::MAX` returns 1 without reading either range.
 
+`zuptsdk_secure_buf_create`, `zuptsdk_secure_buf_from_data`,
+`zuptsdk_secure_buf_get` and `zuptsdk_secure_buf_destroy` keep the
+historical 1–65,536-byte limit and `ZUPTSDK_1.0` symbol versions. Both the
+handle and its page-aligned storage come from the installed allocator hooks.
+A failed create or copy leaves the caller's slot unchanged. Destroy wipes the
+complete storage allocation and the handle before the matching free hook. The
+historical runtime continued without locked memory when `mlock` failed; the
+preview reports `-2` instead, so a successful handle is always locked.
+
+`zuptsdk_version_check` compares against the preview's own `0.0.0` version
+and returns `-15` for any higher request. An incomplete preview therefore
+never satisfies a caller that requires a released full SDK.
+
+`zuptsdk_ctx_set_progress_callback` and `zuptsdk_ctx_set_log_callback` store
+the callback, user data and, for logging, any level value unchanged, as the
+2.0.3 runtime does; a null function clears the callback and a null context
+returns `-1`. The in-tree ABI still rejects levels outside 0–3. No preview
+operation currently invokes either callback with a context.
+
+The `ZUPTSDK_2.1` metrics exports from the full SDK's `zuptsdk_metrics.h`
+keep process-wide counters. As in 2.0.3, no SDK operation records them
+implicitly; callers report each operation through `zuptsdk__metrics_record`,
+which also invokes the callback installed with `zuptsdk_set_op_log`.
+Counter selection, failure classification (`-7` MAC, `-8` commitment, `-20`
+fault), wrapping arithmetic and the Prometheus text were checked against the
+2.0.3 machine code and runtime. `zuptsdk_metrics_render_prometheus` returns
+the text length, or `-1` when the buffer cannot also hold the NUL; a short
+buffer still receives a truncated, NUL-terminated prefix. Contrary to the
+historical header comment, a null buffer returns `-1`, not the required size.
+A null operation name is ignored instead of crashing.
+
+`zuptsdk_password_params_create` accepts the historical presets 1, 2 and 3
+(64 MiB/2 passes, 256 MiB/3 passes and 1 GiB/4 passes, all with four lanes).
+`zuptsdk_password_params_set_custom` requires at least 19,456 KiB, two
+passes and one lane and, like 2.0.3, sets no upper bound; operations that
+consume these parameters must apply their own cost limits. Failures leave
+the output slot and stored values unchanged. These semantics and the
+12-byte handle layout were recovered from the 2.0.3 machine code and DWARF
+types and checked against that runtime. An unknown preset is rejected
+before allocation. `zuptsdk_build_info` keeps the historical layout but
+describes this Rust preview's primitives instead of the 2.1.5 C runtime.
+
 Fields use canonical padded Base64 of a 24-byte nonce, XChaCha20-Poly1305
 ciphertext and a 16-byte tag. The reader accepts canonical fields written by
 the historical 2.1.5 runtime distributed as `libvuptsdk.so.2.0.3`.

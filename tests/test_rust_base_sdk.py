@@ -138,6 +138,8 @@ def check_fields(library: Path) -> None:
             ("zuptsdk_set_allocator@@ZUPTSDK_1.0", "T"),
             ("zuptsdk_ctx_create@@ZUPTSDK_1.0", "T"),
             ("zuptsdk_ctx_destroy@@ZUPTSDK_1.0", "T"),
+            ("zuptsdk_ctx_set_progress_callback@@ZUPTSDK_1.0", "T"),
+            ("zuptsdk_ctx_set_log_callback@@ZUPTSDK_1.0", "T"),
             ("zuptsdk_last_error_detail@@ZUPTSDK_1.0", "T"),
             ("zuptsdk_keypair_generate@@ZUPTSDK_1.0", "T"),
             ("zuptsdk_keypair_save_public@@ZUPTSDK_1.0", "T"),
@@ -152,6 +154,15 @@ def check_fields(library: Path) -> None:
             ("zuptsdk_pubkey_fingerprint@@ZUPTSDK_1.0", "T"),
             ("zuptsdk_pubkey_destroy@@ZUPTSDK_1.0", "T"),
             ("zuptsdk_constant_time_compare@@ZUPTSDK_1.0", "T"),
+            ("zuptsdk_version_check@@ZUPTSDK_1.0", "T"),
+            ("zuptsdk_secure_buf_create@@ZUPTSDK_1.0", "T"),
+            ("zuptsdk_secure_buf_from_data@@ZUPTSDK_1.0", "T"),
+            ("zuptsdk_secure_buf_get@@ZUPTSDK_1.0", "T"),
+            ("zuptsdk_secure_buf_destroy@@ZUPTSDK_1.0", "T"),
+            ("zuptsdk_build_info@@ZUPTSDK_1.0", "T"),
+            ("zuptsdk_password_params_create@@ZUPTSDK_1.0", "T"),
+            ("zuptsdk_password_params_set_custom@@ZUPTSDK_1.0", "T"),
+            ("zuptsdk_password_params_destroy@@ZUPTSDK_1.0", "T"),
             ("zuptsdk_easy_derive_key@@ZUPTSDK_2.1", "T"),
             ("zuptsdk_easy_random_salt@@ZUPTSDK_2.1", "T"),
             ("zuptsdk_easy_encrypt_field@@ZUPTSDK_2.1", "T"),
@@ -163,10 +174,17 @@ def check_fields(library: Path) -> None:
             ("zuptsdk_easy_decrypt@@ZUPTSDK_2.1", "T"),
             ("zuptsdk_easy_encrypt_file@@ZUPTSDK_2.1", "T"),
             ("zuptsdk_easy_decrypt_file@@ZUPTSDK_2.1", "T"),
+            ("zuptsdk_metrics_snapshot@@ZUPTSDK_2.1", "T"),
+            ("zuptsdk_metrics_reset@@ZUPTSDK_2.1", "T"),
+            ("zuptsdk_metrics_render_prometheus@@ZUPTSDK_2.1", "T"),
+            ("zuptsdk_set_op_log@@ZUPTSDK_2.1", "T"),
+            ("zuptsdk__metrics_record@@ZUPTSDK_2.1", "T"),
         }
     )
     check_elf(library, "libvuptsdk-fields-preview.so.0", expected, parents)
-    print("PASS: field preview SONAME, thirty-two versioned exports and version inheritance")
+    print(
+        "PASS: field preview SONAME, forty-eight versioned exports and version inheritance"
+    )
 
 
 if __name__ == "__main__":
