@@ -20,6 +20,7 @@ import subprocess
 import sys
 import threading
 import time
+from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -270,20 +271,33 @@ ZUPT_VER_SHORT, ZUPT_VER_NUMBER, ZUPT_VER_FULL = _get_version()
 # --pq-sdk and --pq-box) are absent and fail with exit 1. Offering them in
 # the UI is the #1 reason "functions don't work". We detect what THIS binary
 # actually supports and build the encryption UI around it:
-#   - SDK_AVAILABLE  : --pq-sdk / Argon2id compiled in (WITH_SDK=1)
-#   - PQBOX_AVAILABLE: --pq-box compiled in (WITH_PQBOX=1)
+#   - SDK_AVAILABLE  : --pq-sdk / Argon2id available
+#   - PQBOX_AVAILABLE: --pq-box available
 #   - PQONLY_AVAILABLE: native --pq-only (full post-quantum, v4.2.0+)
 #   - DEFAULT_KDF    : the password KDF this build actually uses
-# The `version` banner carries a machine-readable "Build integrations:" line;
-# for older binaries we fall back to `help` text and default SDK off (safe:
-# the native --pq / --pq-only / password modes work on every build).
+# Prefer explicit capabilities: native implementations need no C libraries.
+# Older C binaries report linked libraries and, for PQ-only, help text.
+def _explicit_capabilities():
+    capabilities = {}
+    for line in (ZUPT_VER_FULL or "").splitlines():
+        low = line.lower()
+        if low.startswith("capabilities:"):
+            for token in low.split(":", 1)[1].replace(",", " ").split():
+                name, separator, value = token.partition("=")
+                if name in ("pq-sdk", "pq-box", "pq-only", "vv-level"):
+                    # Unknown/malformed values and conflicting duplicates fail closed.
+                    enabled = bool(separator) and value == "enabled"
+                    capabilities[name] = capabilities.get(name, True) and enabled
+    return capabilities
+
+
 def _get_caps():
     sdk = False
     pqbox = False
     pqonly = False
     default_kdf = "PBKDF2-SHA256"
-    blob = ZUPT_VER_FULL or ""
-    for line in blob.splitlines():
+    capabilities = _explicit_capabilities()
+    for line in (ZUPT_VER_FULL or "").splitlines():
         low = line.lower()
         if low.startswith("build integrations:"):
             sdk = "libvuptsdk=enabled" in low
@@ -295,7 +309,10 @@ def _get_caps():
             default_kdf = "Argon2id" if "argon2id (default)" in low else "PBKDF2-SHA256"
         if "--pq-only" in line:
             pqonly = True
-    if not pqonly:
+    sdk = capabilities.get("pq-sdk", sdk)
+    pqbox = capabilities.get("pq-box", pqbox)
+    pqonly = capabilities.get("pq-only", pqonly)
+    if not pqonly and "pq-only" not in capabilities:
         try:
             h = subprocess.run(
                 [ZUPT_CLI, "help"],
@@ -314,6 +331,7 @@ def _get_caps():
 
 
 SDK_AVAILABLE, PQBOX_AVAILABLE, PQONLY_AVAILABLE, DEFAULT_KDF = _get_caps()
+VV_LEVEL_AVAILABLE = _explicit_capabilities().get("vv-level", True)
 
 
 # Post-quantum recipient modes offered in the UI, keyed to CLI flags.
@@ -328,9 +346,9 @@ def pq_mode_options(include_auto=False):
     if PQONLY_AVAILABLE:
         opts.append(("Full PQ — ML-KEM-768 only", "pqonly"))
     if SDK_AVAILABLE:
-        opts.append(("SDK v2 — system libvuptsdk", "sdk"))
+        opts.append(("SDK v2 compatible", "sdk"))
     if PQBOX_AVAILABLE:
-        opts.append(("PQ sealed box — system libpqvaptvupt", "box"))
+        opts.append(("PQ sealed box", "box"))
     return opts
 
 
@@ -509,6 +527,44 @@ def _display_args(args):
     return " ".join(display)
 
 
+class _PasswordInputError(ValueError):
+    """A credential validation diagnostic containing no password value."""
+
+
+@contextmanager
+def _password_stdin(password):
+    """Supply one bounded password line without a file or an argv value."""
+    if password is None:
+        yield subprocess.DEVNULL
+        return
+    if not password or len(password) > 255 or any(c in password for c in "\0\r\n"):
+        raise _PasswordInputError(
+            "Password must be 1..255 UTF-8 bytes without NUL, CR or LF"
+        )
+    try:
+        data = bytearray(password, "utf-8")
+    except UnicodeError:
+        raise _PasswordInputError("Password must contain valid UTF-8 text") from None
+    try:
+        if len(data) > 255:
+            raise _PasswordInputError("Password exceeds 255 UTF-8 bytes")
+        data.append(10)
+        read_fd, write_fd = os.pipe()
+        try:
+            try:
+                # At most 256 bytes fit in a fresh pipe before the child starts.
+                # Closing the writer here also guarantees EOF without a thread.
+                if os.write(write_fd, data) != len(data):
+                    raise OSError("Incomplete password pipe write")
+            finally:
+                os.close(write_fd)
+            yield read_fd
+        finally:
+            os.close(read_fd)
+    finally:
+        data[:] = b"\0" * len(data)
+
+
 class Worker(QObject):
     done = Signal(int, str, str)
     log = Signal(str)
@@ -521,14 +577,14 @@ class Worker(QObject):
     # than one block ("app is stuck"). Parse the \r frames into a percentage.
     _PCT_RE = re.compile(r"(\d{1,3})%\s*$")
 
-    def __init__(self, args):
+    def __init__(self, args, *, password=None):
         super().__init__()
         self.args = args
         self.proc = None
         self._cancelled = False
+        self._password = password
 
     def run(self):
-        self.log.emit(f"$ {Path(ZUPT_CLI).name} {_display_args(self.args)}")
         proc = None
         code, err = -1, ""
         watchdog, watchdog_started = None, False
@@ -536,6 +592,26 @@ class Worker(QObject):
         deadline_errors = []
         launch_ready = threading.Event()
         try:
+            args = list(self.args)
+            if self._password is not None:
+                credential_options = {
+                    "-p",
+                    "--password",
+                    "--pass-fd",
+                    "--pass-file",
+                    "--password-prompt",
+                    "--pq",
+                    "--pq-only",
+                    "--pq-sdk",
+                    "--pq-box",
+                }
+                if any(arg in credential_options for arg in args):
+                    raise _PasswordInputError(
+                        "Choose only one password or recipient credential"
+                    )
+                offset = 2 if args[:1] == ["disk"] else 1
+                args[offset:offset] = ["--pass-fd", "0"]
+            self.log.emit(f"$ {Path(ZUPT_CLI).name} {_display_args(args)}")
             deadline = time.monotonic() + self._TIMEOUT_SECONDS
 
             def expire():
@@ -568,14 +644,16 @@ class Worker(QObject):
                 watchdog_started = True
             except Exception as exc:
                 raise RuntimeError(f"deadline start: {type(exc).__name__}") from None
-            # stdin=DEVNULL makes terminal prompts fail rather than hang. Merge
-            # stderr into stdout so no second pipe can fill while we read.
-            self.proc = proc = subprocess.Popen(
-                [ZUPT_CLI] + self.args,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                stdin=subprocess.DEVNULL,
-            )
+            # No password means DEVNULL; an explicit password uses a bounded
+            # anonymous pipe. Merge output so no second pipe can fill unread.
+            with _password_stdin(self._password) as stdin:
+                self._password = None
+                self.proc = proc = subprocess.Popen(
+                    [ZUPT_CLI] + args,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    stdin=stdin,
+                )
             launch_ready.set()
             if self._cancelled:  # cancel() ran before Popen finished (see below)
                 proc.kill()
@@ -622,6 +700,9 @@ class Worker(QObject):
                 lines.append(buf)
                 self.log.emit(buf)
             code, err = proc.returncode, "\n".join(lines)
+        except _PasswordInputError as exc:
+            err = str(exc)
+            self.log.emit(err)
         except FileNotFoundError:
             err = f"zupt not found: {ZUPT_CLI}"
         except subprocess.TimeoutExpired:
@@ -634,6 +715,7 @@ class Worker(QObject):
             # fires -> button stays disabled; fatal under PyQt6). Always report.
             err = f"{type(exc).__name__}: {exc}"
         finally:
+            self._password = None
             # A fired callback may be waiting after Popen raised. Release it
             # before joining, even when there is no child to clean up.
             launch_ready.set()
@@ -807,13 +889,26 @@ class _Job(QObject):
     It only survived offscreen tests, which tolerate the race. Bound methods of a
     GUI-thread QObject are the fix."""
 
-    def __init__(self, parent, cmd, btn, log, progress, ok_msg="Done.", fail_msg=None):
+    def __init__(
+        self,
+        parent,
+        cmd,
+        btn,
+        log,
+        progress,
+        ok_msg="Done.",
+        fail_msg=None,
+        *,
+        password=None,
+    ):
         super().__init__(parent)
         self._parent = parent
         self.btn, self.log, self.progress = btn, log, progress
         self.ok_msg, self.fail_msg = ok_msg, fail_msg
         self._thread = QThread(self)  # QThread object lives in GUI thread
-        self.worker = Worker(cmd)  # no parent — it moves to self._thread
+        self.worker = Worker(
+            cmd, password=password
+        )  # no parent — it moves to self._thread
         self.worker.moveToThread(self._thread)
         self.worker.log.connect(self.on_log)
         self.worker.pct.connect(self.on_pct)
@@ -873,6 +968,7 @@ def run_async(
     ok_msg="Done.",
     fail_msg=None,
     clear=True,
+    password=None,
 ):
     if clear:
         log.clear()
@@ -890,7 +986,16 @@ def run_async(
     # in-flight job (and keeps the QThread alive).
     if not hasattr(parent, "_jobs"):
         parent._jobs = []
-    job = _Job(parent, cmd, btn, log, progress, ok_msg=ok_msg, fail_msg=fail_msg)
+    job = _Job(
+        parent,
+        cmd,
+        btn,
+        log,
+        progress,
+        ok_msg=ok_msg,
+        fail_msg=fail_msg,
+        password=password,
+    )
     parent._jobs.append(job)
     job.start()
 
@@ -1063,6 +1168,8 @@ class CompressTab(QWidget):
             c.addWidget(H(label))
             c.addWidget(widget)
             row.addLayout(c)
+        self.codec.currentTextChanged.connect(self._update_level)
+        self._update_level()
         c = QVBoxLayout()
         c.addWidget(H("Options"))
         self.dedup = QCheckBox("Dedup")
@@ -1128,6 +1235,18 @@ class CompressTab(QWidget):
         self.level.setValue(7)
         return self.level
 
+    def _update_level(self):
+        enabled = VV_LEVEL_AVAILABLE or self.codec.currentText() not in (
+            "AUTO",
+            "VaptVupt",
+        )
+        self.level.setEnabled(enabled)
+        self.level.setToolTip(
+            ""
+            if enabled
+            else "This CLI uses a fixed VaptVupt level. Select LZHP to choose a level."
+        )
+
     def _run(self):
         srcs = self.src.paths()
         if not srcs or not srcs[0]:
@@ -1135,7 +1254,9 @@ class CompressTab(QWidget):
             return
         dst = self.dst.path() or srcs[0] + ".zupt"
         self.dst.edit.setText(dst)
-        cmd = ["compress", "-l", str(self.level.value())]
+        cmd = ["compress"]
+        if VV_LEVEL_AVAILABLE or self.codec.currentText() not in ("AUTO", "VaptVupt"):
+            cmd += ["-l", str(self.level.value())]
         cm = {"AUTO": None, "VaptVupt": "--vv", "LZHP": "--lzhp", "Store": "-s"}
         if cm.get(self.codec.currentText()):
             cmd.append(cm[self.codec.currentText()])
@@ -1143,15 +1264,20 @@ class CompressTab(QWidget):
             cmd.append("--dedup")
         if self.solid.isChecked():
             cmd.append("--solid")
-        if self.pw.text():
-            cmd += ["-p", self.pw.text()]
         if self.pq.path():
             tok = self._pqmodes[self.pqmode.currentIndex()][1]
             _, flag = _PQ_FLAG[tok]
             cmd += [flag, self.pq.path()]
         cmd.append(dst)
         cmd.extend(srcs)
-        run_async(self, cmd, self.btn, self.log, self.progress)
+        run_async(
+            self,
+            cmd,
+            self.btn,
+            self.log,
+            self.progress,
+            password=self.pw.text() or None,
+        )
 
 
 class ExtractTab(QWidget):
@@ -1244,8 +1370,6 @@ class ExtractTab(QWidget):
         info = None
         if self.out.path():
             cmd += ["-o", self.out.path()]
-        if self.pw.text():
-            cmd += ["-p", self.pw.text()]
         if self.pq.path():
             # Prefer the header-detected mode; fall back to the dropdown for an
             # unreadable header. Auto-detect can't pick the wrong flag this way.
@@ -1269,6 +1393,7 @@ class ExtractTab(QWidget):
             info=info,
             ok_msg="Done.",
             fail_msg="Extraction failed.",
+            password=self.pw.text() or None,
         )
 
 
@@ -1348,6 +1473,7 @@ class VerifyTab(QWidget):
         kind, label = _detect_archive_enc(arc)
         cmd = ["test"]
         info = None
+        password = None
         if kind == "password":
             if not self.vpw.text():
                 self.vlog.append(
@@ -1355,7 +1481,7 @@ class VerifyTab(QWidget):
                     "Enter the password above, then click Verify again."
                 )
                 return
-            cmd += ["-p", self.vpw.text()]
+            password = self.vpw.text()
         elif kind in ("pq", "pqonly", "sdk", "box"):
             if not self.vpq.path():
                 self.vlog.append(
@@ -1370,7 +1496,7 @@ class VerifyTab(QWidget):
             # Couldn't read the header (not a .zupt? truncated?). Fall back to a
             # plain test using whatever the user supplied, and let the CLI speak.
             if self.vpw.text():
-                cmd += ["-p", self.vpw.text()]
+                password = self.vpw.text()
             if self.vpq.path():
                 tok = _detect_archive_pq(arc) or "pq"
                 _, flag = _PQ_FLAG[tok]
@@ -1387,6 +1513,7 @@ class VerifyTab(QWidget):
             info=info,
             ok_msg="All checksums passed.",
             fail_msg="Verification failed.",
+            password=password,
         )
 
     def _info(self):
@@ -1460,10 +1587,8 @@ class DiskTab(QWidget):
         cmd = ["disk", "backup"]
         if self.bdedup.isChecked():
             cmd.append("--dedup")
-        if self.bpw.text():
-            cmd += ["-p", self.bpw.text()]
         cmd += [o, s]
-        run_async(self, cmd, self.bbtn, self.blog)
+        run_async(self, cmd, self.bbtn, self.blog, password=self.bpw.text() or None)
 
     def _restore(self):
         a, t = self.rarc.path(), self.rtgt.path()
@@ -1477,10 +1602,8 @@ class DiskTab(QWidget):
         ):
             return
         cmd = ["disk", "restore"]
-        if self.rpw.text():
-            cmd += ["-p", self.rpw.text()]
         cmd += [a, t]
-        run_async(self, cmd, self.rbtn, self.rlog)
+        run_async(self, cmd, self.rbtn, self.rlog, password=self.rpw.text() or None)
 
 
 class AboutTab(QWidget):

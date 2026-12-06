@@ -1,0 +1,80 @@
+--- a/tests/test_benchmark_temp_safety.sh
++++ b/tests/test_benchmark_temp_safety.sh
+@@ -8,7 +8,11 @@
+     /*) ;;
+     *) bin="$(pwd -P)/${bin#./}" ;;
+ esac
+-tmp=$(mktemp -d "${TMPDIR:-/tmp}/zupt-bench-safety.XXXXXXXX")
++# POSIX C and Linux Rust select /tmp. If the sandbox maps /tmp's owner
++# outside our UID namespace, Rust stages in a trusted directory on the same
++# filesystem. Give it an owner-only fallback that the observer can watch.
++physical_tmp=$(CDPATH='' cd -P -- /tmp && pwd -P)
++tmp=$(mktemp -d "$physical_tmp/.zupt-bench-safety.XXXXXXXX")
+ trap 'rm -rf -- "$tmp"' EXIT HUP INT TERM
+ 
+ fail() {
+@@ -50,6 +54,8 @@
+         ;;
+ esac
+ 
++workspace_tmp=$tmp/workspaces
++mkdir -m 700 "$workspace_tmp"
+ printf 'benchmark sentinel must remain unchanged\n' > "$tmp/sentinel"
+ cp "$tmp/sentinel" "$tmp/sentinel.expected"
+ 
+@@ -64,8 +70,12 @@
+     mkdir "$old_directory"
+     ln -s "$2/sentinel" "$old_directory/text.txt"
+     test -L "$old_directory/text.txt"
+-    exec "$1" bench --compare >/dev/null 2>&1
+-' zupt-benchmark-test "$bin" "$tmp" || fail 'benchmark comparison failed'
++    export TMPDIR="$2/workspaces"
++    exec "$1" bench --compare >"$2/comparison.log" 2>&1
++' zupt-benchmark-test "$bin" "$tmp" || {
++    if [[ -f $tmp/comparison.log ]]; then tail -c 4096 "$tmp/comparison.log" >&2; fi
++    fail 'benchmark comparison failed'
++}
+ 
+ cmp "$tmp/sentinel.expected" "$tmp/sentinel" ||
+     fail 'benchmark followed the historical predictable temporary symlink'
+@@ -85,7 +95,6 @@
+ cp "$tmp/symlink-target/sentinel" "$tmp/symlink-target.expected"
+ dd if=/dev/urandom of="$tmp/injection-input" bs=65536 count=128 2>/dev/null
+ 
+-physical_tmp=$(CDPATH='' cd -P -- /tmp && pwd -P)
+ : > "$tmp/preexisting-workspaces"
+ for candidate in "$physical_tmp"/zupt-bench-*; do
+     if [[ -d $candidate && ! -L $candidate ]]; then
+@@ -93,15 +102,16 @@
+     fi
+ done
+ 
+-# Keep the observer and child on the same physical temporary root. macOS
+-# supplies a per-user TMPDIR, which the Rust implementation otherwise honors.
+-(cd "$tmp" && TMPDIR="$physical_tmp" "$bin" bench injection-input >/dev/null 2>&1) &
++# macOS Rust honors TMPDIR directly. Other backends can use the public
++# parent or the trusted fallback above.
++(cd "$tmp" && export TMPDIR="$workspace_tmp" && exec "$bin" bench injection-input) \
++    >"$tmp/benchmark.log" 2>&1 &
+ bench_pid=$!
+ injected=0
+ injected_workspace=
+ attempt=0
+ while (( attempt < 1000 )); do
+-    for candidate in "$physical_tmp"/zupt-bench-*; do
++    for candidate in "$workspace_tmp"/zupt-bench-* "$physical_tmp"/zupt-bench-*; do
+         [[ -d $candidate && ! -L $candidate ]] || continue
+         if grep -Fqx -- "$candidate" "$tmp/preexisting-workspaces"; then
+             continue
+@@ -118,7 +128,10 @@
+     sleep 0.01
+     attempt=$((attempt + 1))
+ done
+-wait "$bench_pid" || fail 'benchmark with injected symlink failed'
++wait "$bench_pid" || {
++    tail -c 4096 "$tmp/benchmark.log" >&2
++    fail 'benchmark with injected symlink failed'
++}
+ (( injected == 1 )) || fail 'could not observe the private benchmark workspace'
+ if [[ -e $injected_workspace || -L $injected_workspace ]]; then
+     fail 'injected workspace was not the benchmark tree that was removed'

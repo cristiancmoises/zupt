@@ -1,0 +1,62 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+name: Rust Nix package verification
+
+on:
+  push:
+    branches:
+      - 'rust-migration/**'
+    paths:
+      - 'packaging/nix/**'
+      - '.github/workflows/rust-nix-packages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native-nix-packages:
+    name: Sandboxed Nix CLI and Qt GUI packages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out the reviewed recipe
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Audit source before building
+        run: bash scripts/check-source-only.sh
+      - name: Provision the native Nix daemon
+        run: |
+          set -euo pipefail
+          available=$(df --output=avail -B1 / | tail -n 1)
+          test "$available" -ge 8589934592 || { echo 'Nix package checks need at least 8 GiB free'; exit 1; }
+          sudo apt-get update
+          sudo apt-get install -y nix-bin nix-setup-systemd
+          if sudo systemctl start nix-daemon.service; then
+            echo 'Nix daemon service started'
+          else
+            status=$?
+            sudo systemctl show nix-daemon.socket nix-daemon.service \
+              --property=LoadState,ActiveState,SubState,Result,FragmentPath,UnitFileState,ConditionResult,AssertResult || true
+            sudo systemctl status nix-daemon.socket nix-daemon.service --no-pager --full || true
+            sudo journalctl -b -u nix-daemon.socket -u nix-daemon.service --no-pager --lines 80 || true
+            exit "$status"
+          fi
+          nix --version
+          getent group nixbld | awk -F: 'NF == 4 && length($4) > 0 { found = 1 } END { exit !found }'
+          sudo env NIX_REMOTE=daemon nix --extra-experimental-features nix-command store ping
+      - name: Build and test both packages in the Nix sandbox
+        run: |
+          set -euo pipefail
+          sudo env NIX_REMOTE=daemon nix \
+            --extra-experimental-features 'nix-command flakes' \
+            --option sandbox true --option build-users-group nixbld \
+            --option max-jobs 1 --option cores 2 --option timeout 2700 \
+            build --no-link --no-write-lock-file --print-build-logs \
+            "path:$GITHUB_WORKSPACE/packaging/nix#checks.x86_64-linux.zupt" \
+            "path:$GITHUB_WORKSPACE/packaging/nix#checks.x86_64-linux.zupt-gui"

@@ -146,8 +146,13 @@ if [[ ${ZUPT_SMOKE_HARNESS_CHILD:-0} == 1 ]]; then
     exit "$status"
 fi
 
-[[ $# -eq 1 ]] || { printf 'Usage: %s /path/to/zupt\n' "$0" >&2; exit 2; }
-candidate=$1
+smoke_option=
+if [[ $# -eq 2 && $2 == --c-reference ]]; then
+    smoke_option=--c-reference
+    set -- "$1"
+fi
+[[ $# -le 1 ]] || { printf 'Usage: %s [path/to/zupt] [--c-reference]\n' "$0" >&2; exit 2; }
+candidate=${1:-${ZUPT_BIN:-zupt}}
 [[ -x $candidate ]] || { printf 'FAIL: real CLI is not executable\n' >&2; exit 1; }
 real_cli=$(cd -- "$(dirname -- "$candidate")" && pwd -P)/$(basename -- "$candidate")
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
@@ -161,6 +166,12 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/zupt-smoke-harness.XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 cp -- "${BASH_SOURCE[0]}" "$work/shim"
 chmod 700 "$work/shim"
+shim_args=("$work/shim")
+real_cli_args=("$real_cli")
+if [[ -n $smoke_option ]]; then
+    shim_args=("$work/shim" "$smoke_option")
+    real_cli_args=("$real_cli" "$smoke_option")
+fi
 export ZUPT_SMOKE_REAL_CLI=$real_cli ZUPT_SMOKE_HARNESS_CHILD=1
 
 failures=0
@@ -169,7 +180,7 @@ run_case() {
     local boundary=$1 mode=$2 expected=$3 status log
     log=$work/$boundary-$mode.log
     export ZUPT_SMOKE_FAULT_BOUNDARY=$boundary ZUPT_SMOKE_FAULT_MODE=$mode
-    if bash "$smoke" "$work/shim" > "$log" 2>&1; then
+    if bash "$smoke" "${shim_args[@]}" > "$log" 2>&1; then
         status=0
     else
         status=$?
@@ -227,7 +238,7 @@ run_tool_case() {
     if env PATH="$work/tools-$checksum" ZUPT_SMOKE_TOOL_CHILD=1 \
         ZUPT_SMOKE_TOOL_FAULT="$tool" ZUPT_SMOKE_TOOL_MODE="$mode" \
         ZUPT_SMOKE_TOOL_TREE="$tree" \
-        "$tool_bash" "$smoke" "$real_cli" > "$log" 2>&1; then
+        "$tool_bash" "$smoke" "${real_cli_args[@]}" > "$log" 2>&1; then
         status=0
     else
         status=$?
@@ -277,7 +288,7 @@ log=$work/ln-copy.log
 if env PATH="$work/tools-shasum" ZUPT_SMOKE_TOOL_CHILD=1 \
     ZUPT_SMOKE_TOOL_FAULT=none ZUPT_SMOKE_TOOL_MODE=clean \
     ZUPT_SMOKE_TOOL_TREE=both ZUPT_SMOKE_LINK_RUNTIME=copy \
-    "$tool_bash" "$smoke" "$real_cli" > "$log" 2>&1; then
+    "$tool_bash" "$smoke" "${real_cli_args[@]}" > "$log" 2>&1; then
     status=0
 else
     status=$?
@@ -305,7 +316,7 @@ for runtime in msys cygwin; do
         ZUPT_SMOKE_TOOL_CHILD=1 ZUPT_SMOKE_TOOL_FAULT=none \
         ZUPT_SMOKE_TOOL_MODE=clean ZUPT_SMOKE_TOOL_TREE=both \
         ZUPT_SMOKE_LINK_RUNTIME="$runtime" \
-        "$tool_bash" "$smoke" "$real_cli" > "$log" 2>&1; then
+        "$tool_bash" "$smoke" "${real_cli_args[@]}" > "$log" 2>&1; then
         status=0
     else
         status=$?

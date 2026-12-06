@@ -120,6 +120,9 @@ jobs:
     name: Build and full tests (${{ matrix.cc }})
     needs: source-policy
     runs-on: ubuntu-24.04
+    env:
+      IMPLEMENTATION: rust
+      RUSTUP_TOOLCHAIN: 1.93.0
     strategy:
       fail-fast: false
       matrix:
@@ -131,20 +134,43 @@ jobs:
           fetch-depth: 0
           lfs: false
           submodules: false
+      - name: Provision the pinned Rust toolchain
+        run: |
+          rustup toolchain install 1.93.0 --profile minimal --component rustfmt --component clippy
+          rustc --version
+          cargo --version
       - name: Install build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential clang file libarchive-tools python3 unzip
+          sudo apt-get install -y build-essential clang file libarchive-tools openssl python3 unzip
       - name: Clean source-only build
         run: |
           make clean
           make -j"$(nproc)" CC=${{ matrix.cc }} V=1 WITH_SDK=0 WITH_PQBOX=0
+      - name: Rust formatting and warning checks
+        run: make audit-rust-format audit-rust-sdk
       - name: Distribution checks
         run: make CC=${{ matrix.cc }} V=1 WITH_SDK=0 WITH_PQBOX=0 check
       - name: Extended upstream tests
         run: make CC=${{ matrix.cc }} V=1 WITH_SDK=0 WITH_PQBOX=0 test-all
       - name: In-tree SDK atomic key-save regression
         run: make CC=${{ matrix.cc }} V=1 sdk-test
+      - name: Provision Python 3.13 for SDK callers
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+      - name: Python callers against the Rust SDK
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d "${RUNNER_TEMP}/zupt-python.XXXXXX")
+          python3 -m venv "$work/venv"
+          "$work/venv/bin/python" -m pip --isolated install \
+            --disable-pip-version-check --only-binary=:all: --require-hashes \
+            -r sdk/tests/requirements.txt
+          "$work/venv/bin/python" -B sdk/tests/test_python_loader.py
+          ZUPTSDK_LIBRARY="$PWD/sdk/build/libzuptsdk.so.1" \
+            "$work/venv/bin/python" -B sdk/tests/test_python.py
       - name: Functional test of the built CLI
         run: bash scripts/test-installed-zupt.sh "$PWD/zupt"
 
@@ -152,6 +178,8 @@ jobs:
     name: Strict warnings (${{ matrix.cc }})
     needs: source-policy
     runs-on: ubuntu-24.04
+    env:
+      IMPLEMENTATION: c
     strategy:
       fail-fast: false
       matrix:
@@ -184,6 +212,8 @@ jobs:
     name: ASan, LSan and UBSan
     needs: source-policy
     runs-on: ubuntu-24.04
+    env:
+      IMPLEMENTATION: c
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -207,6 +237,8 @@ jobs:
     name: GCC static analyzer
     needs: source-policy
     runs-on: ubuntu-24.04
+    env:
+      IMPLEMENTATION: c
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -359,15 +391,27 @@ jobs:
     name: Debian/Ubuntu source-built package
     needs: [source-policy, build-and-test]
     runs-on: ubuntu-24.04
+    env:
+      IMPLEMENTATION: rust
+      RUSTUP_TOOLCHAIN: 1.93.0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Provision the pinned Rust toolchain
+        run: |
+          rustup toolchain install 1.93.0 --profile minimal --component rustfmt --component clippy
+          rustc --version
+          cargo --version
       - name: Install Debian package tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential binutils dpkg-dev file git libarchive-tools python3 python3-pyqt6 unzip
+          sudo apt-get install -y build-essential binutils dpkg-dev file git libarchive-tools openssl python3 python3-pyqt6 unzip \
+            qt6-base-dev qt6-declarative-dev qt6-qpa-plugins \
+            qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-dialogs \
+            qml6-module-qtquick-layouts qml6-module-qtquick-templates qml6-module-qtquick-window \
+            qml6-module-qtqml qml6-module-qtqml-models qml6-module-qtqml-workerscript qml6-module-qttest
       - name: Build and extract-test the DEB
         run: |
           mkdir -p "$RUNNER_TEMP/release-deb"
@@ -378,24 +422,25 @@ jobs:
           test -n "$version"
           mkdir -p "$RUNNER_TEMP/release-gui-deb"
           DIST_DIR="$RUNNER_TEMP/release-gui-deb" bash packaging/build-gui-deb.sh
-          gui_deb="$RUNNER_TEMP/release-gui-deb/zupt-gui_${version}_all.deb"
+          gui_deb="$RUNNER_TEMP/release-gui-deb/zupt-gui_${version}_$(dpkg --print-architecture).deb"
           test -s "$gui_deb"
           test "$(dpkg-deb -f "$gui_deb" Package)" = zupt-gui
           test "$(dpkg-deb -f "$gui_deb" Version)" = "$version"
-          test "$(dpkg-deb -f "$gui_deb" Architecture)" = all
+          test "$(dpkg-deb -f "$gui_deb" Architecture)" = "$(dpkg --print-architecture)"
       - name: Install, functionally test and uninstall the DEBs
         run: |
           version=$(sed -n 's/^#define ZUPT_VERSION_STRING "\([^"]*\)".*/\1/p' include/zupt.h)
           test -n "$version"
           deb=$(find "$RUNNER_TEMP/release-deb" -maxdepth 1 -type f -name '*.deb' -print -quit)
-          gui_deb="$RUNNER_TEMP/release-gui-deb/zupt-gui_${version}_all.deb"
+          gui_deb="$RUNNER_TEMP/release-gui-deb/zupt-gui_${version}_$(dpkg --print-architecture).deb"
           test -n "$deb" && test -s "$gui_deb"
           sudo apt-get install -y "$deb" "$gui_deb"
           bash scripts/test-installed-zupt.sh /usr/bin/zupt
           QT_QPA_PLATFORM=offscreen zupt-gui --version | grep -Fx "zupt-gui $version"
-          QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1 \
-            ZUPT_BIN=/usr/bin/zupt ZUPT_GUI_MODULE=/usr/lib/zupt-gui/zupt_gui.py \
-            /usr/bin/python3 tests/test_gui_workflows.py
+          QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QT_QPA_PLATFORMTHEME= \
+            ZUPT_BIN=/usr/bin/zupt /usr/bin/zupt-gui --selftest
+          ZUPT_BIN=/usr/bin/zupt cargo test --locked --offline --manifest-path rust/gui/Cargo.toml \
+            --test cli_workflows -- --ignored --test-threads=1
           test ! -e /usr/bin/vaptvupt
           sudo apt-get purge -y zupt-gui zupt
           test ! -e /usr/bin/zupt-gui
@@ -441,9 +486,9 @@ jobs:
             zypper --non-interactive remove busybox-gawk
           fi
           zypper --non-interactive install --no-recommends \
-            bash binutils cpio coreutils diffutils file findutils gawk gcc git-core grep gzip \
-            libxml2-tools make osc obs-service-obs_scm obs-service-recompress \
-            obs-service-tar python3-base rpm-build rpmlint sed \
+            bash binutils cargo cpio coreutils diffutils fdupes file findutils gawk gcc git-core grep gzip \
+            libxml2-tools make openssl osc obs-service-obs_scm obs-service-recompress \
+            obs-service-tar python3-base rpm-build rpmlint rust sed \
             shadow spec-cleaner tar unzip util-linux
       - name: Confirm the Factory architecture gate
         run: test "$(uname -m)" = x86_64
@@ -519,7 +564,7 @@ jobs:
           retention-days: 7
 
   gui-rpm-package:
-    name: Fedora noarch GUI RPM and SRPM gate
+    name: Fedora native GUI RPM and SRPM gate
     needs: [source-policy, build-and-test]
     runs-on: ubuntu-24.04
     container: fedora:latest
@@ -540,22 +585,22 @@ jobs:
       - name: Install native build, package, audit and GUI runtime tools
         run: |
           dnf install -y \
-            binutils cpio file findutils gcc git-core gzip libarchive libubsan make \
-            python3 python3-pyside6 rpm-build rpmdevtools tar unzip
+            binutils cargo cpio file findutils gcc gcc-c++ git-core gzip libarchive libubsan make openssl \
+            python3 rpm-build rpmdevtools rust tar unzip qt6-qtbase-devel qt6-qtdeclarative-devel
       - name: Build and content-test the GUI RPM and source RPM
         run: |
           version=$(sed -n 's/^#define ZUPT_VERSION_STRING "\([^"]*\)".*/\1/p' include/zupt.h)
           test -n "$version"
           mkdir -p "$RUNNER_TEMP/release-gui-rpm"
           DIST_DIR="$RUNNER_TEMP/release-gui-rpm" bash packaging/build-gui-rpm.sh
-          gui_rpm="$RUNNER_TEMP/release-gui-rpm/zupt-gui-$version-1.noarch.rpm"
+          gui_rpm="$RUNNER_TEMP/release-gui-rpm/zupt-gui-$version-1.$(rpm --eval '%{_arch}').rpm"
           gui_srpm="$RUNNER_TEMP/release-gui-rpm/zupt-gui-$version-1.src.rpm"
           test -s "$gui_rpm"
           test -s "$gui_srpm"
           test "$(rpm -qp --qf '%{NAME}' "$gui_rpm")" = zupt-gui
           test "$(rpm -qp --qf '%{VERSION}-%{RELEASE}' "$gui_rpm")" = "$version-1"
-          test "$(rpm -qp --qf '%{ARCH}' "$gui_rpm")" = noarch
-          rpm -qp --requires "$gui_rpm" | grep -Fx "zupt >= $version"
+          test "$(rpm -qp --qf '%{ARCH}' "$gui_rpm")" = "$(rpm --eval '%{_arch}')"
+          rpm -qp --requires "$gui_rpm" | grep -Fx "zupt = $version"
           test "$(rpm -qp --qf '%{NAME}' "$gui_srpm")" = zupt-gui
           test "$(rpm -qp --qf '%{VERSION}-%{RELEASE}' "$gui_srpm")" = "$version-1"
           test "$(rpm -qp --qf '%{SOURCEPACKAGE}' "$gui_srpm")" = 1
@@ -577,14 +622,15 @@ jobs:
           core_rpm=$(find "$RUNNER_TEMP/core-rpmbuild/RPMS" -type f \
             -name "zupt-$version-1.*.rpm" ! -name '*-debuginfo-*' \
             ! -name '*-debugsource-*' -print -quit)
-          gui_rpm="$RUNNER_TEMP/release-gui-rpm/zupt-gui-$version-1.noarch.rpm"
+          gui_rpm="$RUNNER_TEMP/release-gui-rpm/zupt-gui-$version-1.$(rpm --eval '%{_arch}').rpm"
           test -n "$core_rpm" && test -s "$gui_rpm"
           dnf install -y "$core_rpm" "$gui_rpm"
           bash scripts/test-installed-zupt.sh /usr/bin/zupt
           QT_QPA_PLATFORM=offscreen zupt-gui --version | grep -Fx "zupt-gui $version"
-          QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1 \
-            ZUPT_BIN=/usr/bin/zupt ZUPT_GUI_MODULE=/usr/share/zupt-gui/zupt_gui.py \
-            /usr/bin/python3 tests/test_gui_workflows.py
+          QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QT_QPA_PLATFORMTHEME= \
+            ZUPT_BIN=/usr/bin/zupt /usr/bin/zupt-gui --selftest
+          ZUPT_BIN=/usr/bin/zupt cargo test --locked --offline --manifest-path rust/gui/Cargo.toml \
+            --test cli_workflows -- --ignored --test-threads=1
           test ! -e /usr/bin/vaptvupt
           dnf remove -y zupt-gui zupt
           test ! -e /usr/bin/zupt-gui
@@ -600,6 +646,9 @@ jobs:
     name: Linux x86_64 notice-bearing CLI tar.xz gate
     needs: [source-policy, build-and-test]
     runs-on: ubuntu-24.04
+    env:
+      IMPLEMENTATION: rust
+      RUSTUP_TOOLCHAIN: 1.93.0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -607,10 +656,15 @@ jobs:
           fetch-depth: 0
           lfs: false
           submodules: false
+      - name: Provision the pinned Rust toolchain
+        run: |
+          rustup toolchain install 1.93.0 --profile minimal --component rustfmt --component clippy
+          rustc --version
+          cargo --version
       - name: Install build and archive tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential binutils file python3 xz-utils
+          sudo apt-get install -y build-essential binutils file openssl python3 xz-utils
       - name: Build and audit the native executable
         run: |
           test "$(uname -m)" = x86_64
@@ -626,7 +680,8 @@ jobs:
           ((${#needed[@]} > 0))
           for library in "${needed[@]}"; do
             case $library in
-              libc.so.6|libm.so.6|libpthread.so.0) ;;
+              # Rust TLS can link directly to the x86-64 glibc loader for __tls_get_addr.
+              libc.so.6|libm.so.6|libpthread.so.0|libgcc_s.so.1|ld-linux-x86-64.so.2) ;;
               *) echo "unexpected Linux runtime dependency: $library" >&2; exit 1 ;;
             esac
           done
@@ -650,13 +705,17 @@ jobs:
             THIRD-PARTY-NOTICES.md "$root/"
           install -d "$root/docs"
           install -m 0644 docs/USER_GUIDE.md docs/GUIA_USUARIO.pt-BR.md "$root/docs/"
+          bash scripts/install-rust-licenses.sh "$root/licenses/rust"
+          rust_notice_count=$(find "$root/licenses/rust" -type f | wc -l)
+          test "$rust_notice_count" -gt 0
           tar --sort=name --mtime="@$epoch" --owner=0 --group=0 --numeric-owner \
             -C "$(dirname "$root")" -cJf "$output" "$(basename "$root")"
           extract=$(mktemp -d)
           tar -xJf "$output" -C "$extract"
           bash scripts/test-installed-zupt.sh \
             "$extract/$(basename "$root")/zupt"
-          test "$(find "$extract/$(basename "$root")" -type f | wc -l)" -eq 20
+          test "$(find "$extract/$(basename "$root")" -type f | wc -l)" -eq "$((20 + rust_notice_count))"
+          diff -r "$root/licenses/rust" "$extract/$(basename "$root")/licenses/rust"
           for document in docs/USER_GUIDE.md docs/GUIA_USUARIO.pt-BR.md \
             SECURITY.md DISTRIBUTION.md AUDIT.md INSTALL.md THREAT_MODEL.md; do
             cmp "$document" "$extract/$(basename "$root")/$document"
@@ -673,6 +732,9 @@ jobs:
     name: Source-only GUI portable Zupt gate
     needs: [source-policy, build-and-test]
     runs-on: ubuntu-24.04
+    env:
+      IMPLEMENTATION: rust
+      RUSTUP_TOOLCHAIN: 1.93.0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -680,14 +742,25 @@ jobs:
           fetch-depth: 0
           lfs: false
           submodules: false
+      - name: Provision the pinned Rust toolchain
+        run: |
+          rustup toolchain install 1.93.0 --profile minimal --component rustfmt --component clippy
+          rustc --version
+          cargo --version
       - name: Install GUI smoke-test and archive tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential file python3 python3-pyqt6
+          sudo apt-get install -y build-essential file python3 python3-pyqt6 \
+            qt6-base-dev qt6-declarative-dev qt6-qpa-plugins \
+            qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-dialogs \
+            qml6-module-qtquick-layouts qml6-module-qtquick-templates qml6-module-qtquick-window \
+            qml6-module-qtqml qml6-module-qtqml-models qml6-module-qtqml-workerscript qml6-module-qttest
+          qmake6 -query QT_INSTALL_BINS >> "$GITHUB_PATH"
       - name: Assemble, audit and execute the portable GUI source bundle
         run: |
           version=$(sed -n 's/^#define ZUPT_VERSION_STRING "\([^"]*\)".*/\1/p' include/zupt.h)
           make -j"$(nproc)" V=1 WITH_SDK=0 WITH_PQBOX=0 INSTALL_LEGACY_ALIAS=0
+          make V=1 WITH_SDK=0 WITH_PQBOX=0 PYTHON=/usr/bin/python3 check-gui-reference
           make V=1 WITH_SDK=0 WITH_PQBOX=0 check-gui
           make V=1 WITH_SDK=0 WITH_PQBOX=0 PYTHON=/usr/bin/python3 test-portable-gui
           release_dir="$RUNNER_TEMP/release-gui-portable"
@@ -697,17 +770,16 @@ jobs:
           runtime=$(mktemp -d "$RUNNER_TEMP/portable GUI with spaces.XXXXXXXX")
           mv -- "$extract" "$runtime/"
           extract="$runtime/zupt-gui-$version-portable"
-          QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1 ZUPT_BIN="$PWD/zupt" \
+          cargo build --locked --offline --release --jobs 2 \
+            --manifest-path "$extract/rust/gui/Cargo.toml" \
+            --target-dir "$extract/build/rust" --features desktop --bin zupt-gui
+          QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QT_QPA_PLATFORMTHEME= ZUPT_BIN="$PWD/zupt" \
             bash "$extract/zupt-gui.sh" --version | \
             grep -Fx "zupt-gui $version"
-          QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1 ZUPT_BIN="$PWD/zupt" \
+          QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QT_QPA_PLATFORMTHEME= ZUPT_BIN="$PWD/zupt" \
             bash "$extract/zupt-gui.sh" --help | grep -F 'usage: zupt-gui'
-          QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1 ZUPT_BIN="$PWD/zupt" \
+          QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QT_QPA_PLATFORMTHEME= ZUPT_BIN="$PWD/zupt" \
             bash "$extract/zupt-gui.sh" --selftest
-          QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1 \
-            ZUPT_BIN="$PWD/zupt" \
-            ZUPT_GUI_MODULE="$extract/zupt_gui.py" \
-            /usr/bin/python3 tests/test_gui_workflows.py
           (cd "$release_dir" && sha256sum --check "zupt-gui-$version-portable.zupt.sha256")
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:

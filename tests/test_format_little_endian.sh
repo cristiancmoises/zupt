@@ -27,13 +27,18 @@ chmod 600 "$tmp/password"
     "$tmp/format.zupt" "$tmp/input" >/dev/null 2>&1 ||
     fail 'could not create PBKDF2 archive fixture'
 
-python3 - "$tmp/format.zupt" <<'PY'
+python3 - "$tmp/format.zupt" "$repo_root/tests" <<'PY'
 import pathlib
 import struct
 import sys
 
+sys.path.insert(0, sys.argv[2])
+from archive_surgery import _parse_current_archive
+
 path = pathlib.Path(sys.argv[1])
 data = path.read_bytes()
+# Validate the version-selected frame profile before inspecting endian scalars.
+_parse_current_archive(data)
 
 def reject(message):
     raise SystemExit(f"FAIL: {message}")
@@ -62,10 +67,14 @@ def varint(offset):
 
 if len(data) < 64 + 32 + 32:
     reject("archive is too small")
-if data[:6] != b"ZUPT\x1a\x00" or data[6:8] != bytes((1, 6)):
+if data[:6] != b"ZUPT\x1a\x00" or data[6] != 1 or data[7] not in (6, 7):
     reject("header magic/version mismatch")
 
+minor = data[7]
+frame_magic = bytes((0xbb, 2 if minor == 7 else 1))
 flags = struct.unpack_from("<I", data, 8)[0]
+if bool(flags & (1 << 12)) != (minor == 7):
+    reject("private-checksum flag/version mismatch")
 if data[8:12] != flags.to_bytes(4, "little"):
     reject("global flags are not little-endian")
 required = (1 << 0) | (1 << 8) | (1 << 9)
@@ -80,7 +89,7 @@ if enc_offset != 64 or data[36:44] != enc_offset.to_bytes(8, "little"):
     reject("encryption-header offset is not canonical little-endian")
 
 offset = enc_offset
-if data[offset:offset + 3] != b"\xbb\x01\x03":
+if data[offset:offset + 3] != frame_magic + b"\x03":
     reject("encryption-header frame is missing")
 codec, block_flags = struct.unpack_from("<HH", data, offset + 3)
 if codec != 0 or block_flags != 0:
@@ -105,7 +114,7 @@ if data[footer_offset + 28:footer_offset + 32] != (1).to_bytes(4, "little"):
     reject("footer version is not little-endian")
 if not (64 < index_offset < footer_offset):
     reject("footer index offset is outside the archive")
-if data[index_offset:index_offset + 3] != b"\xbb\x01\x02":
+if data[index_offset:index_offset + 3] != frame_magic + b"\x02":
     reject("footer does not point to the index frame")
 for value, start in (
     (index_offset, footer_offset),
@@ -118,7 +127,7 @@ for value, start in (
 print("portable little-endian header/footer/KDF serialization: PASS")
 PY
 
-# Exercise the C stream decoder with wire encodings that previously wrapped or
+# Exercise the stream decoder with wire encodings that previously wrapped or
 # admitted two representations of the same scalar.  Strip the AIT deliberately
 # and use the explicit legacy switch so rejection comes from the block parser,
 # not from the trailer policy.
@@ -132,7 +141,7 @@ import sys
 
 source = pathlib.Path(sys.argv[1]).read_bytes()
 out = pathlib.Path(sys.argv[2])
-if len(source) < 128 or source[64:67] != b"\xbb\x01\x00":
+if len(source) < 128 or source[6:8] != bytes((1, 6)) or source[64:67] != b"\xbb\x01\x00":
     raise SystemExit("FAIL: unexpected varint fixture layout")
 
 footer = len(source) - 64
@@ -151,9 +160,13 @@ def write_mutation(name, replacement):
     struct.pack_into("<Q", changed, changed_footer, index_offset + delta)
     (out / name).write_bytes(changed)
 
+write_mutation("varint-canonical.zupt", b"\x01")
 write_mutation("varint-overlong.zupt", b"\x81\x00")
 write_mutation("varint-overflow.zupt", b"\x81" + b"\x80" * 8 + b"\x02")
 PY
+
+"$bin" test --allow-legacy-no-ait "$tmp/varint-canonical.zupt" >/dev/null 2>&1 ||
+    fail 'canonical trailerless varint control was rejected'
 
 for malformed in "$tmp/varint-overlong.zupt" "$tmp/varint-overflow.zupt"; do
     if "$bin" test --allow-legacy-no-ait "$malformed" >/dev/null 2>&1; then

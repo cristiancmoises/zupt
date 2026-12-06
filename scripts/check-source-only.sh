@@ -7,7 +7,10 @@ set -Eeuo pipefail
 PROGRAM=${0##*/}
 ROOT=
 ROOT_REQUESTED=0
-DATA_MANIFEST=
+# This declaration belongs to the trusted scanner source, never the scanned tree.
+# External fixtures and archives cannot supply their own implicit exemptions.
+DATA_MANIFEST=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)/rust/format/tests/source-data.tsv
+[[ -f $DATA_MANIFEST ]] || DATA_MANIFEST=
 REPOSITORY_AUDIT=1
 HAVE_EXTERNAL_TARGET=0
 declare -a TAGS=()
@@ -393,11 +396,42 @@ magic_kind() {
     return 1
 }
 
+is_pinned_hmac_vector() {
+    local file=$1 logical=${2##*!} expected size actual
+    # Some libmagic versions mistake these upstream Blobby vectors for objects.
+    # Pin the complete bytes against hmac's upstream vector checksums;
+    # a data manifest cannot add exceptions.
+    case $logical in
+        rust/vendor/hmac-0.13.0/tests/data/hmac_sha1_wycheproof.blb|*/rust/vendor/hmac-0.13.0/tests/data/hmac_sha1_wycheproof.blb)
+            expected=f2105dcd15a427b754df3906a6278f3f83f51a45cd5e9198dcd07b41ae7af546; size=4877 ;;
+        rust/vendor/hmac-0.13.0/tests/data/hmac_sha256_wycheproof.blb|*/rust/vendor/hmac-0.13.0/tests/data/hmac_sha256_wycheproof.blb)
+            expected=3ba194af7f11776c9e39164613653810633042a267baec88293a5d9edce07ee5; size=6155 ;;
+        rust/vendor/hmac-0.13.0/tests/data/hmac_sha384_wycheproof.blb|*/rust/vendor/hmac-0.13.0/tests/data/hmac_sha384_wycheproof.blb)
+            expected=3bfd7098a8e374923bfa99123aacd447e4bf30eb8ff90dbe11441d2336adbe3c; size=7859 ;;
+        rust/vendor/hmac-0.13.0/tests/data/hmac_sha512_wycheproof.blb|*/rust/vendor/hmac-0.13.0/tests/data/hmac_sha512_wycheproof.blb)
+            expected=55263d9d13a51959ce6e964cd46c6e8ee8aec92ae28f21e02855014ffc6d52b7; size=9650 ;;
+        *) return 1 ;;
+    esac
+    actual=$(wc -c < "$file") || return 1
+    [[ $actual -eq $size ]] || return 1
+    if command -v sha256sum >/dev/null 2>&1; then
+        actual=$(sha256sum -- "$file") || return 1
+    elif command -v shasum >/dev/null 2>&1; then
+        actual=$(shasum -a 256 -- "$file") || return 1
+    else
+        return 1
+    fi
+    [[ ${actual%% *} == "$expected" ]]
+}
+
 file_utility_kind() {
-    local file=$1 description mime
-    command -v file >/dev/null 2>&1 || return 1
-    description=$(LC_ALL=C file -b "$file" 2>/dev/null) || return 1
-    mime=$(LC_ALL=C file -b --mime-type "$file" 2>/dev/null) || mime=
+    local file=$1 logical=$2 description mime
+    # A finding can also mean the required classifier did not inspect the file.
+    if ! description=$(LC_ALL=C file -b "$file" 2>/dev/null) ||
+            [[ ! $description =~ [^[:space:]] ]]; then
+        printf 'could not obtain file description'
+        return 0
+    fi
     case $description in
         *ELF*) printf 'ELF executable or object'; return 0 ;;
         *PE32*|*MS-DOS\ executable*) printf 'PE/MZ executable'; return 0 ;;
@@ -406,11 +440,20 @@ file_utility_kind() {
         *current\ ar\ archive*|*thin\ archive*)
             printf 'ar archive or static library'; return 0 ;;
     esac
+    # file(1) can exit successfully while printing a diagnostic.
+    if ! mime=$(LC_ALL=C file -b --mime-type "$file" 2>/dev/null) ||
+            [[ ! $mime =~ ^[^/[:space:]]+/[^/[:space:]]+$ ]]; then
+        printf 'could not obtain file MIME type'
+        return 0
+    fi
     case $mime in
         application/x-executable|application/x-pie-executable|application/x-sharedlib|\
         application/x-object|application/x-archive|application/x-dosexec|\
         application/x-rpm|application/vnd.debian.binary-package|application/wasm|\
         application/java-vm)
+            # Only reviewed, byte-identical vectors can override an ambiguous
+            # MIME result. Explicit executable descriptions above still fail.
+            if is_pinned_hmac_vector "$file" "$logical"; then return 1; fi
             printf 'compiled code or binary package'
             return 0
             ;;
@@ -743,7 +786,7 @@ scan_regular() {
     fi
     if kind=$(magic_kind "$file"); then
         fail_path "$scope" "$logical" "$kind"
-    elif kind=$(file_utility_kind "$file"); then
+    elif kind=$(file_utility_kind "$file" "$logical"); then
         fail_path "$scope" "$logical" "$kind"
     fi
     check_removed_library_reference "$file" "$logical" "$scope"

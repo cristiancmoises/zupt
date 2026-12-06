@@ -15,9 +15,11 @@ correspondente para tar, ZIP, DMG ou formatos nativos.
 
 ## 1. Instalação a partir do código-fonte
 
-O perfil padrão não usa bibliotecas opcionais empacotadas no repositório.
-Instale um compilador C11, GNU Make, Bash, Python 3, `file`, `tar`, `gzip` e as
-ferramentas de desenvolvimento da plataforma.
+No checkout de desenvolvimento, o Make usa Rust no Linux e no macOS. Instale
+Rust e Cargo 1.93 ou posteriores, um compilador C para a ligação e os testes
+de compatibilidade, GNU Make, Bash, Python 3, `file`, `tar` e `gzip`. As
+dependências Rust vêm no código-fonte para compilação offline. No Windows,
+siga o procedimento MSVC em [INSTALL.md](INSTALL.md).
 
 Se a fonte veio do bundle `.zupt` já verificado, entre no diretório extraído
 e aplique `chmod u+x scripts/check-source-only.sh` antes de compilar: o formato
@@ -57,17 +59,16 @@ propriedade dos caminhos.
 
 ### Interface gráfica
 
-A GUI executa a CLI como subprocesso; compactação, análise dos arquivos e
-criptografia permanecem no programa C. Verifique primeiro a CLI que será usada:
+A GUI Rust/Qt executa a CLI local para compactar, verificar e restaurar
+arquivos. Use Rust 1.93 ou posterior, um compilador C++, Qt 6 com os módulos
+Quick Controls, Dialogs e Layouts e uma sessão gráfica:
 
 ```sh
-/caminho/absoluto/para/zupt --version
-ZUPT_BIN=/caminho/absoluto/para/zupt python3 gui/src/zupt_gui.py
+make gui
+./zupt --version
+ZUPT_BIN="$PWD/zupt" gui/zupt-gui
 ```
 
-Use Python 3.9 ou mais recente, PySide6 ou PyQt6 e uma sessão gráfica.
-Prefira a biblioteca Qt gerenciada pela distribuição. A GUI e a CLI devem ser
-da mesma versão; `ZUPT_BIN` seleciona explicitamente o executável.
 Consulte os limites de execução, cancelamento e exposição de argumentos no
 [guia detalhado da GUI](gui/README.md) e nos
 [modos e limites de segurança](#4-modos-e-limites-de-segurança).
@@ -79,11 +80,14 @@ conforme a
 ```sh
 zupt test zupt-gui-5.2.10-portable.zupt
 zupt extract -o gui-verificada zupt-gui-5.2.10-portable.zupt
-ZUPT_BIN=/caminho/absoluto/para/zupt \
-  bash gui-verificada/zupt-gui-5.2.10-portable/zupt-gui.sh
+cd gui-verificada/zupt-gui-5.2.10-portable
+# Para o pacote de fontes Rust gerado a partir deste checkout:
+cargo build --release --locked --offline --manifest-path rust/gui/Cargo.toml --target-dir build/rust
+ZUPT_BIN=/caminho/absoluto/para/zupt bash zupt-gui.sh
 ```
 
-O bundle contém fonte, launchers, ícones e avisos, não Python, Qt ou CLI.
+O pacote publicado em 5.2.10 conserva as instruções da própria versão e usa
+Python e Qt.
 A extração não preserva permissões executáveis; execute o launcher com `bash`
 sem alterar permissões recursivamente. No macOS, use `bash zupt-gui.command`;
 para abri-lo pelo Finder, aplique `chmod u+x zupt-gui.command` somente nesse
@@ -160,7 +164,7 @@ recuperação.
 ## 4. Modos e limites de segurança
 
 O modo de senha usa PBKDF2-SHA256 com 600.000 iterações. `--pq` usa o modo
-híbrido nativo ML-KEM-768/X25519, enquanto `--pq-only` usa somente ML-KEM-768
+híbrido nativo ML-KEM-1024/X25519 para novas chaves, enquanto `--pq-only` usa somente ML-KEM-1024
 para ambientes que exigem essa postura. Todos os modos criptografados usam
 AES-256-CTR com autenticação Encrypt-then-MAC por HMAC-SHA256. Os modos
 opcionais do SDK e PQBOX somente existem quando foram compilados contra as
@@ -281,8 +285,8 @@ chmod u+x linux-verificado/zupt-5.2.10-linux-x86_64/zupt
 linux-verificado/zupt-5.2.10-linux-x86_64/zupt --version
 ```
 
-No frontend portátil, use `bash zupt-gui.sh` no diretório extraído, com Python,
-Qt e uma CLI verificada externos. Não altere permissões recursivamente.
+No frontend portátil da versão publicada 5.2.10, use `bash zupt-gui.sh` no
+diretório extraído, com Python, Qt e uma CLI verificada externos. Não altere permissões recursivamente.
 
 Uma CLI desktop 5.2.9 confiável é uma opção para abrir bundles simples do
 formato 1.6. Verifique a compatibilidade dos artefatos escolhidos; isso não

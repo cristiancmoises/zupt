@@ -1,78 +1,50 @@
-ZUPT GUI — source-only portable launcher template
-=====================================================
+ZUPT graphical interface — portable Rust source bundle
+======================================================
 
-This tracked directory contains three launcher templates and this assembly
-guide; it is not a complete bundle by itself. A downstream source-only bundle
-may add the integrated Python GUI source and artwork listed below, together
-with the required license/provenance files. It must not contain Python, Qt, a
-precompiled ZUPT command, or a vendored library. Its presence in a release
-would not be evidence that every target operating system was tested; consult
-that release's validation matrix.
+The archive contains the Rust GUI, its Qt Quick interface, Cargo.lock, bundled
+Rust dependency sources and notices, platform launchers, desktop artwork and
+the English and Brazilian Portuguese user guides. Build it for the machine
+where it will run. The matching ZUPT command is supplied separately.
 
-Contents
---------
-  zupt_gui.py            GUI source module (the historical module filename is
-                         retained internally for source compatibility).
-  zupt-gui.bat           Windows launcher.
-  zupt-gui.command       macOS Finder launcher.
-  zupt-gui.sh            POSIX shell launcher.
-  assets/zupt-icon.png   PNG application artwork.
-  assets/zupt.ico        Windows application artwork.
-  LICENSE-AGPL-3.0       Complete current GUI source license text.
-  LICENSE-GUI            GUI licensing and historical-license note.
-  ASSET-PROVENANCE.md    Artwork purpose, provenance, and license record.
-  CHANGELOG.md           Release history and current compatibility notes.
-  README.pt-BR.md        Brazilian Portuguese project overview.
-  DOCUMENTACAO.pt-BR.md  Brazilian Portuguese operational guidance.
-  docs/USER_GUIDE.md     English command, restoration and test reference.
-  docs/GUIA_USUARIO.pt-BR.md  The same reference in Brazilian Portuguese.
-  SECURITY.md            Security reporting and validation boundaries.
-  DISTRIBUTION.md        Package, dependency and release policy.
+Build from the extracted directory
+----------------------------------
 
-Requirements
-------------
-  1. Python 3.9 or newer.
-  2. PySide6 6.5 or newer, or a compatible PyQt6 package.
-  3. ZUPT 5.2.10, installed as `zupt` on PATH or placed beside the launcher
-     (`zupt.exe` on Windows). A local command must have been built
-     and tested independently; this bundle never downloads one.
+Install Rust 1.93, a C++ compiler, Qt 6 development files and qmake. On Windows,
+use the x64 MSVC developer environment with the corresponding MSVC Qt build.
+Use the same Qt installation at build time and at runtime. Qt Quick Controls,
+Dialogs, Layouts and a platform plugin are required. Select the Qt 6 qmake
+using QMAKE if multiple Qt installations share the machine.
 
-Running
--------
+  cargo build --locked --offline --manifest-path rust/gui/Cargo.toml --features desktop --bin zupt-gui --release --target-dir build/rust
+
+The vendor licenses accompany the Rust sources. The GUI dependency checksums
+and upstream archive digests are in rust/gui/vendor. The root rust/vendor
+inventory also records shared crates used by the rest of ZUPT.
+
+Run
+---
+
+Install the matching ZUPT CLI (5.2.10), place its executable next to the
+launcher or set ZUPT_BIN to its absolute path. Run the launcher for this host:
+
   Windows:  zupt-gui.bat
   macOS:    bash zupt-gui.command
   POSIX:    bash zupt-gui.sh
 
 The .zupt format restores file contents but does not restore executable permissions.
-Run these commands from the verified extracted bundle directory. For the macOS
-Finder launcher, use `chmod u+x zupt-gui.command` on that verified file before
-opening it in Finder. Do not change permissions recursively. The Windows batch
-launcher does not need a Unix executable bit.
+For the macOS Finder launcher, use chmod u+x zupt-gui.command after verifying
+and building the bundle. The launchers forward archive paths and other
+arguments directly to the built GUI. Pass --selftest to verify CLI discovery
+and the six-tab Qt window in a graphical session.
 
-The launchers set ZUPT_BIN when a local command is present. The GUI then
-checks `zupt version`, discovers native and optional capabilities, and
-exposes SDK or PQ-box modes only when the command reports the corresponding
-system-library integration enabled.
+Documentation
+-------------
 
-Troubleshooting
----------------
-  * "requires PySide6 or PyQt6": install one Qt binding through your operating
-    system package manager or another trusted, preconfigured Python source.
-  * "zupt not found": install ZUPT 5.2.10 or place its command beside
-    the launcher.
-  * Set ZUPT_DEBUG=1 to print command-discovery diagnostics to stderr.
+docs/USER_GUIDE.md and docs/GUIA_USUARIO.pt-BR.md describe archive operations.
+SECURITY.md, DISTRIBUTION.md, AUDIT.md, INSTALL.md and THREAT_MODEL.md accompany
+the guides. Repository references to CLI source and tests require the full
+checkout. Consulte DOCUMENTACAO.pt-BR.md para orientações em português.
 
-The old user-facing command name is not installed by this bundle. The `.zupt`
-archive extension remains unchanged for format compatibility.
-
-The guides remain under docs/ so the links in README.pt-BR.md also work offline.
-Their SECURITY/DISTRIBUTION links resolve to policies in the bundle root;
-source headers and test scripts still require a source checkout.
-Consulte docs/GUIA_USUARIO.pt-BR.md para comandos, restauração e testes em pt-BR.
-As políticas referenciadas acompanham os guias; links para headers e scripts
-de teste ainda exigem o checkout das fontes.
-
-Current GUI source license: AGPL-3.0-or-later. Published historical revisions
-include MIT grants for the exact material covered by their notices; see
-LICENSE-GUI and the 5.2.2 erratum in CHANGELOG.md.
-Project: https://github.com/cristiancmoises/zupt
+The application is licensed under AGPL-3.0-or-later. LICENSE-GUI and the 5.2.2
+erratum in CHANGELOG.md describe historical MIT grants and their scope.
+ASSET-PROVENANCE.md records the source and license of the included artwork.

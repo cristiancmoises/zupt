@@ -2,14 +2,27 @@
 
 [English](README.md) | [Português do Brasil](README.pt-BR.md)
 
-ZUPT is a C11 backup archiver with VaptVupt compression and optional
+ZUPT is a backup archiver with VaptVupt compression and optional
 authenticated encryption. It archives files and directories in `.zupt`
-containers, supports multithreaded operation and provides a Python/Qt desktop
+containers, supports multithreaded operation and provides a Rust/Qt desktop
 interface.
+
+This development checkout provides the CLI, C ABI SDK and Qt desktop application
+in Rust on Linux, macOS and Windows. Make targets select Rust by default;
+Windows uses the native MSVC build script. C compatibility references and Python
+SDK bindings remain available. See the [Rust validation record](AUDIT.md#rust-cli-and-c-abi-checks)
+for native checks and outstanding qualification. Published release packages and
+pinned release recipes retain their original implementation and verification scope.
 
 [Downloads](https://github.com/cristiancmoises/zupt/releases/latest) ·
 [Installation](INSTALL.md) · [User guide](docs/USER_GUIDE.md) ·
 [Website](https://zupt.securityops.co)
+
+New native recipient keys use ML-KEM-1024, combined with X25519 in the
+recommended `--pq` mode. Existing ML-KEM-768 keys and archives remain readable;
+archives encrypted to an old key retain its old profile. New keys and archives
+require the updated reader. See [the versioned PQ profile](THREAT_MODEL.md#current-rust-native-pq-profile)
+for migration commands, compatibility and validation limits.
 
 ## Install
 
@@ -58,12 +71,12 @@ and additional options.
 
 ## Desktop interface
 
-Run `zupt-gui` after installing the desktop package. The GUI uses the local
-CLI and requires Python 3 with PySide6 or PyQt6. From a source checkout with
-those dependencies installed:
+The desktop application in this checkout uses Rust and Qt Quick. Install Rust
+1.93 or newer, a C++ compiler and Qt 6 development files, then run:
 
 ```sh
-ZUPT_BIN="$PWD/zupt" python3 gui/src/zupt_gui.py
+make gui
+ZUPT_BIN="$PWD/zupt" gui/zupt-gui
 ```
 
 See the [GUI guide](gui/README.md) for setup and desktop workflows.
@@ -76,18 +89,24 @@ use the local CLI or desktop interface for confidential data.
 
 ## Build from source
 
-The CLI needs a C11 compiler and GNU Make. Tests also use Bash and Python 3.
+In this checkout, use Rust and Cargo 1.93 or later, a C toolchain for linking
+and compatibility checks, GNU Make, Bash, and Python 3. Dependencies are bundled
+as source; Cargo runs with `--locked --offline`.
 
 ```sh
-git clone https://github.com/cristiancmoises/zupt.git
-cd zupt
-git switch 5.2.10
-make -j2 WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0
-make WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0 check
+make -j2
+make check
+make sdk
 ```
 
-See the [source-build guide](docs/USER_GUIDE.md#build-from-source) for platform
-requirements, installation and optional integrations.
+These Make commands apply to Linux and macOS. For native Windows builds, see
+[the MSVC instructions](INSTALL.md#native-windows-development-build).
+Build artifacts use `build/rust`; set `RUST_TARGET_DIR` to use another location.
+`make c-reference` builds the independent C oracle in `build/c-reference/zupt`.
+`make IMPLEMENTATION=c` explicitly selects the C CLI and SDK. The Rust/Qt
+frontend continues to use the selected CLI.
+
+See [INSTALL.md](INSTALL.md#build-requirements) for requirements and installation.
 
 ## Documentation
 

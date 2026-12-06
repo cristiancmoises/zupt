@@ -45,6 +45,8 @@ test_macos_binary() (
 
     "$binary" --version > "$test_root/version.log" 2>&1
     grep -q '^zupt ' "$test_root/version.log"
+    grep -Eq '^Implementation: Rust[[:space:]]*(;.*)?$' "$test_root/version.log" || \
+        die 'macOS package executable is not the Rust implementation'
     "$binary" --help > "$test_root/help.log" 2>&1
     grep -q '^Usage:' "$test_root/help.log"
     if "$binary" --definitely-invalid-option >/dev/null 2>&1; then
@@ -130,7 +132,7 @@ dist_dir=$(cd "$dist_dir" && pwd -P)
 output=$dist_dir/ZUPT-${version}-macOS-${arch}.dmg
 [[ ! -e $output ]] || die "refusing to overwrite existing output: $output"
 
-for command_name in make clang hdiutil otool plutil shasum python3; do
+for command_name in make clang cargo hdiutil otool plutil shasum python3; do
     command -v -- "$command_name" >/dev/null 2>&1 || die "required command not found: $command_name"
 done
 run_checks=${RUN_CHECKS:-1}
@@ -156,13 +158,17 @@ trap cleanup EXIT HUP INT TERM
 
 printf '[dmg] source-only build of ZUPT %s (%s)\n' "$version" "$arch"
 make clean
-make -j"$jobs" CC=clang V=1 WITH_SDK=0 WITH_PQBOX=0 INSTALL_LEGACY_ALIAS=0
+make -j"$jobs" IMPLEMENTATION=rust CC=clang V=1 WITH_SDK=0 WITH_PQBOX=0 INSTALL_LEGACY_ALIAS=0
 if [[ $run_checks == 1 ]]; then
-    make CC=clang V=1 WITH_SDK=0 WITH_PQBOX=0 INSTALL_LEGACY_ALIAS=0 check
+    make IMPLEMENTATION=rust CC=clang V=1 WITH_SDK=0 WITH_PQBOX=0 INSTALL_LEGACY_ALIAS=0 check
 fi
 test_macos_binary "$repo_root/zupt"
 
 install -m 0755 zupt "$contents/MacOS/zupt"
+version_output=$("$contents/MacOS/zupt" --version)
+grep -Fq 'Implementation: Rust' <<< "$version_output" || \
+    die 'DMG must contain the Rust implementation'
+bash scripts/install-rust-licenses.sh "$contents/Resources/licenses/rust"
 for document in README.md README.pt-BR.md DOCUMENTACAO.pt-BR.md CHANGELOG.md AUDIT.md INSTALL.md SECURITY.md DISTRIBUTION.md THREAT_MODEL.md LICENSE LICENSE-AGPL-3.0 LICENSE-GPL-3.0 LICENSE-BSD-2-Clause LICENSE-BSD-3-Clause LICENSE-CC0-1.0 NOTICE THIRD-PARTY-NOTICES.md; do
     [[ ! -f $document ]] || install -m 0644 "$document" "$contents/Resources/"
 done

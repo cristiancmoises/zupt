@@ -15,6 +15,89 @@ It is not a network protocol, a full-disk encryption system, a multi-party or
 threshold scheme, a password manager, or a way to make an archive's existence
 plausibly deniable.
 
+## Current Rust native PQ profile
+
+New native Rust CLI and SDK keys use ML-KEM-1024. `--pq` combines it with
+X25519; `--pq-only` omits X25519. ML-KEM-1024 is category 5 in
+[FIPS 203](https://csrc.nist.gov/pubs/fips/203/final). That classification applies
+to the KEM parameter set, not the entire archive protocol or application.
+
+### Migration
+
+```sh
+zupt keygen -o recipient-1024.key
+zupt keygen --pub -k recipient-1024.key -o recipient-1024.pub
+zupt compress --pq recipient-1024.pub backup-1024.zupt documents/
+zupt test --pq recipient-1024.key backup-1024.zupt
+zupt extract --pq recipient-1024.key -o restored-1024 backup-1024.zupt
+```
+
+Compare restored bytes with the source before relying on the new backup. Keep
+private keys separate from ciphertext. Existing keys cannot be upgraded in
+place: retain old private keys and archives until replacement recovery is
+verified. Updated readers accept both native versions under the same `--pq`
+or `--pq-only` option. Encryption follows the supplied key's version; an old key
+still produces an old archive. `keygen --ml-kem-768` explicitly creates a legacy
+key for old readers. Old readers cannot restore version 2 archives.
+
+The `--pq-sdk` and `--pq-box` compatibility formats retain their existing
+algorithms and wire representations. They do not become ML-KEM-1024 by selecting
+this release. The C reference implementation also retains version 1.
+
+### Wire contract
+
+Native key headers are `ZKEY` (hybrid) or `ZPQK` (pure PQ), followed by version
+2, role (0 public, 1 private), and two zero reserved bytes. The payload contains
+the 1568-byte ML-KEM encapsulation key, then the hybrid's 32-byte X25519 public
+key. Private files append the 3168-byte expanded ML-KEM decapsulation key and,
+for hybrid, the 32-byte X25519 scalar. An 8-byte little-endian XXH64 checksum
+covers preceding bytes. This checksum detects corruption; it is not an
+authentication mechanism for public keys. Distribute recipient keys through an
+authenticated channel.
+
+| Profile | Public key | Private key | Envelope ID | Envelope bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Hybrid ML-KEM-1024 + X25519 | 1616 | 4816 | 7 | 1617 |
+| ML-KEM-1024 only | 1584 | 4752 | 8 | 1585 |
+
+The envelope is `ID || ML-KEM ciphertext (1568) || ephemeral X25519 public
+(32, hybrid only) || random nonce (16)`. The reader requires exact sizes and
+matching key suites, rejects trailing key bytes and unsupported versions, and
+does not retry another algorithm after authentication failure.
+
+The version 2 archive-key derivation uses HKDF-SHA512 as specified in
+[RFC 5869](https://www.rfc-editor.org/rfc/rfc5869):
+
+- Salt: the ASCII bytes `ZUPT-ML-KEM-1024-v2`, without a terminator.
+- Input key material: the 32-byte ML-KEM shared secret followed by the
+  32-byte X25519 shared secret for hybrid; just the KEM secret for pure PQ.
+- Expansion info: the complete envelope followed by the recipient's raw
+  encapsulation key and, for hybrid, its X25519 public key.
+- Output: 64 bytes. Archive versions through 1.6 split this directly into
+  encryption and MAC keys; encrypted version 1.7 applies the additional
+  domain separation specified below.
+
+All fields have fixed widths within the suite. Non-contributory X25519 shared
+secrets and noncanonical version 2 recipient X25519 public encodings are rejected. The suite, ciphertext, ephemeral key, nonce and recipient
+identity influence derived keys. This is a ZUPT-specific composition using
+HKDF, not a claim of standardized or formally proven hybrid KEM composition.
+Version 1 key layouts and derivation remain unchanged for compatibility.
+
+### Validation and proof boundaries
+
+The regression tests include deterministic OpenSSL ML-KEM-1024 outputs,
+independently computed HKDF outputs, key validation, archive round trips and
+negative cases. Passing vectors is not FIPS certification or an exhaustive
+cryptographic proof. AES-256-CTR/HMAC-SHA256 and their existing threat-model
+assumptions still apply; encrypted archive version 1.7 changes key derivation
+and checksum placement as described below.
+
+Existing Jasmin safety, constant-time and compiler-output checks concern
+specific C/assembly kernels. They do not prove the Rust ML-KEM implementation,
+this hybrid composition, or the whole application. Whole-algorithm functional
+proofs, composition proofs and correspondence to the deployed Rust artifact
+remain separate obligations; this migration does not discharge them.
+
 ## Baseline considered here
 
 The upstream baseline is built from the 5.2.10 source with:
@@ -85,6 +168,17 @@ implementations, OS randomness, and credential secrecy. In password mode it
 also depends on password entropy; PBKDF2-SHA256 slows but cannot prevent offline
 guessing of a weak password.
 
+New Rust encrypted archives use version 1.7. Their decoded block checksums are
+inside the authenticated encrypted payload; the outer checksum field is zero.
+This removes the direct plaintext-guess comparison available from clear XXH64
+checksums in older encrypted archives. Reading an older archive does not repair
+that disclosure. Re-encryption into a new archive is required.
+
+This does not conceal lengths, codecs, framing, or deduplication references.
+The complete [encrypted archive 1.7 contract](docs/ENCRYPTED_ARCHIVE_V17.md)
+specifies the extra key derivation, mandatory authentication trailer and
+compatibility boundary. The independent ZSDK v3 buffer format is unchanged.
+
 Prefer `--password-prompt`, `--pass-file`, or `--pass-fd`. A password supplied
 through `-p/--password` can be visible through process inspection or shell
 history. A password file is protected only by the caller's filesystem choices;
@@ -133,6 +227,8 @@ assumption and is outside this threat model. `info` is an unauthenticated
 framing inspection that reports apparent AIT presence but validates neither the
 trailer nor archive contents. These checks do not prevent deletion of the
 entire archive, rollback to an older valid archive, or storage-layer replay.
+Version 1.7 requires its authentication trailer even when this legacy recovery
+option is selected; it never retries the historical key schedule.
 
 Archive comments remain untrusted presentation data even when they are
 authenticated. Display paths render control bytes without emitting raw terminal
@@ -151,7 +247,7 @@ archive can recompute them.
 
 ### Native hybrid post-quantum mode
 
-The `--pq` mode combines an ML-KEM-768 shared secret and an X25519 shared secret
+The legacy version 1 `--pq` mode combines an ML-KEM-768 shared secret and an X25519 shared secret
 as implemented in 5.2.2:
 
 ```text

@@ -34,6 +34,9 @@ check_gui_installed_docs() (
     local work stage prefix share doc source_file installed fixture missing status
     work=$(mktemp -d "${TMPDIR:-/tmp}/zupt-gui-docs.XXXXXXXX") || exit 1
     trap 'rm -rf -- "$work"' EXIT
+    export ZUPT_GUI_BINARY=$work/zupt-gui
+    printf '#!/bin/sh\nexit 0\n' >"$ZUPT_GUI_BINARY"
+    chmod 0755 "$ZUPT_GUI_BINARY"
     stage=$work/stage
     prefix='/opt/zupt test'
     share=$prefix/custom-share
@@ -74,7 +77,7 @@ PY
 
     # Omitted source guides must fail before creating a partial installation.
     fixture=$work/source
-    for source_file in gui/install.sh gui/src/zupt_gui.py \
+    for source_file in gui/install.sh \
         gui/assets/zupt-icon.png gui/packaging/zupt-gui.desktop doc/zupt-gui.1 \
         LICENSE LICENSE-AGPL-3.0 gui/LICENSE-GUI gui/assets/README.md \
         docs/USER_GUIDE.md docs/GUIA_USUARIO.pt-BR.md SECURITY.md DISTRIBUTION.md \
@@ -116,6 +119,16 @@ for script in packaging/build-deb.sh packaging/build-rpm.sh \
     scripts/test-installed-zupt.sh packaging/opensuse/source-audit.sh; do
     if bash -n "$script"; then pass "$script shell syntax"; else fail "$script shell syntax"; fi
 done
+
+if command -v make >/dev/null 2>&1; then
+    if bash tests/test_rust_package_selection.sh; then
+        pass 'distro package builds select and identify the Rust implementation'
+    else
+        fail 'distro package Rust implementation selection'
+    fi
+else
+    skip 'make unavailable for distro package implementation selection'
+fi
 
 if ! command -v make >/dev/null 2>&1; then
     skip 'make unavailable for Debian rules syntax'
@@ -197,15 +210,19 @@ if [[ $version == 5.2.10 ]]; then
     fi
 fi
 
+# Runtime package versions are derived from the same source header.
+# shellcheck disable=SC2016
 if grep -Fqx "VERSION=\${VERSION:-$version}" install.sh && \
-   has_exact_line_crlf_safe \
-       "if not defined VERSION set \"VERSION=$version\"" \
-       gui/packaging/windows/build-windows.bat && \
-   grep -Fqx "Depends: python3 (>= 3.9), python3-pyqt6 | python3-pyside6.qtwidgets, zupt (= $version)" \
-       gui/packaging/deb/control; then
-    pass 'installer and static GUI package defaults match the upstream version'
+   grep -Fq 'scripts\build-rust-gui-windows.ps1' gui/packaging/windows/build-windows.bat && \
+   has_exact_line_crlf_safe 'if (-not $Version) { $Version = $sourceVersion }' scripts/build-rust-gui-windows.ps1 && \
+   grep -Fq 'Requested installer version differs from include/zupt.h' scripts/build-rust-gui-windows.ps1 && \
+   grep -Fqx "Version: $version" gui/packaging/deb/control && \
+   grep -Fqx 'Architecture: any' gui/packaging/deb/control && \
+   grep -Fq 'zupt (= ${binary:Version})' gui/packaging/deb/control && \
+   ! grep -Eq 'python3|pyside|pyqt' gui/packaging/deb/control; then
+    pass 'native GUI package versions derive from or match the source header'
 else
-    fail 'installer or static GUI package defaults do not match the upstream version'
+    fail 'native GUI package version or runtime metadata is inconsistent'
 fi
 
 if grep -En 'REPLACE_AFTER|REPLACE_WITH|sha256sums=\(.SKIP.|base32 .REPLACE' \
@@ -416,14 +433,18 @@ else
     fail 'openSUSE handoff omits or does not validate a public legal file'
 fi
 
-if grep -Fq 'PYTHON-NOTICE.txt' gui/packaging/windows/build-windows.bat && \
-   grep -Fq 'PYINSTALLER-NOTICE.txt' gui/packaging/windows/build-windows.bat && \
-   grep -Fq 'QT-NOTICE.txt' gui/packaging/windows/build-windows.bat && \
-   grep -Fq 'PYSIDE6-NOTICE.txt' gui/packaging/windows/build-windows.bat && \
-   grep -Fq 'PYQT6-NOTICE.txt' gui/packaging/windows/build-windows.bat; then
-    pass 'downstream Windows GUI helper requires every runtime notice class'
+# Compare the PowerShell variable references literally.
+# shellcheck disable=SC2016
+if grep -Fq 'QT-NOTICE.txt' scripts/build-rust-gui-windows.ps1 && \
+   grep -Fq 'MSVC-RUNTIME-NOTICE.txt' scripts/build-rust-gui-windows.ps1 && \
+   grep -Fq 'Assert-NonemptyFile (Join-Path $noticeInput $notice)' scripts/build-rust-gui-windows.ps1 && \
+   grep -Fq 'Qt 6.8 SBOM SPDX files are missing' scripts/build-rust-gui-windows.ps1 && \
+   grep -Fq 'Qt license texts are missing' scripts/build-rust-gui-windows.ps1 && \
+   grep -Fq 'Copy-RustDependencyLicenses' scripts/build-rust-gui-windows.ps1 && \
+   grep -Fq 'RUST-DEPENDENCY-NOTICE.txt' scripts/build-rust-gui-windows.ps1; then
+    pass 'native Windows GUI helper requires Qt, MSVC and Rust runtime provenance'
 else
-    fail 'downstream Windows GUI helper permits incomplete runtime notices'
+    fail 'native Windows GUI helper permits incomplete runtime provenance'
 fi
 
 if grep -Fqx '  macOS:    bash zupt-gui.command' packaging/portable/README.txt && \
@@ -438,7 +459,11 @@ fi
 
 if grep -Eq '^Name:[[:space:]]+zupt$' "$spec" && \
    grep -Eq '^Source0:[[:space:]]+%\{name\}-%\{version\}\.tar\.gz$' "$spec" && \
-   grep -Eq '^License:[[:space:]]+AGPL-3\.0-or-later AND GPL-3\.0-or-later AND BSD-2-Clause AND BSD-3-Clause AND CC0-1\.0$' "$spec" && \
+   grep -Eq '^License:[[:space:]]+AGPL-3\.0-or-later AND GPL-3\.0-or-later AND BSD-2-Clause AND BSD-3-Clause AND CC0-1\.0 AND MIT AND Unicode-3\.0$' "$spec" && \
+   grep -Eq '^BuildRequires:[[:space:]]+rust >= 1\.93$' "$spec" && \
+   grep -Eq '^BuildRequires:[[:space:]]+cargo >= 1\.93$' "$spec" && \
+   grep -Fq 'bash scripts/install-rust-licenses.sh' "$spec" && \
+   grep -Fq '%license %{_datadir}/licenses/%{name}/rust' "$spec" && \
    grep -Eq '^Provides:[[:space:]]+bundled\(vaptvupt-codec\) = 2\.65\.13$' "$spec" && \
    grep -Eq '^Provides:[[:space:]]+vaptvupt = %\{version\}-%\{release\}$' "$spec" && \
    grep -Eq '^Obsoletes:[[:space:]]+vaptvupt < %\{version\}$' "$spec" && \

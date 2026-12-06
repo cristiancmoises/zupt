@@ -24,16 +24,20 @@ Version:        5.2.10
 Release:        1%{?dist}
 Summary:        Backup compression with authenticated and post-quantum encryption
 
-License:        AGPL-3.0-or-later AND GPL-3.0-or-later AND BSD-2-Clause AND BSD-3-Clause AND CC0-1.0
+License:        AGPL-3.0-or-later AND GPL-3.0-or-later AND BSD-2-Clause AND BSD-3-Clause AND CC0-1.0 AND MIT AND Unicode-3.0
 URL:            https://github.com/cristiancmoises/zupt
 Source0:        %{url}/archive/v%{version}/%{name}-%{version}.tar.gz
 
 BuildRequires:  gcc
+BuildRequires:  rust >= 1.93
+BuildRequires:  cargo >= 1.93
 BuildRequires:  git-core
 BuildRequires:  make
 BuildRequires:  glibc-devel
 # The check target builds and runs instrumented UBSan harness regressions.
 BuildRequires:  libubsan
+# Independent AES-CTR oracle for the Rust archive parity checks.
+BuildRequires:  openssl
 BuildRequires:  python3 >= 3.8
 BuildRequires:  bash
 BuildRequires:  coreutils
@@ -51,16 +55,16 @@ BuildRequires:  tar
 Provides:       bundled(vaptvupt-codec) = 2.65.13
 
 %description
-ZUPT is a pure-C11 backup compression utility featuring:
+ZUPT is a Rust backup compression utility for Linux featuring:
 
-  * Post-quantum hybrid encryption (ML-KEM-768 + X25519) and full
-    ML-KEM-768 mode (--pq-only)
+  * Post-quantum hybrid encryption (ML-KEM-1024 + X25519) and full
+    ML-KEM-1024 mode (--pq-only), with legacy ML-KEM-768 archive compatibility
   * AES-256-CTR + HMAC-SHA256 authenticated encryption (Encrypt-then-MAC)
-  * PBKDF2-SHA256 password key derivation (Argon2id in WITH_SDK=1 builds)
+  * Argon2id password key derivation, with PBKDF2-SHA256 compatibility
   * Multi-threaded compression with the VaptVupt LZ + ANS codec
   * Full-disk backup and restore with sparse-region detection
   * Authenticated encrypted-archive metadata and per-block integrity checks
-  * Portable C implementations with optional source-built assembly paths
+  * Offline builds from pinned Rust dependency sources
   * NIST/RFC test vectors for SHA-256, SHA-3, ML-KEM-768, AES-256-CTR,
     HMAC-SHA256, X25519 and PBKDF2
 
@@ -72,9 +76,9 @@ comments. Plain archives use non-cryptographic checksums.
 %autosetup -n %{name}-%{version}
 
 %build
-# Source-only build (WITH_SDK=0): no vendored libraries, no external crypto
-# dependency. Fedora's default optflags plus the project's warning set.
-%make_build V=1 WITH_SDK=0 WITH_PQBOX=0 \
+# Rust dependencies are bundled as source; Cargo is locked and offline.
+# The C compiler is retained for compatibility-reference tests.
+%make_build V=1 IMPLEMENTATION=rust WITH_SDK=0 WITH_PQBOX=0 \
     CFLAGS="%{optflags}" \
     LDFLAGS="%{?build_ldflags}"
 
@@ -82,17 +86,19 @@ comments. Plain archives use non-cryptographic checksums.
 # Distro-safe quick, path-traversal, integrity, codec, HMAC and NIST/RFC
 # checks. Full, optional-integration and dist-reproducibility suites remain
 # release gates outside the package build.
-%make_build V=1 WITH_SDK=0 WITH_PQBOX=0 \
+%make_build V=1 IMPLEMENTATION=rust WITH_SDK=0 WITH_PQBOX=0 \
     CFLAGS="%{optflags}" \
     LDFLAGS="%{?build_ldflags}" \
     check
 
 %install
-%make_install WITH_SDK=0 WITH_PQBOX=0 INSTALL_LEGACY_ALIAS=0 INSTALL_LICENSES=0 \
+%make_install IMPLEMENTATION=rust WITH_SDK=0 WITH_PQBOX=0 INSTALL_LEGACY_ALIAS=0 INSTALL_LICENSES=0 \
     PREFIX=%{_prefix} BINDIR=%{_bindir} MANDIR=%{_mandir}
+bash scripts/install-rust-licenses.sh "%{buildroot}%{_datadir}/licenses/%{name}/rust"
 
 %files
 %license LICENSE LICENSE-AGPL-3.0 LICENSE-GPL-3.0 LICENSE-BSD-2-Clause LICENSE-BSD-3-Clause LICENSE-CC0-1.0 NOTICE THIRD-PARTY-NOTICES.md
+%license %{_datadir}/licenses/%{name}/rust
 %doc README.md README.pt-BR.md DOCUMENTACAO.pt-BR.md SECURITY.md THREAT_MODEL.md CHANGELOG.md
 %doc docs DISTRIBUTION.md
 %{_bindir}/%{name}

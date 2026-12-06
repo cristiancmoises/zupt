@@ -26,6 +26,8 @@ Post-quantum:
 """
 
 import os
+import sys
+
 from cffi import FFI
 
 # ─────────────────────────────────────────────────────────────────────
@@ -42,6 +44,7 @@ _ffi.cdef("""
     typedef struct zuptsdk_privkey      zuptsdk_privkey_t;
 
     const char *zuptsdk_version_string(void);
+    const char *zuptsdk_implementation(void);
     int zuptsdk_version_check(int major, int minor, int patch);
     const char *zuptsdk_strerror(int err);
     const char *zuptsdk_last_error_detail(void);
@@ -115,30 +118,60 @@ _ffi.cdef("""
     void zuptsdk_free(void *ptr);
 """)
 
-# Try multiple paths to find the library
-def _load_library():
-    candidates = [
-        os.environ.get("ZUPTSDK_LIBRARY"),
-        "libzuptsdk.so.1",
-        "libzuptsdk.so",
-        "/usr/local/lib/libzuptsdk.so.1",
-        "/usr/lib/libzuptsdk.so.1",
-    ]
-    # Also try ../build relative to this file (dev mode)
-    here = os.path.dirname(os.path.abspath(__file__))
-    candidates.append(os.path.join(here, "..", "..", "build", "libzuptsdk.so.1"))
-    candidates.append(os.path.join(here, "..", "..", "build", "libzuptsdk.so"))
 
-    last_err = None
-    for c in candidates:
-        if not c:
-            continue
+def _open_rust_library(candidate):
+    library = _ffi.dlopen(candidate)
+    identify = getattr(library, "zuptsdk_implementation", None)
+    if identify is not None:
+        name = identify()
+        if name != _ffi.NULL and _ffi.string(name) == b"Rust":
+            return library
+    _ffi.dlclose(library)
+    raise OSError(
+        f"{candidate} does not identify the Rust implementation of libzuptsdk"
+    )
+
+
+# Resolve platform library names without adding a Windows current-directory search.
+def _load_library():
+    selected = os.environ.get("ZUPTSDK_LIBRARY")
+    if selected:
+        # An explicit selection must not silently load a different implementation.
+        if os.path.dirname(selected):
+            selected = os.path.abspath(selected)
+        return _open_rust_library(selected)
+
+    here = os.path.dirname(os.path.abspath(__file__))
+    development = os.path.abspath(os.path.join(here, "..", "..", "build"))
+    candidates: list[str]
+    if sys.platform == "win32":
+        candidates = [
+            os.path.join(here, "zuptsdk.dll"),
+            os.path.join(development, "zuptsdk.dll"),
+        ]
+    else:
+        names = (
+            ("libzuptsdk.1.dylib", "libzuptsdk.dylib")
+            if sys.platform == "darwin"
+            else ("libzuptsdk.so.1", "libzuptsdk.so")
+        )
+        candidates = list(names)
+        candidates.extend(
+            os.path.join(prefix, names[0]) for prefix in ("/usr/local/lib", "/usr/lib")
+        )
+        candidates.extend(os.path.join(development, name) for name in names)
+
+    last_error = None
+    for candidate in candidates:
         try:
-            return _ffi.dlopen(c)
-        except OSError as e:
-            last_err = e
-    raise OSError(f"Could not load libzuptsdk.so.1 ({last_err}). "
-                  f"Set ZUPTSDK_LIBRARY env var or install the library.")
+            return _open_rust_library(candidate)
+        except OSError as error:
+            last_error = error
+    raise OSError(
+        f"Could not load the Rust libzuptsdk ({last_error}). "
+        "Set ZUPTSDK_LIBRARY to its library path or install the library."
+    )
+
 
 _lib = _load_library()
 
@@ -146,6 +179,7 @@ _lib = _load_library()
 # ─────────────────────────────────────────────────────────────────────
 # Constants
 # ─────────────────────────────────────────────────────────────────────
+
 
 class Codec:
     AUTO     = 0

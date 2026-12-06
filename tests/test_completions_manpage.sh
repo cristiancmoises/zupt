@@ -233,6 +233,10 @@ else
     trap 'rm -rf -- "$install_tmp"' EXIT HUP INT TERM
     fixture=$install_tmp/source
     mkdir -p "$fixture/sdk" "$fixture/doc" "$fixture/completions" "$install_tmp/tools"
+    mkdir -p "$fixture/scripts" "$fixture/rust/vendor/example"
+    cp scripts/install-rust-licenses.sh "$fixture/scripts/"
+    touch "$fixture/rust/vendor/example/Cargo.toml"
+    cp LICENSE "$fixture/rust/vendor/example/LICENSE"
     cp Makefile LICENSE "$fixture/"
     cp sdk/Makefile.sdk "$fixture/sdk/"
     cp doc/zupt.1 "$fixture/doc/"

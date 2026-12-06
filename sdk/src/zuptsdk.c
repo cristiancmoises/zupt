@@ -132,6 +132,10 @@ const char *zuptsdk_version_string(void) {
     return ZUPTSDK_VERSION_STRING;
 }
 
+const char *zuptsdk_implementation(void) {
+    return "C";
+}
+
 int zuptsdk_version_check(int major, int minor, int patch) {
     if (major  >  ZUPTSDK_VERSION_MAJOR) return ZSDK_FAIL(ZUPTSDK_ERR_VERSION_MISMATCH,
         "library is %d.%d.%d, caller required %d.%d.%d",

@@ -4,6 +4,21 @@ This file records bundled source, generated textual source and optional system
 dependencies. Preserve it with LICENSE, NOTICE, and the applicable license
 texts.
 
+Rust CLI and SDK installations include the bundled crates' original license,
+copyright, notice and local-patch files in a per-crate `rust/` directory under
+their respective installed license directories. The RPM metadata elects MIT
+for crates offering MIT or Apache-2.0; the additional Unicode-3.0 terms for
+`unicode-ident` and BSD terms for the applicable crates remain included.
+Both original alternative license texts are retained in the installation.
+
+## Rust zeroize
+
+The Rust archive writer uses RustCrypto's `zeroize` 1.9.0 to wipe its
+deduplication table. The bundled sources, manifest and license texts are in
+`rust/vendor/zeroize-1.9.0`. The crate is licensed under Apache-2.0 OR MIT.
+The SHA-256 of the upstream crate archive is
+`e13c156562582aa81c60cb29407084cdb54c4164760106ab78e6c5b0858cf64e`.
+
 ## Bundled VaptVupt codec
 
 The compression codec in src/vv_*.c, src/vaptvupt_api.c,
@@ -209,3 +224,138 @@ not covered by the 5.2.10 upstream release gates.
 
 Report incomplete or incorrect attribution to sac@securityops.co with the
 subject [third-party].
+
+## Rust password metadata authentication
+
+PBKDF2-HMAC-SHA256 and HMAC verification use RustCrypto crates, bundled with
+their transitive dependencies in rust/vendor. Original crate manifests,
+license files and Cargo vendor checksum records accompany each package.
+Zeroization features are enabled for SHA-256 and HMAC state. These crates
+implement the existing ZUPT password format.
+
+| Crate | Version | Upstream crate SHA-256 |
+| --- | --- | --- |
+| block-buffer | 0.12.1 | d2f6c7dbe95a6ed67ad9f18e57daf93a2f034c524b99fd2b76d18fdfeb6660aa |
+| cfg-if | 1.0.5 | 4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600 |
+| cmov | 0.5.4 | 0c9ea0ac24bc397ab3c98583a3c9ba74fa56b09a4449bbe172b9b1ddb016027a |
+| cpufeatures | 0.3.1 | 5ca28b0ae3115b884660db4118d803791fd6756b6e88f39c0f3f7859060d7566 |
+| crypto-common | 0.2.2 | ce6e4c961d6cd6c9a86db418387425e8bdeaf05b3c8bc1411e6dca4c252f1453 |
+| ctutils | 0.4.8 | 261af4dc7a06ea8a527a8717d8cbba3417530d6ea14e1edb3de6b67806be474f |
+| digest | 0.11.3 | f1dd6dbb5841937940781866fa1281a1ff7bd3bf827091440879f9994983d5c2 |
+| hmac | 0.13.0 | 6303bc9732ae41b04cb554b844a762b4115a61bfaa81e3e83050991eeb56863f |
+| hybrid-array | 0.4.15 | 27f864f10dfb56725ce5ce5472bc52252c8f93a4ab86327122cebf62c5f59a17 |
+| libc | 0.2.191 | 65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a |
+| pbkdf2 | 0.13.0 | 112d82ceb8c5bf524d9af484d4e4970c9fd5a0cc15ba14ad93dccd28873b0629 |
+| sha2 | 0.11.3 | 820083d430c52864bf834423fc988cbcf61685d6f9d22a765a64e3f6cfe3521c |
+| typenum | 1.20.1 | b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20 |
+| zeroize | 1.9.0 | e13c156562582aa81c60cb29407084cdb54c4164760106ab78e6c5b0858cf64e |
+
+## Rust AES-CTR block decoding
+
+RustCrypto AES and CTR sources and dependencies retain their original manifests,
+license files and Cargo vendor checksums under rust/vendor. Zeroization is enabled.
+
+| Crate | Version | Upstream crate SHA-256 |
+| --- | --- | --- |
+| aes | 0.9.4 | fc0fc36d7440d015b45468ba08a21e80e056ebbd014c611c6298bb7503e04bd1 |
+| cipher | 0.5.2 | e8cf2a2c93cd704877c0858356ed03480ff301ee950b43f1cbe4573b088bfa6c |
+| cpubits | 0.1.1 | 15b85f9c39137c3a891689859392b1bd49812121d0d61c9caf00d46ed5ce06ae |
+| ctr | 0.10.1 | baaca1c4b237092596f64d571e9db6ce4109c4ef9742e27590f1709594461f21 |
+| inout | 0.2.6 | 3a580c13f0ffc335ef42dd3f6b1a41b726051c5e1656d9a3aa6fddb3c5dfbbf9 |
+
+## Rust Argon2id password reading
+
+RustCrypto Argon2, BLAKE2 and SHA-3 and their added dependencies retain their
+MIT/Apache-2.0 licenses, manifests and checksum records in rust/vendor.
+Argon2 uses caller-owned memory that is wiped on drop; BLAKE2 and SHA-3
+zeroization features are enabled. A local Argon2 scratch-buffer hardening
+patch is documented in rust/vendor/argon2-0.6.0/ZUPT-PATCH.md. No SDK native library is linked by Rust.
+
+| Crate | Version | Upstream crate SHA-256 |
+| --- | --- | --- |
+| argon2 | 0.6.0 | 134c52ddac6d63c576bef8168db10c83c49c26444ecbc68060fef078925a901c |
+| base64ct | 1.8.3 | 2af50177e190e07a26ab74f8b1efbfe2ef87da2116221318cb1c2e82baf7de06 |
+| blake2 | 0.11.0 | 5b5d4d889834ee8ecfc0f8426ad30faf7cdcb10f741a8e6d7224d95325479f6f |
+| keccak | 0.2.2 | d8f198d1db720e4940b5a493201d199d9f24f568f8f746bd13706243a2f71598 |
+| sha3 | 0.12.0 | bc9bad02c26382724b2d2692c6f179285e4b54eeecd7968f52a50059c3c11759 |
+| sponge-cursor | 0.1.0 | 3a0219bd7d979d58245a4f41f695e1ac9f8befdffadd7f61f1bae9e39abc6620 |
+
+## Rust native recipient encryption
+
+RustCrypto ML-KEM-768 and x25519-dalek implement the native ZKEY and ZPQK
+key formats. The crates and their license files are bundled in rust/vendor.
+The table records upstream crate archive SHA-256 hashes. The vendored
+curve25519-dalek package omits its upstream agent instructions. The
+x25519-dalek package omits its optional third-party zine cover image.
+A local patch to clear ML-KEM scratch arrays is documented in
+rust/vendor/ml-kem-0.3.4/ZUPT-PATCH.md.
+
+| Crate | Version | License | Upstream crate SHA-256 |
+| --- | --- | --- | --- |
+| autocfg | 1.5.1 | Apache-2.0 OR MIT | f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53 |
+| curve25519-dalek | 5.1.0 | BSD-3-Clause | 94c1aa5a9b7626ed65ac0cf5ea9d4f1547af89017fbac20bd4de40022fff516f |
+| curve25519-dalek-derive | 0.1.1 | MIT/Apache-2.0 | f46882e17999c6cc590af592290432be3bce0428cb0d5f8b6715e4dc7b383eb3 |
+| fiat-crypto | 0.3.0 | MIT OR Apache-2.0 OR BSD-1-Clause | 64cd1e32ddd350061ae6edb1b082d7c54915b5c672c389143b9a63403a109f24 |
+| kem | 0.3.0 | Apache-2.0 OR MIT | 01737161ba802849cfd486b5bd209d38ba4943494c249a8126005170c7621edd |
+| ml-kem | 0.3.4 | Apache-2.0 OR MIT | 84ca78b66f46050d49fa21693ae8adab2081d8101b65d8067316b6b70b64a0d1 |
+| module-lattice | 0.2.4 | Apache-2.0 OR MIT | c4a1e412c8ee83a1c678f427806219c49c96b2511b9f07497514f0e43fb26155 |
+| num-traits | 0.2.19 | MIT OR Apache-2.0 | 071dfc062690e90b734c0b2273ce72ad0ffa95f0c74596bc250dcfd960262841 |
+| proc-macro2 | 1.0.107 | MIT OR Apache-2.0 | 985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9 |
+| quote | 1.0.47 | MIT OR Apache-2.0 | 1fbf4db142a473a8d80c26bbf18454ed458bf8d26c8219c331daecfdbd079001 |
+| rand_core | 0.10.1 | MIT OR Apache-2.0 | 63b8176103e19a2643978565ca18b50549f6101881c443590420e4dc998a3c69 |
+| rustc_version | 0.4.1 | MIT OR Apache-2.0 | cfcb3a22ef46e85b45de6ee7e79d063319ebb6594faafcf1c225ea92ab6e9b92 |
+| semver | 1.0.28 | MIT OR Apache-2.0 | 8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd |
+| shake | 0.1.0 | MIT OR Apache-2.0 | 09057cb2149ad4cbd2da1e26b351f9a4c354219421229c69c3063e6f61947c4a |
+| subtle | 2.6.1 | BSD-3-Clause | 13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292 |
+| syn | 2.0.119 | MIT OR Apache-2.0 | 872831b642d1a07999a962a351ed35b955ea2cfc8f3862091e2a240a84f17297 |
+| unicode-ident | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 | a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563 |
+| x25519-dalek | 3.0.0 | BSD-3-Clause | e7e8131a03190127fb2263afc72b322ecadae46b6ff8c6f399ff5d02f5559af6 |
+
+## Rust SDK recipient interoperability
+
+The type-3 archive envelope supports the XChaCha20-Poly1305 easy-encrypt
+profile emitted by the frozen libvuptsdk runtime 2.1.5. Its KEM predates
+the FIPS 203 corrections. The format reference for this adaptation
+was libvuptsdk.so.2.0.3, SHA-256
+`0c40f811cb088bca42116e7c13c63dc73fa6e02f3b22bfc2fefc69213ca5b600`.
+The variant is documented in rust/vendor/ml-kem-0.3.4/ZUPT-PATCH.md.
+The locally enabled HMAC pad and intermediate clearing is documented in
+rust/vendor/hmac-0.13.0/ZUPT-PATCH.md.
+The following vendored RustCrypto crates retain their MIT and Apache-2.0
+license texts and Cargo checksum inventories.
+
+| Crate | Version | Upstream crate SHA-256 |
+| --- | --- | --- |
+| aead | 0.6.1 | 1973cfbc1a2daf9cf550e74e1f088c28e7f7d8c1e1418fb6c9dc5184b7e84c99 |
+| chacha20 | 0.10.2 | 65c35e4b699c7e15ccbe7ee35c005e4fc0a278d22238a2857e6ce2dadeda1b06 |
+| chacha20poly1305 | 0.11.0 | 9b89e1c441e926b9c82a8d023f6e1b7ae0adcfaa7d621814e4d60789bac751cb |
+| hkdf | 0.13.0 | 4aaa26c720c68b866f2c96ef5c1264b3e6f473fe5d4ce61cd44bbe913e553018 |
+| poly1305 | 0.9.1 | 6e2d0073b297041425c7c3df6eb4792d598a15323fe63346852b092eca02904c |
+| universal-hash | 0.6.1 | f4987bdc12753382e0bec4a65c50738ffaabc998b9cdd1f952fb5f39b0048a96 |
+
+## Rust PQ-box recipient interoperability
+
+The Rust type-5 envelope implements the libpqvaptvupt 0.6.0 sealed-box
+format using the existing vendored Rust cryptographic crates, without linking
+the C library. The format reference was the AGPL-3.0-or-later source archive
+`libpqvaptvupt-0.6.0-src.tar.gz`, SHA-256
+`06402655bb7b0849d682572fe5e5e44d37abdb9bddb4e05e9883bb9d2ddb1c69`,
+copyright 2026 Cristian Cezar Moisés. The referenced key and envelope formats
+retain their original bytes and domain-separation strings.
+
+The shared library exports crypto symbols also defined by the C CLI. On the
+verified Linux build, normal ELF binding selects the current CLI's FIPS 203
+ML-KEM implementation. The standalone 0.6.0 library instead uses the legacy
+KEM variant described in the SDK section above. These profiles share an
+unversioned public-key format and cannot be distinguished from public bytes.
+Rust generates keys and encrypts for the current CLI's FIPS profile. It also
+reads legacy archives by validating the private key's pairwise KEM consistency
+and selecting the matching profile before authenticating the envelope.
+Exporting a legacy public key preserves its bytes; it does not convert that
+key to FIPS. Encrypting to a legacy public key requires a legacy producer.
+The interoperability tests distinguish normal linking from a reference that
+binds the standalone library's own crypto symbols.
+Legacy restoration was also checked against the historical
+`libpqvaptvupt.so.0.6.0` from ZUPT commit `544a2cd`, SHA-256
+`db0741ee6c41fbf0fb2d70901f32d4c2019faa4f705f30856b1ccbf09c6c1d5a`.
+The binary is a private test reference and is not added to the Rust package.

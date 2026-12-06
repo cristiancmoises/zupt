@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (c) 2026 Cristian Cezar Moisés
 # libzuptsdk symbol version script
-# All public symbols are namespaced under ZUPTSDK_1.0.
+# The original public symbols are namespaced under ZUPTSDK_1.0.
 # Anything not listed here is hidden via `local: *;` — guaranteed no leakage
 # of internal zupt_*, vv_*, or other symbols from the static libraries we
 # link against.
@@ -96,3 +96,8 @@ ZUPTSDK_1.0 {
     local:
         *;
 };
+
+ZUPTSDK_1.1 {
+    global:
+        zuptsdk_implementation;
+} ZUPTSDK_1.0;

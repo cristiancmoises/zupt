@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (c) 2026 Cristian Cezar Moisés
 
-# Assemble and verify frontend source only. ZUPT_BIN selects an independently
-# tested matching CLI; Python/Qt remain external. The retained .extracted tree
+# Assemble and verify the locked Rust GUI build sources and dependency notices.
+# ZUPT_BIN selects an independently tested matching CLI. The retained .extracted tree
 # lets CI run the real GUI tests without assuming executable archive modes.
 set -Eeuo pipefail
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
@@ -48,6 +48,8 @@ def main():
     banner = run([str(cli), "version"])
     require(re.match(r"\Azupt " + re.escape(version) + r"(?:\s|$)", banner) is not None,
             "selected CLI does not match the source version")
+    require(re.search(r"^\s*Implementation:\s+Rust(?:;[^\n]*)?\s*$", banner, re.MULTILINE) is not None,
+            "selected CLI must report the Rust implementation")
     name = f"zupt-gui-{version}-portable"
     requested = Path(os.environ.get("DIST_DIR", str(repo / "dist")))
     require(not requested.is_symlink(), "DIST_DIR must not be a symlink")
@@ -61,7 +63,6 @@ def main():
                 f"refusing to overwrite existing output: {target}")
 
     payload = {
-        "zupt_gui.py": "gui/src/zupt_gui.py",
         "zupt-gui.sh": "packaging/portable/zupt-gui.sh",
         "zupt-gui.command": "packaging/portable/zupt-gui.command",
         "zupt-gui.bat": "packaging/portable/zupt-gui.bat",
@@ -82,6 +83,13 @@ def main():
         "INSTALL.md": "INSTALL.md",
         "THREAT_MODEL.md": "THREAT_MODEL.md",
     }
+    selected_sources = subprocess.run(
+        [sys.executable, str(repo / "scripts/gui-source-files.py"), "--root", str(repo)],
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True, timeout=60, check=True,
+    ).stdout.splitlines()
+    require(bool(selected_sources) and len(selected_sources) == len(set(selected_sources)),
+            "invalid Rust GUI source inventory")
+    payload.update({source: source for source in selected_sources})
     with tempfile.TemporaryDirectory(prefix=".zupt-gui-", dir=dist) as temporary:
         work = Path(temporary)
         bundle = work / name
@@ -103,7 +111,10 @@ def main():
                           compressed, re.MULTILINE) is not None,
                 "compression did not report VaptVupt level 9")
         with archive.open("rb") as stream:
-            require(stream.read(8) == b"ZUPT\x1a\x00\x01\x06",
+            prefix = stream.read(8)
+            require(prefix != b"ZUPT\x1a\x00\x01\x07",
+                    "portable GUI archive must be unencrypted (found Zupt v1.7)")
+            require(prefix == b"ZUPT\x1a\x00\x01\x06",
                     "output is not a genuine Zupt v1.6 container")
         metadata = run([str(cli), "info", str(archive)])
         require(re.findall(r"^\s*Encrypted:\s+(\S+)\s*$", metadata, re.MULTILINE) == ["no"],
@@ -126,15 +137,14 @@ def main():
             require(entry is not None, "unrecognized portable GUI member listing")
             members.append(entry.group(1))
         expected = {f"{name}/{member}" for member in payload}
-        require(len(members) == 20 and len(set(members)) == 20 and
-                set(members) == expected and totals == [20],
-                "portable GUI member allowlist mismatch (expected 20 safe files)")
+        require(len(members) == len(expected) and set(members) == expected and
+                totals == [len(expected)], "portable GUI member allowlist mismatch")
         run([str(cli), "test", str(archive)])
         extracted = work / "extracted"
         run([str(cli), "extract", "-o", str(extracted), str(archive)])
         run([*scanner, str(extracted)])
         actual = set()
-        directories = {name, f"{name}/assets", f"{name}/docs"}
+        directories = {p.as_posix() for member in expected for p in Path(member).parents}
         for target in extracted.rglob("*"):
             relative = target.relative_to(extracted).as_posix()
             require(not target.is_symlink(), "symlink in extracted portable GUI")

@@ -1,0 +1,82 @@
+--- a/rust/format/src/extract/merge.rs
++++ b/rust/format/src/extract/merge.rs
+@@ -151,6 +151,46 @@
+ mod tests {
+     use super::*;
+ 
++    struct PrivateMountDirectory {
++        mount: File,
++        name: CString,
++        directory: File,
++    }
++
++    impl Drop for PrivateMountDirectory {
++        fn drop(&mut self) {
++            if let Ok(entry) = zupt_linux_io::posix::stat(&self.mount, &self.name) {
++                if let Ok(metadata) = self.directory.metadata() {
++                    if crate::private_file::same_entry(&entry, &metadata) {
++                        let _ = zupt_linux_io::posix::remove(&self.mount, &self.name, true);
++                    }
++                }
++            }
++        }
++    }
++
++    fn private_directory_on(mount: &File) -> io::Result<PrivateMountDirectory> {
++        let mount = mount.try_clone()?;
++        let name = crate::private_file::random_name()?;
++        zupt_linux_io::posix::mkdir(&mount, &name, 0o700)?;
++        let entry = zupt_linux_io::posix::stat(&mount, &name)?;
++        let directory = crate::private_file::pin_created_directory(&mount, &name, &entry)?;
++        let private = PrivateMountDirectory {
++            mount,
++            name,
++            directory,
++        };
++        let metadata = private.directory.metadata()?;
++        if metadata.uid() != zupt_linux_io::posix::effective_uid()
++            || metadata.mode() & 0o777 != 0o700
++        {
++            return Err(io::Error::other(
++                "cross-mount test directory is not private and owner-created",
++            ));
++        }
++        Ok(private)
++    }
++
+     #[test]
+     fn a_late_collision_preserves_the_competing_file_and_reports_progress() -> io::Result<()> {
+         let tmp = File::open(std::env::temp_dir())?;
+@@ -175,19 +215,29 @@
+     #[test]
+     fn cross_mount_subtree_is_copied_and_existing_leaf_is_preserved() -> io::Result<()> {
+         let tmp = File::open(std::env::temp_dir())?;
+-        let other = match File::open("/dev/shm") {
++        let mount = match File::open("/dev/shm") {
+             Ok(dir) if identity(&dir)?.0 != identity(&tmp)?.0 => dir,
+             _ => return Ok(()),
+         };
++        // The mount root may be owned by an unmapped UID in a sandbox. Stage
++        // on a private child owned by this process so the production trusted
++        // parent checks still run unchanged on the alternate filesystem.
++        let other = private_directory_on(&mount)?;
++        if identity(&other.directory)?.0 == identity(&tmp)?.0 {
++            return Err(io::Error::other(
++                "cross-mount test fixture is not on a separate filesystem",
++            ));
++        }
+         let source = Stage::new(&tmp, b"unused")?;
+-        let target = Stage::new(&other, b"unused")?;
++        let target = Stage::new(&other.directory, b"unused")?;
+         fs::create_dir(source.tree().join("member"))?;
+         fs::write(source.tree().join("member/data"), b"content")?;
+         let from = File::open(source.tree())?;
+         let to = File::open(target.tree())?;
+         install_one(&from, &to, c"member")?;
+         assert_eq!(fs::read(target.tree().join("member/data"))?, b"content");
+-        assert!(install_one(&from, &to, c"member").is_err());
++        let error = install_one(&from, &to, c"member").unwrap_err();
++        assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+         assert_eq!(fs::read(target.tree().join("member/data"))?, b"content");
+         Ok(())
+     }

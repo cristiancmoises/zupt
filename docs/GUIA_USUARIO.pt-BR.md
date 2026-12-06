@@ -67,8 +67,11 @@ ao [Cabelo](https://build.opensuse.org/users/cabelo) por essa manutenção.
 
 ## Compilação a partir do código-fonte
 
-O perfil padrão requer compilador C11, GNU Make, bibliotecas C e matemática e
-threads POSIX. A compilação não baixa dependências.
+Esta árvore de desenvolvimento usa Rust por padrão no Linux. Requer Rust e
+Cargo 1.93 ou posterior, toolchain C, GNU Make, Bash, Python 3 e bibliotecas C
+com suporte a threads. Cargo usa fontes incluídas com `--locked --offline`.
+O suporte Rust para Windows/macOS e as verificações restantes de lançamento
+não estão completos. Tags publicadas mantêm seus próprios requisitos.
 Escolha uma tag assinada na [página de releases](https://github.com/cristiancmoises/zupt/releases).
 Substitua `PUBLISHED_TAG` pela tag exata e verifique a assinatura com a chave
 confirmada por uma fonte independente, conforme [INSTALL.md](../INSTALL.md):
@@ -91,9 +94,11 @@ make -j"$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)" \
 make WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0 check
 ```
 
-O build padrão contém somente fontes e usa a implementação C portátil. As
-integrações opcionais SDK e PQBOX devem ser fornecidas pelo sistema; o Makefile
-nunca baixa nem carrega uma biblioteca do repositório.
+Nesta árvore, `make sdk` compila a biblioteca Rust com ABI C e
+`make c-reference` compila a referência C independente.
+`make IMPLEMENTATION=c` seleciona a implementação C mantida para compatibilidade.
+Seus provedores externos opcionais SDK/PQBOX devem ser fornecidos pelo sistema.
+A interface Rust/Qt continua usando a CLI selecionada.
 
 Para instalar em um diretório de staging:
 
@@ -149,7 +154,10 @@ Prefira o terminal interativo ou um arquivo de modo 0600. Nunca coloque
 segredos reais em exemplos, logs de CI ou uploads web.
 
 Arquivos criptografados autenticam metadados e blocos com HMAC-SHA256. O modo
-`--pq` combina ML-KEM-768 e X25519; `--pq-only` usa somente ML-KEM-768.
+`--pq` combina ML-KEM-1024 e X25519 com novas chaves; `--pq-only` usa somente
+ML-KEM-1024. Chaves antigas selecionam o perfil ML-KEM-768 legado. Os novos
+arquivos exigem o leitor atualizado. Consulte [formato PQ e migração](../THREAT_MODEL.md#current-rust-native-pq-profile).
+Use `keygen --ml-kem-768` apenas quando precisar de leitores antigos.
 Arquivos sem criptografia oferecem detecção de corrupção, não sigilo nem
 autenticação.
 
@@ -239,12 +247,13 @@ A comparação verifica conteúdos, não permissões executáveis. Restaure some
 modos conhecidos e verificados da fonte antes de executar helpers de build.
 ## Interface gráfica
 
-A GUI é uma interface Python/Qt para o executável local `zupt`. Instale a CLI
-primeiro e depois PyQt6 ou PySide6 pelo sistema operacional. No checkout:
+A interface gráfica Rust/Qt executa a CLI local. Instale Rust 1.93 ou
+posterior, um compilador C++ e os arquivos de desenvolvimento do Qt 6 com
+Quick Controls, Dialogs e Layouts. No checkout:
 
 ```sh
-export ZUPT_BIN="$(command -v zupt)"
-python3 gui/src/zupt_gui.py
+make gui
+ZUPT_BIN="$PWD/zupt" gui/zupt-gui
 ```
 
 A GUI não ignora as verificações da CLI. Use um diretório novo para cada
@@ -263,7 +272,7 @@ reprovar o trabalho; isso altera somente a exibição, não nomes ou bytes
 armazenados no arquivo.
 
 Para testar o checkout atual em vez de uma CLI antiga instalada, compile-o e
-execute a suíte real de fluxos da GUI com o interpretador selecionado:
+execute a suíte de fluxos da GUI com a CLI recém-compilada:
 
 ```sh
 make WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0
@@ -340,14 +349,14 @@ env ZUPT_BIN="$PWD/zupt" DIST_DIR="$release_dir" bash packaging/build-portable-g
 ```
 
 O helper confere a CLI correspondente, solicita VaptVupt nível 9 sem
-criptografia, testa o contêiner e verifica o inventário exato de 20 arquivos. Os
+criptografia, testa o contêiner e confere todos os membros com o inventário de dependências travadas, fontes e documentação. Os
 dois guias ficam sob `docs/`; SECURITY, DISTRIBUTION, AUDIT, INSTALL e
 THREAT_MODEL ficam na raiz do pacote. Ele examina as duas árvores de fontes e
 compara todos os bytes extraídos. Ele grava o `.zupt`, seu arquivo SHA-256 e um
 diretório `.extracted`. Recusa destinos já existentes. Uma falha na publicação
 local pode deixar saídas parciais verificadas para inspeção; o helper não apaga
 caminhos finais que outro processo possa ter substituído. Esse ensaio não é uma
-release assinada nem aprovação de pacote nativo. Python, Qt e a CLI testada
+release assinada nem aprovação de pacote nativo. Rust 1.93+, Qt 6 e a CLI testada
 separadamente continuam sendo dependências externas. Execute o launcher extraído
 por `bash`, sem presumir que a extração restaurou permissões executáveis. Links
 para headers e scripts de teste ainda exigem o checkout; esse pacote não é uma
@@ -452,9 +461,9 @@ têm escopo menor que uma prova do programa inteiro. Os alvos `check` e
 
 ### Verificações opcionais do varint Rust
 
-A crate experimental `rust/varint` implementa separadamente os inteiros
-canônicos sem sinal em base 128, com `no_std`. Ela não é ligada à CLI C11 de
-produção nem verifica arquivos completos. Com Rust/Cargo 1.93 ou posterior,
+A crate `rust/varint` implementa os inteiros canônicos sem sinal em base 128,
+com `no_std`, e é usada pela CLI/SDK Rust. Essas verificações escalares não
+validam arquivos completos. Com Rust/Cargo 1.93 ou posterior,
 rustfmt, Clippy e o toolchain C necessário instalados, execute:
 
 ```sh
@@ -474,7 +483,7 @@ para os requisitos e as verificações que ficam fora desse perfil.
   aos argumentos.
 - `zupt test` falhou: preserve o arquivo e o log originais e restaure de uma
   cópia conhecida. Não desative a integridade para um novo backup.
-- Erro ao iniciar a GUI: confirme `python3`, um binding Qt suportado e
+- Erro ao iniciar a GUI: confirme o runtime Qt 6, seus módulos QML e
   `ZUPT_BIN`; execute a CLI diretamente para separar problema da GUI de
   problema do arquivo.
 - Erro de dependência ou assinatura no openSUSE: atualize os metadados e revise

@@ -17,35 +17,20 @@ zupt-gui \- Qt interface for the ZUPT backup utility
 .RB [ --help | --version | --selftest ]
 .SH DESCRIPTION
 .B zupt-gui
-is a Python Qt 6 frontend for
+is a Rust and Qt 6 desktop frontend for
 .BR zupt (1).
 It creates, inspects, verifies, and extracts archives by running the CLI as a
 child process. It can also request CLI disk backup and restore operations.
 The GUI does not implement an archive codec or cryptography itself.
 .PP
-PySide6 is tried first and PyQt6 is used as a fallback. The selected
-.B zupt
-command is checked by executing
+The frontend uses Qt Quick Controls, Dialogs and Layouts.
+It checks the selected command with
 .BR "zupt version" .
-The ZUPT command and environment variables are preferred; renamed-era names
-are accepted only for compatibility with an existing installation.
+New installations can select the matching executable using
+.BR ZUPT_BIN .
 .PP
-When paired with the source-only baseline CLI, the frontend uses a build with
-.B WITH_SDK=0
-and
-.BR WITH_PQBOX=0 .
-Native password,
-.B --pq
-(ML-KEM-768 plus X25519), and
-.B --pq-only
-(ML-KEM-768) modes remain available. The GUI parses the CLI's
-.B Build integrations:
-line and exposes
-.B --pq-sdk
-or
-.B --pq-box
-only when libvuptsdk or libpqvaptvupt is independently reported enabled.
-These two optional integrations are detected separately.
+The frontend reads the CLI's advertised capabilities for password, hybrid,
+PQ-only, SDK-format and PQ-box recipient modes.
 .PP
 The GUI remains available as source in 5.2.10. A separately published GUI
 package requires a fresh build, dependency inspection and off-screen GUI/CLI
@@ -70,7 +55,7 @@ Create the complete interface, run the event loop briefly, and exit. A display
 backend (or a suitable off-screen Qt backend) is still required.
 .TP
 .BR --version , " -V"
-Print the GUI, Qt binding, CLI version, and selected CLI path.
+Print the selected CLI version, or the GUI version when the CLI is unavailable.
 .TP
 .BR --help , " -h"
 Print command-line usage.
@@ -97,8 +82,9 @@ Inspect an archive header or run the CLI integrity test with the detected
 credential type.
 .TP
 .B Disk
-Request full-device or image backup and restore through the CLI. Raw devices
-may require operating-system privileges. Restore overwrites its selected target
+Back up a supported raw device or regular image file through the CLI.
+Restore to an image file on Windows, or to an image file or a supported raw
+device on Linux and macOS. Raw devices may require operating-system privileges. Restore overwrites its selected target
 and requires explicit confirmation in the GUI.
 .TP
 .B About
@@ -123,11 +109,10 @@ New integrations should use the ZUPT names.
 .SH FILES
 .TP
 .I /usr/bin/zupt-gui
-Installed launcher.
+Installed native executable.
 .TP
-.I /usr/lib/zupt-gui/zupt_gui.py
-GUI source location used by the DEB or source installer. The noarch RPM may use
-an architecture-independent shared-data directory instead.
+.I /usr/share/licenses/zupt-gui/rust-vendor/
+License notices for bundled Rust dependencies.
 .TP
 .I /usr/share/applications/zupt-gui.desktop
 Desktop entry.

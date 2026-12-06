@@ -19,7 +19,8 @@ echo "════════════════════════�
 $ZUPT keygen -o "$T/priv.key" 2>/dev/null; [ -f "$T/priv.key" ] && pass "keygen" || fail "keygen"
 $ZUPT keygen --pub -o "$T/pub.key" -k "$T/priv.key" 2>/dev/null; [ -f "$T/pub.key" ] && pass "pubkey export" || fail "pubkey export"
 PS=$(stat -c%s "$T/priv.key" 2>/dev/null); PP=$(stat -c%s "$T/pub.key" 2>/dev/null)
-[ "$PS" = "3664" ] && [ "$PP" = "1232" ] && pass "key sizes" || fail "key sizes"
+# Default native hybrid keys use the version-2 ML-KEM-1024 profile.
+[ "$PS" = "4816" ] && [ "$PP" = "1616" ] && pass "ML-KEM-1024 key sizes" || fail "ML-KEM-1024 key sizes"
 $ZUPT compress --pq "$T/pub.key" "$T/pq.zupt" "$T/data/" 2>/dev/null; [ -f "$T/pq.zupt" ] && pass "PQ compress" || fail "PQ compress"
 $ZUPT extract --pq "$T/priv.key" -o "$T/pq_out" "$T/pq.zupt" 2>/dev/null
 B=0; for f in hello.txt rand.bin repeat.txt empty.txt elf.bin; do
