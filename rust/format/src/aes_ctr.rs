@@ -6,6 +6,7 @@
 //! blocks of wrapping (so the crate's exhaustion errors stay identical), the
 //! RustCrypto `ctr` implementation is used.
 use ctr::cipher::{KeyIvInit, StreamCipher, StreamCipherError};
+#[cfg(all(target_arch = "x86_64", target_os = "linux"))]
 use zeroize::Zeroizing;
 
 pub enum AesCtr {
@@ -50,13 +51,9 @@ impl AesCtr {
     }
 
     /// True when this stream uses the Jasmin routines.
-    #[cfg(test)]
+    #[cfg(all(test, target_arch = "x86_64", target_os = "linux"))]
     pub fn uses_jasmin(&self) -> bool {
-        #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
-        if matches!(self, Self::Jasmin(_)) {
-            return true;
-        }
-        false
+        matches!(self, Self::Jasmin(_))
     }
 
     pub fn try_apply_keystream(&mut self, data: &mut [u8]) -> Result<(), StreamCipherError> {
