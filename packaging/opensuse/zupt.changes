@@ -1,4 +1,14 @@
 -------------------------------------------------------------------
+Sun Dec  6 18:00:00 UTC 2026 - Cristian Cezar Moisés <sac@securityops.co>
+
+- Update to 5.2.11:
+  * Build the command-line tool entirely from the Rust implementation;
+    the C sources, Jasmin assembly and Python desktop interface are removed.
+  * Keep archive format 1.6/1.7, command-line behavior and compatibility
+    with archives written by 5.2.10 and earlier.
+  * Rust dependencies are vendored; the build runs Cargo locked and offline.
+
+-------------------------------------------------------------------
 Wed Sep 30 22:00:00 UTC 2026 - Cristian Cezar Moisés <sac@securityops.co>
 
 - Update to 5.2.10:

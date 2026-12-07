@@ -21,7 +21,6 @@ jobs:
     env:
       CARGO_BUILD_JOBS: 2
       JOBS: 2
-      IMPLEMENTATION: rust
       RUSTUP_TOOLCHAIN: 1.93.0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -36,7 +35,7 @@ jobs:
       - name: Install Debian package tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential binutils dpkg-dev file git libarchive-tools openssl python3 python3-pyqt6 unzip \
+          sudo apt-get install -y build-essential binutils dpkg-dev file git libarchive-tools openssl python3 unzip \
             qt6-base-dev qt6-declarative-dev qt6-qpa-plugins \
             qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-dialogs \
             qml6-module-qtquick-layouts qml6-module-qtquick-templates qml6-module-qtquick-window \
@@ -49,7 +48,7 @@ jobs:
           DIST_DIR="$RUNNER_TEMP/release-deb" RUN_CHECKS=1 bash packaging/build-deb.sh
       - name: Build and content-test the GUI DEB
         run: |
-          version=$(sed -n 's/^#define ZUPT_VERSION_STRING "\([^"]*\)".*/\1/p' include/zupt.h)
+          version=$(awk -F'"' '/^\[/ { p = ($0 == "[package]") } p && /^version = "/ { print $2; exit }' rust/format/Cargo.toml)
           test -n "$version"
           mkdir -p "$RUNNER_TEMP/release-gui-deb"
           DIST_DIR="$RUNNER_TEMP/release-gui-deb" bash packaging/build-gui-deb.sh
@@ -60,7 +59,7 @@ jobs:
           test "$(dpkg-deb -f "$gui_deb" Architecture)" = "$(dpkg --print-architecture)"
       - name: Install, functionally test and uninstall the DEBs
         run: |
-          version=$(sed -n 's/^#define ZUPT_VERSION_STRING "\([^"]*\)".*/\1/p' include/zupt.h)
+          version=$(awk -F'"' '/^\[/ { p = ($0 == "[package]") } p && /^version = "/ { print $2; exit }' rust/format/Cargo.toml)
           test -n "$version"
           deb=$(find "$RUNNER_TEMP/release-deb" -maxdepth 1 -type f -name '*.deb' -print -quit)
           gui_deb="$RUNNER_TEMP/release-gui-deb/zupt-gui_${version}_$(dpkg --print-architecture).deb"
@@ -94,7 +93,6 @@ jobs:
     env:
       CARGO_BUILD_JOBS: 2
       JOBS: 2
-      IMPLEMENTATION: rust
     defaults:
       run:
         shell: bash
@@ -118,7 +116,7 @@ jobs:
         run: bash scripts/check-source-only.sh
       - name: Build and content-test the GUI RPM and source RPM
         run: |
-          version=$(sed -n 's/^#define ZUPT_VERSION_STRING "\([^"]*\)".*/\1/p' include/zupt.h)
+          version=$(awk -F'"' '/^\[/ { p = ($0 == "[package]") } p && /^version = "/ { print $2; exit }' rust/format/Cargo.toml)
           test -n "$version"
           mkdir -p "$RUNNER_TEMP/release-gui-rpm"
           DIST_DIR="$RUNNER_TEMP/release-gui-rpm" bash packaging/build-gui-rpm.sh
@@ -139,14 +137,14 @@ jobs:
           rpm -qpl "$gui_srpm" | grep -Fx zupt-gui.spec
       - name: Build the matching Fedora CLI RPM
         run: |
-          version=$(sed -n 's/^#define ZUPT_VERSION_STRING "\([^"]*\)".*/\1/p' include/zupt.h)
+          version=$(awk -F'"' '/^\[/ { p = ($0 == "[package]") } p && /^version = "/ { print $2; exit }' rust/format/Cargo.toml)
           core_top="$RUNNER_TEMP/core-rpmbuild"
           mkdir -p "$core_top"/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS}
           make DIST_TARBALL="$core_top/SOURCES/zupt-$version.tar.gz" dist
           rpmbuild --define "_topdir $core_top" -ba packaging/rpm/zupt.spec
       - name: Install and functionally test the GUI with the packaged CLI
         run: |
-          version=$(sed -n 's/^#define ZUPT_VERSION_STRING "\([^"]*\)".*/\1/p' include/zupt.h)
+          version=$(awk -F'"' '/^\[/ { p = ($0 == "[package]") } p && /^version = "/ { print $2; exit }' rust/format/Cargo.toml)
           test -n "$version"
           core_rpm=$(find "$RUNNER_TEMP/core-rpmbuild/RPMS" -type f \
             -name "zupt-$version-1.*.rpm" ! -name '*-debuginfo-*' \

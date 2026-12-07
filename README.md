@@ -102,9 +102,10 @@ make sdk
 These Make commands apply to Linux and macOS. For native Windows builds, see
 [the MSVC instructions](INSTALL.md#native-windows-development-build).
 Build artifacts use `build/rust`; set `RUST_TARGET_DIR` to use another location.
-`make c-reference` builds the independent C oracle in `build/c-reference/zupt`.
-`make IMPLEMENTATION=c` explicitly selects the C CLI and SDK. The Rust/Qt
-frontend continues to use the selected CLI.
+Since 5.2.11 the CLI, SDK and Qt frontend are built only from Rust; the
+tree contains no C implementation. `make reference` fetches the published
+5.2.10 executable, pinned by SHA-256, and `make test-rust-format` compares
+archives against it.
 
 See [INSTALL.md](INSTALL.md#build-requirements) for requirements and installation.
 
@@ -119,6 +120,7 @@ See [INSTALL.md](INSTALL.md#build-requirements) for requirements and installatio
 | --- | --- |
 | 5.2.9 | 2.65.11 |
 | 5.2.10 | 2.65.13 |
+| 5.2.11 | 2.65.13 (Rust port) |
 
 Sources: [GitHub](https://github.com/cristiancmoises/zupt),
 [Security Ops](https://git.securityops.co/cristiancmoises/zupt),

@@ -58,7 +58,7 @@ else
 fi
 # F-01 (2.2.4): every help command verb starts its own line.
 # Pre-fix output ran "keygen … Key generation  zupt version" on one
-# wrapped line due to a missing \n in src/zupt_main.c:41.
+# wrapped line due to a missing newline in the C 2.2.3 help text.
 if help_output=$("$Z" help 2>&1); then
     HC=$(printf '%s\n' "$help_output" | grep -cE '^  zupt ')
     if [ "$HC" -ge 10 ]; then ok "Help command lines ($HC)"

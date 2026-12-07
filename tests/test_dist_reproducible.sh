@@ -8,7 +8,7 @@ export LC_ALL=C
 umask 077
 
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
-version=$(sed -n 's/^#define ZUPT_VERSION_STRING "\([^"]*\)".*/\1/p' "$root/include/zupt.h")
+version=$(awk -F'"' '/^\[/ { p = ($0 == "[package]") } p && /^version = "/ { print $2; exit }' "$root/rust/format/Cargo.toml")
 [[ -n $version ]] || { printf 'FAIL: cannot determine version\n' >&2; exit 1; }
 
 sha256_file() {
@@ -44,10 +44,10 @@ printf 'PASS: two source archives are byte-identical (%s)\n' "$first_sha"
 # Exercise the real dist rule in an isolated repository and prove that changing
 # only an export-ignored checksum recipe cannot perturb the release tarball.
 ignored_repo=$tmp/export-ignored-repo
-mkdir -p "$ignored_repo/include" "$ignored_repo/packaging/homebrew" \
+mkdir -p "$ignored_repo/rust/format" "$ignored_repo/packaging/homebrew" \
     "$ignored_repo/sdk"
 cp -- "$root/Makefile" "$ignored_repo/Makefile"
-cp -- "$root/include/zupt.h" "$ignored_repo/include/zupt.h"
+cp -- "$root/rust/format/Cargo.toml" "$ignored_repo/rust/format/Cargo.toml"
 cp -- "$root/sdk/Makefile.sdk" "$ignored_repo/sdk/Makefile.sdk"
 printf '/packaging/homebrew/** export-ignore\n' >"$ignored_repo/.gitattributes"
 printf '1788134400\n' >"$ignored_repo/.source-date-epoch"
@@ -88,7 +88,7 @@ tar -tzf "$first" >"$members_file"
 member_count=$(wc -l <"$members_file")
 ((member_count > 100)) || { printf 'FAIL: source archive has too few entries\n' >&2; exit 1; }
 prefix=zupt-$version/
-for required in src/zupt_main.c include/zupt.h Makefile scripts/check-source-only.sh; do
+for required in rust/format/src/bin/zupt.rs rust/format/Cargo.toml Makefile scripts/check-source-only.sh; do
     grep -Fxq "$prefix$required" "$members_file" || {
         printf 'FAIL: source archive is missing %s\n' "$required" >&2
         exit 1

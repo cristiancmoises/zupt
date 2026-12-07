@@ -1,13 +1,14 @@
 # Installing ZUPT
 
-The current development checkout defaults to Rust on Linux and macOS and requires
-Rust/Cargo 1.93 or later. Native Windows builds use the MSVC script below.
-Platform and release qualification remain in progress. Release
-downloads and pinned recipe checksums below describe the published 5.2.10
-artifacts; they do not identify a published Rust migration release.
+ZUPT 5.2.11 is implemented entirely in Rust. Building from source requires
+Rust/Cargo 1.93 or later on Linux and macOS; native Windows builds use the MSVC
+script below. Release downloads below describe the published 5.2.11 artifacts.
+Downstream AUR, Homebrew, Guix and Nix recipes remain pinned to the signed
+5.2.10 source until their 5.2.11 pins follow the signed tag.
 
-This guide covers the ZUPT 5.2.10 CLI and optional desktop GUI, using desktop
-archive format 1.6. The canonical source is [GitHub](https://github.com/cristiancmoises/zupt).
+This guide covers the ZUPT 5.2.11 CLI and optional desktop GUI, using desktop
+archive format 1.6 (1.7 for encrypted archives). The canonical source is
+[GitHub](https://github.com/cristiancmoises/zupt).
 Obtain signed tags, official packages and `SHA256SUMS` from the
 [release page](https://github.com/cristiancmoises/zupt/releases), and select the
 asset matching your operating system and architecture. Historical assets keep
@@ -19,33 +20,35 @@ their original tar/ZIP/DMG or native formats.
   path described below.
 - Use a distribution package only when it matches your distribution release
   and architecture.
-- Release-page DEB/RPM/SRPM and the five `.zupt` bundles are separate artifacts.
+- Release-page DEB/RPM/SRPM packages, the Windows GUI installer and the five
+  `.zupt` bundles are separate artifacts.
   Their presence does not make them part of the
   Git tree or upstream source archive. Use only artifacts whose release notes
   record a successful format-specific test for your target.
 
-## 5.2.10 bundle formats and verification
+## 5.2.11 bundle formats and verification
 
-The 5.2.10 bundle contract uses five genuine, unencrypted VaptVupt level-9
+The 5.2.11 bundle contract uses five genuine, unencrypted VaptVupt level-9
 `.zupt` containers. Obtain the matching assets from the selected release page:
 
 | Bundle | Contents and prerequisites |
 |---|---|
-| `zupt-5.2.10-source.zupt` | Exact final signed source tree; a trusted desktop Zupt decoder is needed to unpack it. |
-| `zupt-5.2.10-linux-x86_64.zupt` | Static-musl Linux x86_64 CLI and complete runtime notices. |
-| `zupt-5.2.10-windows-x86_64.zupt` | Native x86_64 CLI and five mandatory MinGW/GCC runtime notices; no Qt GUI. |
-| `zupt-5.2.10-macos-arm64.zupt` | CLI-only `ZUPT-5.2.10-macOS-arm64.dmg`; not a universal binary or Qt GUI. |
-| `zupt-gui-5.2.10-portable.zupt` | Frontend source/scripts/notices; Python, PySide6 or PyQt6, and a matching `zupt` CLI remain external. |
+| `zupt-5.2.11-source.zupt` | Exact final signed source tree with vendored Rust crates; a trusted desktop Zupt decoder is needed to unpack it. |
+| `zupt-5.2.11-linux-x86_64.zupt` | Linux x86_64 (glibc) Rust CLI and complete runtime notices. |
+| `zupt-5.2.11-windows-x86_64.zupt` | Native x86_64 Rust CLI and runtime notices; no Qt GUI. |
+| `zupt-5.2.11-macos-arm64.zupt` | CLI-only `ZUPT-5.2.11-macOS-arm64.dmg`; not a universal binary or Qt GUI. |
+| `zupt-gui-5.2.11-portable.zupt` | Rust/Qt frontend source, scripts and notices; Rust, Qt 6 and a matching `zupt` CLI remain external. |
 
-Native packages are `zupt_5.2.10_amd64.deb`, CLI binary/source RPMs
-`zupt-5.2.10-0.{x86_64,src}.rpm`, `zupt-gui_5.2.10_all.deb`, and GUI
-`zupt-gui-5.2.10-1.{noarch,src}.rpm`. Do not install an SRPM as a binary package.
-AppImage, AppDir, Flatpak and platform GUI installers are not in this delivery.
+Native packages are `zupt_5.2.11_amd64.deb`, CLI binary/source RPMs
+`zupt-5.2.11-0.{x86_64,src}.rpm`, `zupt-gui_5.2.11_amd64.deb`, and GUI
+`zupt-gui-5.2.11-1.{x86_64,src}.rpm`. Do not install an SRPM as a binary package.
+`ZUPT-Setup-5.2.11.exe` installs the native Windows x86_64 GUI and CLI.
+AppImage, AppDir and Flatpak bundles are not in this delivery.
 
-In an empty directory, save your package, the [SHA-256 checksum list](https://github.com/cristiancmoises/zupt/releases/download/v5.2.10/SHA256SUMS),
-its [detached signature](https://github.com/cristiancmoises/zupt/releases/download/v5.2.10/SHA256SUMS.asc),
-and the [public signing key](https://github.com/cristiancmoises/zupt/releases/download/v5.2.10/release-key.asc).
-The [Codeberg release](https://codeberg.org/berkeley/zupt/releases/tag/v5.2.10) provides the same files.
+In an empty directory, save your package, the [SHA-256 checksum list](https://github.com/cristiancmoises/zupt/releases/download/v5.2.11/SHA256SUMS),
+its [detached signature](https://github.com/cristiancmoises/zupt/releases/download/v5.2.11/SHA256SUMS.asc),
+and the [public signing key](https://github.com/cristiancmoises/zupt/releases/download/v5.2.11/release-key.asc).
+The [Codeberg release](https://codeberg.org/berkeley/zupt/releases/tag/v5.2.11) provides the same files.
 
 Run `gpg --show-keys --fingerprint release-key.asc`. Confirm that the file contains one
 public key and verify its full fingerprint through an independently trusted channel. The expected fingerprint is
@@ -55,19 +58,19 @@ Then verify the signed list and the file you downloaded. This example checks the
 ```sh
 gpg --dearmor --output release-key.gpg release-key.asc &&
 gpgv --keyring ./release-key.gpg SHA256SUMS.asc SHA256SUMS &&
-awk '$2 == "zupt-5.2.10-source.zupt"' SHA256SUMS | sha256sum --check -
+awk '$2 == "zupt-5.2.11-source.zupt"' SHA256SUMS | sha256sum --check -
 ```
 
 To check another package against the verified list, repeat the last line with its exact filename inside the double quotes.
-If you downloaded all packages and the public key, `sha256sum --check SHA256SUMS` checks all 12 entries.
+If you downloaded all packages and the public key, `sha256sum --check SHA256SUMS` checks all 13 entries.
 Once the source bundle reports `OK`, test and extract it.
 
 ```sh
-zupt test zupt-5.2.10-source.zupt &&
-zupt extract -o source-check zupt-5.2.10-source.zupt
+zupt test zupt-5.2.11-source.zupt &&
+zupt extract -o source-check zupt-5.2.11-source.zupt
 ```
 
-Use a new extraction directory and inspect the restored files. A trusted 5.2.9
+Use a new extraction directory and inspect the restored files. A trusted 5.2.10
 desktop CLI is one bootstrap option for plain format-1.6 bundles. Validate
 compatibility with the selected release; this does not imply encrypted/PQ
 interoperability. Do not rename a tarball to `.zupt`.
@@ -75,10 +78,10 @@ Extraction restores regular file contents, not executable modes. For the
 verified Linux CLI bundle, restore only its executable permission:
 
 ```sh
-zupt test zupt-5.2.10-linux-x86_64.zupt
-zupt extract -o linux-check zupt-5.2.10-linux-x86_64.zupt
-chmod u+x linux-check/zupt-5.2.10-linux-x86_64/zupt
-linux-check/zupt-5.2.10-linux-x86_64/zupt --version
+zupt test zupt-5.2.11-linux-x86_64.zupt
+zupt extract -o linux-check zupt-5.2.11-linux-x86_64.zupt
+chmod u+x linux-check/zupt-5.2.11-linux-x86_64/zupt
+linux-check/zupt-5.2.11-linux-x86_64/zupt --version
 ```
 
 Forge-generated source archives and standard SRPM build inputs are separate
@@ -131,7 +134,7 @@ sudo pacman -S base-devel rust gzip
 ```
 
 Package names can differ by distribution release. These commands are examples,
-not a statement that 5.2.10 has been accepted into each distribution repository.
+not a statement that 5.2.11 has been accepted into each distribution repository.
 
 ### Native Windows development build
 
@@ -148,24 +151,20 @@ The script builds offline with the committed lockfiles. It rejects existing
 output directories and Rust compiler flag overrides, and selects the static CRT.
 Output includes `bin/zupt.exe`, `bin/zuptsdk.dll`, `include/zuptsdk.h`,
 `lib/zuptsdk.lib` (DLL import library), and `lib/zuptsdk-static.lib` (static library).
-Static C consumers use `/MT` and the libraries recorded in
-`lib/native-static-libs.txt`. The product test compiles independent C callers
-against both SDK forms and tests CLI round trips and runtime dependencies.
-Native Windows qualification is still in progress. Redistribution must also
+Static consumers use `/MT` and the libraries recorded in
+`lib/native-static-libs.txt`. The product test links the static library into a
+DLL with the legacy export table, loads the shipped DLL through its C ABI and
+tests CLI round trips and runtime dependencies. Redistribution must also
 include the project and dependency notices described in [DISTRIBUTION.md](DISTRIBUTION.md).
 
 ## Build and test from source
 
 After verifying and extracting the source bundle above, enter and audit its
-tree. Restore execute permission on the source checker and the three test
-wrappers that execute themselves through temporary symlinks:
+tree. Restore execute permission on the source checker:
 
 ```sh
-cd source-check/zupt-5.2.10-source
-chmod u+x scripts/check-source-only.sh \
-  tests/test_frama_aes_nist_wrapper.sh \
-  tests/test_frama_ans_decode_bounds_wrapper.sh \
-  tests/test_jasmin_source_wrapper.sh
+cd source-check/zupt-5.2.11-source
+chmod u+x scripts/check-source-only.sh
 bash scripts/check-source-only.sh --tree .
 ```
 
@@ -295,31 +294,8 @@ Rust implements the supported archive formats directly, including Argon2id and
 SDK/PQBox recipient compatibility. It does not link the optional external
 providers. `make sdk` builds ZUPT's own Rust C ABI library.
 
-For the retained C implementation, the external SDK and PQBOX integrations are
-independent and disabled by default:
-
-```sh
-# Requires a system libvuptsdk development package or explicit SDK_* flags
-make IMPLEMENTATION=c WITH_SDK=1 WITH_PQBOX=0
-
-# Requires a system libpqvaptvupt development package or explicit PQBOX_* flags
-make IMPLEMENTATION=c WITH_SDK=0 WITH_PQBOX=1
-
-# Enable both only when both system dependencies are installed
-make IMPLEMENTATION=c WITH_SDK=1 WITH_PQBOX=1
-```
-
-The Makefile normally obtains flags from `pkg-config`. A packager may provide
-`SDK_CPPFLAGS`/`SDK_LDLIBS` or `PQBOX_CPPFLAGS`/`PQBOX_LDLIBS` explicitly. A
-missing dependency is an error: there is no download and no fallback to a local
-precompiled library.
-
-Textual assembly under `jasmin/` can be selected separately with
-`WITH_JASMIN=1` on a supported x86_64 compiler target. The directory contains
-Jasmin-generated outputs and a separately identified hand-written production
-unit; it is off by default and the portable C implementations are the baseline
-build. Do not infer that an architecture is supported until that target has
-actually built and passed its tests.
+The external libvuptsdk and libpqvaptvupt providers are not linked. Archives
+that earlier releases wrote with them are read by the Rust implementation.
 
 ## GUI
 
@@ -341,9 +317,8 @@ notices into the selected prefix. For a private staged installation use
 `make DESTDIR=/absolute/path/to/staging PREFIX=/usr install-gui`. Install
 the matching CLI with `make install`.
 
-The published 5.2.10 portable frontend has its own instructions. For a Rust
-portable source bundle built from this checkout, verify the archive and
-follow its README.txt. Build from the extracted directory:
+For the published `zupt-gui-5.2.11-portable.zupt` or a portable source bundle
+built from this checkout, verify the archive and follow its README.txt. Build from the extracted directory:
 
 ```sh
 cargo build --locked --offline --manifest-path rust/gui/Cargo.toml --features desktop --bin zupt-gui --release --target-dir build/rust

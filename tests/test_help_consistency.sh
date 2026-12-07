@@ -29,38 +29,6 @@ HELP=$("$BIN" help 2>&1)
 
 echo "Help consistency"
 
-# ─── F-13 guard: usage() string-literal size ───
-# Each fprintf-passed string literal (after adjacent concatenation)
-# must be under C99's 4095-char limit. We use a python helper to
-# walk fprintf(...) calls and measure the concatenated literal.
-RES=$(python3 <<'PYEOF'
-import re
-src = open('src/zupt_main.c').read()
-pattern = re.compile(r'fprintf\(\s*\w+\s*,\s*((?:"(?:[^"\\]|\\.)*"\s*)+)', re.S)
-worst = 0
-worst_lineno = 0
-for m in pattern.finditer(src):
-    block = m.group(1)
-    literals = re.findall(r'"((?:[^"\\]|\\.)*)"', block)
-    concat = ''.join(literals)
-    actual = len(re.sub(r'\\.', 'X', concat))
-    if actual > worst:
-        worst = actual
-        worst_lineno = src[:m.start()].count('\n') + 1
-if worst >= 4095:
-    print(f"FAIL:{worst}:{worst_lineno}")
-else:
-    print(f"PASS:{worst}:{worst_lineno}")
-PYEOF
-)
-if [[ "$RES" == PASS:* ]]; then
-    L=${RES#PASS:}; L=${L%:*}
-    P "usage() string literals are under C99 4095-char limit (worst: $L chars)"
-else
-    L=${RES#FAIL:}; LINE=${L##*:}; L=${L%:*}
-    F "usage() has a string literal of $L chars at line $LINE — over C99 4095 limit (F-13 regression)"
-fi
-
 # ─── Brand consistency ───
 # The help output must use the restored primary binary name in examples.
 if echo "$HELP" | grep -qE '^\s+zupt (compress|extract|list|test|bench|keygen|info|disk)'; then

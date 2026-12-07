@@ -20,7 +20,7 @@
 # installed smoke test.
 
 Name:           zupt
-Version:        5.2.10
+Version:        5.2.11
 Release:        1%{?dist}
 Summary:        Backup compression with authenticated and post-quantum encryption
 
@@ -77,8 +77,8 @@ comments. Plain archives use non-cryptographic checksums.
 
 %build
 # Rust dependencies are bundled as source; Cargo is locked and offline.
-# The C compiler is retained for compatibility-reference tests.
-%make_build V=1 IMPLEMENTATION=rust WITH_SDK=0 WITH_PQBOX=0 \
+# The C compiler driver links the Rust executable; there are no C sources.
+%make_build V=1 WITH_SDK=0 WITH_PQBOX=0 \
     CFLAGS="%{optflags}" \
     LDFLAGS="%{?build_ldflags}"
 
@@ -86,13 +86,13 @@ comments. Plain archives use non-cryptographic checksums.
 # Distro-safe quick, path-traversal, integrity, codec, HMAC and NIST/RFC
 # checks. Full, optional-integration and dist-reproducibility suites remain
 # release gates outside the package build.
-%make_build V=1 IMPLEMENTATION=rust WITH_SDK=0 WITH_PQBOX=0 \
+%make_build V=1 WITH_SDK=0 WITH_PQBOX=0 \
     CFLAGS="%{optflags}" \
     LDFLAGS="%{?build_ldflags}" \
     check
 
 %install
-%make_install IMPLEMENTATION=rust WITH_SDK=0 WITH_PQBOX=0 INSTALL_LEGACY_ALIAS=0 INSTALL_LICENSES=0 \
+%make_install WITH_SDK=0 WITH_PQBOX=0 INSTALL_LEGACY_ALIAS=0 INSTALL_LICENSES=0 \
     PREFIX=%{_prefix} BINDIR=%{_bindir} MANDIR=%{_mandir}
 bash scripts/install-rust-licenses.sh "%{buildroot}%{_datadir}/licenses/%{name}/rust"
 
@@ -110,6 +110,12 @@ bash scripts/install-rust-licenses.sh "%{buildroot}%{_datadir}/licenses/%{name}/
 %endif
 
 %changelog
+* Sun Dec 06 2026 Cristian Cezar Moisés <sac@securityops.co> - 5.2.11-1
+- Build the command-line tool entirely from the Rust implementation; the C
+  sources, Jasmin assembly and Python desktop interface are removed.
+- Keep archive format 1.6/1.7, command-line behavior and file compatibility
+  with 5.2.10, verified against the published 5.2.10 executable.
+
 * Wed Sep 30 2026 Cristian Cezar Moisés <sac@securityops.co> - 5.2.10-1
 - Integrate VaptVupt 2.65.13 small-input matcher preparation, retaining Zupt
   parser bounds, platform wipes, wrapper policy and notices.

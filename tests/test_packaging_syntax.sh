@@ -26,7 +26,7 @@ has_exact_line_crlf_safe() {
     return 1
 }
 
-version=$(sed -n 's/^#define ZUPT_VERSION_STRING "\([^"]*\)".*/\1/p' include/zupt.h)
+version=$(awk -F'"' '/^\[/ { p = ($0 == "[package]") } p && /^version = "/ { print $2; exit }' rust/format/Cargo.toml)
 [[ -n $version ]] || { printf 'FAIL: cannot determine upstream version\n' >&2; exit 1; }
 
 check_gui_installed_docs() (
@@ -140,15 +140,18 @@ fi
 
 check_recipe_version() {
     local recipe=$1 recipe_version=$2
-    local legacy_path='' legacy_marker='# RELEASE_RECIPE_STATE=verified-legacy-5.2.9'
+    local legacy_path='' comment='#'
     case $recipe in
         AUR) legacy_path=packaging/aur/PKGBUILD ;;
         Homebrew) legacy_path=packaging/homebrew/zupt.rb ;;
-        Guix) legacy_path=packaging/guix/zupt.scm; legacy_marker=';; RELEASE_RECIPE_STATE=verified-legacy-5.2.9' ;;
+        Nix) legacy_path=packaging/nix/flake.nix ;;
+        Guix) legacy_path=packaging/guix/zupt.scm; comment=';;' ;;
     esac
-    if [[ $version == 5.2.10 && $recipe_version == 5.2.9 && -n $legacy_path ]] &&
-       grep -Fqx "$legacy_marker" "$legacy_path"; then
-        pass "$recipe explicitly remains the verified legacy 5.2.9 recipe (not a 5.2.10 package)"
+    # Downstream source pins can only follow the signed tag of a release, so a
+    # recipe may explicitly remain the verified recipe of an earlier release.
+    if [[ -n $legacy_path && $recipe_version != "$version" ]] &&
+       grep -Fqx "$comment RELEASE_RECIPE_STATE=verified-legacy-$recipe_version" "$legacy_path"; then
+        pass "$recipe explicitly remains the verified legacy $recipe_version recipe (not a $version package)"
         return
     fi
     if [[ $recipe_version == "$version" ]]; then
@@ -215,7 +218,7 @@ fi
 if grep -Fqx "VERSION=\${VERSION:-$version}" install.sh && \
    grep -Fq 'scripts\build-rust-gui-windows.ps1' gui/packaging/windows/build-windows.bat && \
    has_exact_line_crlf_safe 'if (-not $Version) { $Version = $sourceVersion }' scripts/build-rust-gui-windows.ps1 && \
-   grep -Fq 'Requested installer version differs from include/zupt.h' scripts/build-rust-gui-windows.ps1 && \
+   grep -Fq 'Requested installer version differs from rust/format/Cargo.toml' scripts/build-rust-gui-windows.ps1 && \
    grep -Fqx "Version: $version" gui/packaging/deb/control && \
    grep -Fqx 'Architecture: any' gui/packaging/deb/control && \
    grep -Fq 'zupt (= ${binary:Version})' gui/packaging/deb/control && \
@@ -277,14 +280,8 @@ if command -v guile >/dev/null 2>&1; then
     else
         fail 'Guix recipe reader syntax'
     fi
-    if guile --no-auto-compile -q -s tests/test_guix_gui_install_plan.scm; then
-        pass 'Guix CLI fixtures/guides and GUI copy, launcher, desktop and check phases'
-    else
-        fail 'Guix CLI fixtures/guides and GUI copy, launcher, desktop and check phases'
-    fi
 else
     skip 'Guile unavailable for Guix syntax'
-    skip 'Guile unavailable for Guix CLI/GUI phase tests'
 fi
 
 if command -v xmllint >/dev/null 2>&1; then

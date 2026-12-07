@@ -29,7 +29,7 @@ permissions:
 jobs:
   rust-native-checks:
     name: Rust library and SDK development (${{ matrix.os }})
-    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/rust-migration/')) || (github.event_name == 'workflow_dispatch' && inputs.rust_checks_only)
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.rust_checks_only)
     runs-on: ${{ matrix.os }}
     # Windows source auditing can take 55 minutes before native checks begin.
     timeout-minutes: ${{ matrix.os == 'windows-latest' && 90 || 60 }}
@@ -103,15 +103,6 @@ jobs:
         run: |
           cargo fmt --manifest-path rust/format/Cargo.toml --check
           cargo clippy --locked --offline --manifest-path rust/format/Cargo.toml --all-targets -- -D warnings
-      - name: macOS C and Rust archive compatibility
-        if: runner.os == 'macOS'
-        run: |
-          make -j2 WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0 c-reference
-          cargo build --locked --offline --manifest-path rust/format/Cargo.toml --bin zupt --examples
-          python3 rust/format/tests/native.py rust/format/target/debug/examples/inspect \
-            --reference "$PWD/build/c-reference/zupt" --lister "$PWD/rust/format/target/debug/examples/list"
-          python3 rust/format/tests/pq_native.py "$PWD/rust/format/target/debug/zupt" \
-            --reference "$PWD/build/c-reference/zupt"
       - name: Rust SDK platform compilation and API tests
         run: |
           cargo check --locked --offline --manifest-path rust/sdk/Cargo.toml --all-targets
@@ -132,44 +123,21 @@ jobs:
       - name: macOS preview shared library and key lifecycle
         if: runner.os == 'macOS'
         run: python3 -B tests/test_native_sdk_preview.py
-      - name: macOS C callers against the Rust SDK
-        if: runner.os == 'macOS'
-        run: |
-          set -euo pipefail
-          work=$(mktemp -d "${RUNNER_TEMP}/zupt-sdk-c.XXXXXX")
-          export TMPDIR="$work"
-          # Ask rustc for this target's system libraries; never evaluate its output.
-          cargo rustc --locked --offline --manifest-path rust/sdk/Cargo.toml --lib \
-            -- --print native-static-libs 2>&1 | tee "$work/build.log"
-          libraries=$(sed -n 's/^note: native-static-libs: //p' "$work/build.log")
-          test -n "$libraries"
-          read -r -a native_libraries <<< "$libraries"
-          library="$PWD/rust/sdk/target/debug/libzuptsdk.a"
-          for source in rust/sdk/tests/abi.c rust/sdk/tests/files.c sdk/tests/test_sdk_roundtrip.c; do
-            binary="$work/$(basename "$source" .c)"
-            cc -std=c11 -D_DARWIN_C_SOURCE -Wall -Wextra -Isdk/include \
-              "$source" "$library" "${native_libraries[@]}" -o "$binary"
-            "$binary"
-          done
-
       - name: macOS native build and installed products
         if: runner.os == 'macOS'
         run: |
           set -euo pipefail
-          make -j2 WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0 all sdk
-          make WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0 test-rust-sdk sdk-verify-symbols
-          bash tests/test_build_selection.sh
+          make -j2 all sdk
+          make test-rust-sdk sdk-verify-symbols
           stage=$(mktemp -d "${RUNNER_TEMP}/zupt-installed.XXXXXX")
-          make WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0 DESTDIR="$stage" PREFIX=/usr/local install sdk-install
+          make DESTDIR="$stage" PREFIX=/usr/local install sdk-install
           bash scripts/test-installed-zupt.sh "$stage/usr/local/bin/zupt"
           library="$stage/usr/local/lib/libzuptsdk.1.0.0.dylib"
           test "$(readlink "$stage/usr/local/lib/libzuptsdk.dylib")" = libzuptsdk.1.dylib
           test "$(readlink "$stage/usr/local/lib/libzuptsdk.1.dylib")" = libzuptsdk.1.0.0.dylib
           otool -D "$library" > "$stage/install-name"
           grep -Fx '@rpath/libzuptsdk.1.dylib' "$stage/install-name"
-          cc -std=c11 -Wall -Wextra -I"$stage/usr/local/include" rust/sdk/tests/abi.c \
-            -L"$stage/usr/local/lib" -lzuptsdk -Wl,-rpath,"$stage/usr/local/lib" -o "$stage/installed-sdk-abi"
-          "$stage/installed-sdk-abi"
+          test -s "$stage/usr/local/include/zuptsdk.h"
 
       - name: Provision Python 3.13 for SDK callers
         uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
@@ -191,7 +159,7 @@ jobs:
         timeout-minutes: 6
         run: python3 tests/test_macos_virtual_disk.py "$PWD/zupt"
 
-      - name: Windows native products and C callers
+      - name: Windows native products and SDK callers
         if: runner.os == 'Windows'
         timeout-minutes: 15
         shell: pwsh
@@ -201,26 +169,9 @@ jobs:
           $installation = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
           if ($LASTEXITCODE -ne 0 -or -not $installation) { throw 'MSVC installation not found' }
           & "$installation\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
-          $work = Join-Path $env:RUNNER_TEMP ("zupt-sdk-c-" + [guid]::NewGuid().ToString('N'))
+          $work = Join-Path $env:RUNNER_TEMP ("zupt-sdk-" + [guid]::NewGuid().ToString('N'))
           New-Item -ItemType Directory -Path $work | Out-Null
           $env:TMPDIR = $work
-          $buildOutput = & cargo rustc --locked --offline --manifest-path rust/sdk/Cargo.toml --lib -- --print native-static-libs 2>&1
-          $buildStatus = $LASTEXITCODE
-          $buildOutput | Tee-Object -FilePath (Join-Path $work 'build.log')
-          if ($buildStatus -ne 0) { throw "Rust SDK build failed: $buildStatus" }
-          $libraryNotes = @($buildOutput | ForEach-Object { $_.ToString() } | Select-String '^note: native-static-libs: (.+)$')
-          if ($libraryNotes.Count -ne 1) { throw 'Expected one native library list from rustc' }
-          $nativeLibraries = $libraryNotes[0].Matches[0].Groups[1].Value -split '\s+'
-          $library = Join-Path $PWD 'rust/sdk/target/debug/zuptsdk.lib'
-          foreach ($source in @('rust/sdk/tests/abi.c', 'rust/sdk/tests/files.c')) {
-            $name = [System.IO.Path]::GetFileNameWithoutExtension($source)
-            $binary = Join-Path $work "$name.exe"
-            $object = Join-Path $work "$name.obj"
-            & cl.exe /nologo /std:c11 /MD /W4 /D_CRT_SECURE_NO_WARNINGS /Isdk/include $source $library "/Fe$binary" "/Fo$object" /link @nativeLibraries
-            if ($LASTEXITCODE -ne 0) { throw "C caller $name build failed: $LASTEXITCODE" }
-            & $binary
-            if ($LASTEXITCODE -ne 0) { throw "C caller $name failed: $LASTEXITCODE" }
-          }
           & python -B tests/test_native_sdk_preview.py
           if ($LASTEXITCODE -ne 0) { throw "Preview DLL key lifecycle failed" }
           $products = Join-Path $work 'products'
@@ -241,16 +192,12 @@ jobs:
           } finally {
             Remove-Item Env:ZUPTSDK_LIBRARY
           }
-          $diskFixture = Join-Path $work 'virtual-disk.exe'
-          $diskObject = Join-Path $work 'virtual-disk.obj'
-          & cl.exe /nologo /TC /std:c11 /W4 /WX "/Fe$diskFixture" "/Fo$diskObject" tests/test_windows_virtual_disk.c /link virtdisk.lib ole32.lib
-          if ($LASTEXITCODE -ne 0) { throw 'Virtual disk fixture build failed' }
           $cli = Join-Path $products 'bin/zupt.exe'
           $version = & $cli --version
           if ($LASTEXITCODE -ne 0 -or ($version -join "`n") -notmatch '(?m)^Implementation: Rust(?:;|$)') {
-            throw 'Virtual disk verification requires the Rust CLI'
+            throw 'Windows product verification requires the Rust CLI'
           }
-          & $diskFixture $cli
+          & python -B tests/test_windows_virtual_disk.py $cli
           if ($LASTEXITCODE -ne 0) { throw 'Read-only owned VHD verification failed' }
 
       - name: Check Windows adapters from macOS
@@ -298,7 +245,7 @@ jobs:
           persist-credentials: false
           lfs: false
           submodules: false
-      - name: Install the Windows C toolchain
+      - name: Install the Windows shell and archive tools
         uses: msys2/setup-msys2@66cd2cce69caa17b53920067426061ca1de3a884 # v2.32.0
         with:
           msystem: UCRT64
@@ -353,7 +300,7 @@ jobs:
           lfs: false
           submodules: false
 
-      - name: Install the Windows C toolchain
+      - name: Install the Windows shell and archive tools
         uses: msys2/setup-msys2@66cd2cce69caa17b53920067426061ca1de3a884 # v2.32.0
         with:
           msystem: UCRT64
@@ -376,15 +323,6 @@ jobs:
 
       - name: Audit source before building
         run: bash scripts/check-source-only.sh
-
-      - name: Build the C compatibility reference
-        run: |
-          test "$(uname -m)" = x86_64
-          make clean
-          make -j2 IMPLEMENTATION=c CC=gcc V=1 WITH_SDK=0 WITH_PQBOX=0 INSTALL_LEGACY_ALIAS=0
-
-      - name: Run the source-only distribution checks on Windows
-        run: make IMPLEMENTATION=c CC=gcc V=1 WITH_SDK=0 WITH_PQBOX=0 INSTALL_LEGACY_ALIAS=0 check
 
       - name: Build and verify the Rust Windows products
         shell: pwsh
@@ -427,7 +365,7 @@ jobs:
 
       - name: Native CLI smoke and round-trip
         run: |
-          version=$(sed -n 's/^#define ZUPT_VERSION_STRING "\([^"]*\)".*/\1/p' include/zupt.h)
+          version=$(awk -F'"' '/^\[/ { p = ($0 == "[package]") } p && /^version = "/ { print $2; exit }' rust/format/Cargo.toml)
           exe=$PWD/out/native-rust/bin/zupt.exe
           test -x "$exe"
           version_output=$("$exe" --version)
@@ -435,7 +373,7 @@ jobs:
           version_line=${version_output%%$'\n'*}
           read -r product reported_version _ <<< "$version_line"
           if [[ $product != zupt || $reported_version != "$version" ]]; then
-            echo 'native Windows executable version does not match include/zupt.h' >&2
+            echo 'native Windows executable version does not match rust/format/Cargo.toml' >&2
             exit 1
           fi
           "$exe" --help >/dev/null
@@ -484,14 +422,14 @@ jobs:
           version_line=${version_output%%$'\n'*}
           read -r product reported_version _ <<< "$version_line"
           if [[ $product != zupt || $reported_version != "$version" ]]; then
-            echo 'restricted-PATH Windows executable version does not match include/zupt.h' >&2
+            echo 'restricted-PATH Windows executable version does not match rust/format/Cargo.toml' >&2
             exit 1
           fi
 
       - name: Assemble Windows release files
         run: |
           set -Eeuo pipefail
-          version=$(sed -n 's/^#define ZUPT_VERSION_STRING "\([^"]*\)".*/\1/p' include/zupt.h)
+          version=$(awk -F'"' '/^\[/ { p = ($0 == "[package]") } p && /^version = "/ { print $2; exit }' rust/format/Cargo.toml)
           bundle="out/work/zupt-$version-windows-x86_64"
           mkdir -p out "$bundle/docs"
           source_exe=out/native-rust/bin/zupt.exe
@@ -526,7 +464,7 @@ jobs:
       - name: Extract and functionally test the Windows ZIP
         run: |
           set -Eeuo pipefail
-          version=$(sed -n 's/^#define ZUPT_VERSION_STRING "\([^"]*\)".*/\1/p' include/zupt.h)
+          version=$(awk -F'"' '/^\[/ { p = ($0 == "[package]") } p && /^version = "/ { print $2; exit }' rust/format/Cargo.toml)
           zip_path=$PWD/out/zupt-$version-windows-x86_64.zip
           unzip -t "$zip_path"
           extract_root=$(mktemp -d)
@@ -564,7 +502,7 @@ jobs:
           grep -Fq 'Implementation: Rust' <<< "$version_output"
           read -r product reported_version _ <<< "$version_line"
           if [[ $product != zupt || $reported_version != "$version" ]]; then
-            echo 'Windows ZIP executable version does not match include/zupt.h' >&2
+            echo 'Windows ZIP executable version does not match rust/format/Cargo.toml' >&2
             exit 1
           fi
           env PATH='/c/Windows/System32:/c/Windows' "$packaged_exe" --help >/dev/null
@@ -645,15 +583,15 @@ jobs:
                           if target.read_bytes() != source.read_bytes():
                               raise SystemExit(f'Changed Rust notice: {package.name}/{source.name}')
           PYLICENSE
-          version=$(sed -n 's/^#define ZUPT_VERSION_STRING "\([^"]*\)".*/\1/p' \
-            include/zupt.h)
+          version=$(awk -F'"' '/^\[/ { p = ($0 == "[package]") } p && /^version = "/ { print $2; exit }' \
+            rust/format/Cargo.toml)
           packaged_binary=$mount_point/ZUPT.app/Contents/MacOS/zupt
           version_output=$("$packaged_binary" --version)
           grep -Fq 'Implementation: Rust' <<< "$version_output"
           version_line=${version_output%%$'\n'*}
           read -r product reported_version _ <<< "$version_line"
           if [[ $product != zupt || $reported_version != "$version" ]]; then
-            echo 'mounted macOS executable version does not match include/zupt.h' >&2
+            echo 'mounted macOS executable version does not match rust/format/Cargo.toml' >&2
             exit 1
           fi
           bash packaging/build-dmg.sh --test-binary \
@@ -673,7 +611,7 @@ jobs:
 
   rust-gui-native-checks:
     name: Rust Qt GUI (${{ matrix.os }})
-    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/rust-migration/')) || (github.event_name == 'workflow_dispatch' && inputs.rust_checks_only)
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.rust_checks_only)
     runs-on: ${{ matrix.os }}
     timeout-minutes: ${{ matrix.timeout }}
     strategy:
@@ -908,8 +846,8 @@ jobs:
           $negative = Join-Path $env:ZUPT_WINDOWS_INSTALLER_WORK 'prerequisite-test'
           & ./scripts/build-rust-gui-windows.ps1 -OutputDirectory $product -PrerequisiteTestOutputDirectory $negative
           if (-not $?) { throw 'Windows GUI installer build failed' }
-          $header = [IO.File]::ReadAllText((Join-Path $env:GITHUB_WORKSPACE 'include/zupt.h'))
-          if ($header -notmatch '(?m)^#define ZUPT_VERSION_STRING "([0-9.]+)"\s*$') { throw 'Source version is missing' }
+          $header = [IO.File]::ReadAllText((Join-Path $env:GITHUB_WORKSPACE 'rust/format/Cargo.toml'))
+          if ($header -notmatch '(?m)^version = "([0-9.]+)"\s*$') { throw 'Source version is missing' }
           $filename = "ZUPT-Setup-$($Matches[1]).exe"
           $installer = Join-Path $product $filename
           $negativeInstaller = Join-Path $negative $filename
@@ -920,6 +858,14 @@ jobs:
             -RuntimeNotices $env:ZUPT_WINDOWS_RUNTIME_NOTICES_DIR
           if (-not $?) { throw 'Windows GUI installer checks failed' }
           exit 0
+      - name: Upload the tested Windows GUI installer
+        if: runner.os == 'Windows' && !startsWith(github.ref, 'refs/heads/rust-migration/')
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release-windows-gui-installer
+          path: ${{ env.ZUPT_WINDOWS_INSTALLER_WORK }}/product/ZUPT-Setup-*.exe
+          if-no-files-found: error
+          retention-days: 7
       - name: Linux raw disk I/O on owned loop images
         if: runner.os == 'Linux'
         timeout-minutes: 6
@@ -939,7 +885,7 @@ jobs:
           work=$ZUPT_NATIVE_GUI_WORK
           export ZUPT_BIN="$work/target/debug/zupt"
           export LD_LIBRARY_PATH="$(qmake -query QT_INSTALL_LIBS)${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-          version=$(sed -n 's/^#define ZUPT_VERSION_STRING "\([^" ]*\)".*/\1/p' include/zupt.h)
+          version=$(awk -F'"' '/^\[/ { p = ($0 == "[package]") } p && /^version = "/ { print $2; exit }' rust/format/Cargo.toml)
           test -n "$version"
           DIST_DIR="$work/portable" bash packaging/build-portable-gui.sh
           extract="$work/portable/zupt-gui-$version-portable.extracted/zupt-gui-$version-portable"

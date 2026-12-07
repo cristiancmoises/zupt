@@ -16,42 +16,17 @@ for script in packaging/build-deb.sh packaging/build-appimage.sh packaging/build
     bash -n "$script" || fail "shell syntax failed: $script"
 done
 
-for path in packaging/build-deb.sh packaging/build-appimage.sh packaging/build-dmg.sh packaging/debian/rules \
-            packaging/rpm/zupt.spec packaging/opensuse/zupt.spec; do
-    if ! grep -Eq 'IMPLEMENTATION=rust' "$path"; then
-        fail "$path does not force the Rust implementation"
+# The source tree contains only the Rust implementation; no package build may
+# reintroduce a selectable C implementation.
+for path in Makefile packaging/build-deb.sh packaging/build-appimage.sh packaging/build-dmg.sh \
+            packaging/debian/rules packaging/rpm/zupt.spec packaging/opensuse/zupt.spec; do
+    if grep -Eq 'IMPLEMENTATION=c|c-reference' "$path"; then
+        fail "$path still selects a C implementation"
     fi
 done
-
-# Model the hostile ambient selection used by distro builders. Each packaging
-# make invocation must state the Rust override on its own command line.
-export IMPLEMENTATION=c
-export MAKEFLAGS='IMPLEMENTATION=c'
 fake_dir=$(mktemp -d "${TMPDIR:-/tmp}/zupt-package-selection.XXXXXX")
 trap 'chmod -R u+rwX "$fake_dir" 2>/dev/null || true; rm -rf -- "$fake_dir"' EXIT HUP INT TERM
 
-for path in packaging/build-deb.sh packaging/build-appimage.sh packaging/build-dmg.sh packaging/debian/rules \
-            packaging/rpm/zupt.spec packaging/opensuse/zupt.spec; do
-    while IFS= read -r invocation; do
-        [[ $invocation == *clean* ]] && continue
-        [[ $invocation == *IMPLEMENTATION=rust* ]] || \
-            fail "$path contains a package make invocation vulnerable to injected C selection"
-    done < <(grep -E '^[[:space:]]*(make|\$\(MAKE\)|%make_build|%make_install)([[:space:]]|$)' "$path")
-done
-
-make_fixture=$fake_dir/Makefile
-cat > "$make_fixture" <<'EOF'
-.PHONY: verify nested
-verify:
-	@printf '%s|%s\n' '$(IMPLEMENTATION)' '$(origin IMPLEMENTATION)'
-	@$(MAKE) --no-print-directory -f '$(MAKEFILE_LIST)' nested
-nested:
-	@printf '%s|%s\n' '$(IMPLEMENTATION)' '$(origin IMPLEMENTATION)'
-EOF
-make_result=$(make --no-print-directory -f "$make_fixture" IMPLEMENTATION=rust verify) || \
-    fail 'GNU Make precedence fixture failed'
-[[ $make_result == $'rust|command line\nrust|command line' ]] || \
-    fail "injected C selection overrode the package command-line selection: $make_result"
 grep -Fq 'macOS package executable is not the Rust implementation' packaging/build-dmg.sh || \
     fail 'DMG staged-product smoke test does not verify Rust identity'
 for valid_identity in 'Implementation: Rust' 'Implementation: Rust; migration incomplete'; do
@@ -90,4 +65,4 @@ if ! grep -Fq 'PASS: --version' "$fake_dir/c-reference-output" ||
     fail 'explicit C-reference mode did not accept the C identity'
 fi
 
-printf 'PASS: distro package build/check/install selection and staged identity are Rust-only\n'
+printf 'PASS: distro package builds and staged identity are Rust-only\n'

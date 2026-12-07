@@ -34,9 +34,9 @@ class InstalledDocsFixture(unittest.TestCase):
         self.extracted = self.work / "extracted"
         self.source.mkdir()
         self.extracted.mkdir()
-        (self.source / "include").mkdir()
-        self.header = self.source / "include/zupt.h"
-        self.header.write_text('#define ZUPT_VERSION_STRING "5.2.10"\n')
+        (self.source / "rust/format").mkdir(parents=True)
+        self.header = self.source / "rust/format/Cargo.toml"
+        self.header.write_text('[package]\nversion = "5.2.10"\n')
         self.doc = self.extracted / "usr/share/doc/zupt"
         self.populate(self.doc)
         for name, content in DOCUMENTS.items():
@@ -242,7 +242,7 @@ class InstalledDocsTests(InstalledDocsFixture):
         self.run_checker(expected=1)
 
     def test_malformed_or_duplicate_version_is_rejected(self):
-        for header in ("no version\n", '#define ZUPT_VERSION_STRING "5.2.10"\n' * 2):
+        for header in ("no version\n", 'version = "5.2.10"\n' * 2):
             with self.subTest(header=header):
                 self.header.write_text(header)
                 self.run_checker(expected=1)
@@ -533,7 +533,7 @@ class NativeInstalledDocsTests(InstalledDocsFixture):
         path = self.extracted / "zupt-5.2.9-windows-x86_64"
         self.populate(path)
         self.run_checker("windows", expected=1)
-        self.header.write_text('#define ZUPT_VERSION_STRING "5.2.9"\n')
+        self.header.write_text('[package]\nversion = "5.2.9"\n')
         self.run_checker("windows")
 
     @unittest.skipUnless(os.name == "posix", "macOS installed modes require POSIX")

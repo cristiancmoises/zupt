@@ -5,15 +5,15 @@
 set -Eeuo pipefail
 export LC_ALL=C
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
-version=$(sed -n 's/^#define ZUPT_VERSION_STRING "\([^"]*\)".*/\1/p' "$root/include/zupt.h")
+version=$(awk -F'"' '/^\[/ { p = ($0 == "[package]") } p && /^version = "/ { print $2; exit }' "$root/rust/format/Cargo.toml")
 work=$(mktemp -d "${TMPDIR:-/tmp}/zupt-rpm-boundaries.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 evidence=${ZUPT_TEST_EVIDENCE_DIR:-$work/logs}
 mkdir -p -- "$evidence" "$work/source" "$work/bin"
 source=$work/source
-for name in include/zupt.h packaging/build-rpm.sh packaging/build-gui-rpm.sh \
+for name in rust/format/Cargo.toml packaging/build-rpm.sh packaging/build-gui-rpm.sh \
     packaging/opensuse/zupt.spec scripts/check-installed-docs.py scripts/publish-package.py \
-    scripts/gui-source-files.py gui/install.sh gui/src/zupt_gui.py \
+    scripts/gui-source-files.py gui/install.sh \
     gui/assets/zupt-icon.png gui/packaging/zupt-gui.desktop \
     doc/zupt-gui.1 gui/README.md README.pt-BR.md DOCUMENTACAO.pt-BR.md \
     LICENSE LICENSE-AGPL-3.0 gui/LICENSE-GUI gui/assets/README.md \
@@ -85,8 +85,8 @@ case $name in
         done
         if [[ -n $archive ]]; then
             tree=$RPM_TEST_CASE/zupt-$RPM_TEST_VERSION
-            mkdir -p -- "$tree/include"
-            cp -- include/zupt.h "$tree/include/"
+            mkdir -p -- "$tree/rust/format"
+            cp -- rust/format/Cargo.toml "$tree/rust/format/"
             tar -czf "$archive" -C "$RPM_TEST_CASE" "zupt-$RPM_TEST_VERSION"
         else
             case ${*: -1} in

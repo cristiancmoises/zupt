@@ -1,6 +1,6 @@
 .\" SPDX-License-Identifier: AGPL-3.0-or-later
 .\" Copyright (c) 2025-2026 Cristian Cezar Moisés
-.TH ZUPT-GUI 1 "2026-09-30" "ZUPT 5.2.10" "User Commands"
+.TH ZUPT-GUI 1 "2026-12-06" "ZUPT 5.2.11" "User Commands"
 .SH NAME
 zupt-gui \- Qt interface for the ZUPT backup utility
 .SH SYNOPSIS
@@ -32,11 +32,12 @@ New installations can select the matching executable using
 The frontend reads the CLI's advertised capabilities for password, hybrid,
 PQ-only, SDK-format and PQ-box recipient modes.
 .PP
-The GUI remains available as source in 5.2.10. A separately published GUI
-package requires a fresh build, dependency inspection and off-screen GUI/CLI
-integration test; the presence of a packaging recipe does not establish that
-its artifact was built. AppImage, AppDir and Flatpak bundles and unbuilt
-Windows/macOS GUI installers are not promoted.
+The Rust/Qt GUI is published as source, as DEB and RPM packages and as a
+Windows installer. Each published GUI package requires a fresh native build,
+dependency inspection and off-screen GUI/CLI integration test; the presence of
+a packaging recipe does not establish that its artifact was built. AppImage,
+AppDir and Flatpak bundles and unbuilt Windows/macOS GUI installers are not
+promoted.
 .PP
 The GUI does not expose the CLI's recovery-only
 .B --allow-legacy-no-ait

@@ -3,7 +3,6 @@
 set -Eeuo pipefail
 
 bin=${1:-./zupt}
-repo_root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
 case $bin in
     /*) ;;
     *) bin="$(pwd -P)/${bin#./}" ;;
@@ -20,30 +19,7 @@ fail() {
     exit 1
 }
 
-# CodeQL #7 reported the old lstat(child) -> recursive pathname operation as
-# cpp/toctou-race-condition. Keep the platform-specific cleanup primitives in
-# the source gate as well as exercising the runtime symlink boundary below.
-cleanup_source=$repo_root/src/zupt_main.c
-grep -Fq 'static int zupt_remove_temp_tree_fd(int directory_fd)' \
-    "$cleanup_source" || fail 'POSIX descriptor-relative cleanup is missing'
-grep -Fq 'unlinkat(parent_fd, entry->d_name, 0)' "$cleanup_source" ||
-    fail 'POSIX leaf cleanup is not unlinkat-relative'
-grep -Fq 'directory_handle, data.cFileName, 1, 0)' "$cleanup_source" ||
-    fail 'Windows recursive cleanup is not handle-relative'
-grep -Fq 'FILE_OPEN_REPARSE_POINT' "$cleanup_source" ||
-    fail 'Windows cleanup no longer opens reparse points without following'
-grep -Fq 'zupt_win_delete_cleanup_entry(' "$cleanup_source" ||
-    fail 'Windows cleanup lacks identity-checked handle deletion'
-grep -Fq 'current.nFileIndexLow == expected->nFileIndexLow' "$cleanup_source" ||
-    fail 'Windows cleanup no longer rejects a close/reopen name exchange'
-if grep -Fq 'RemoveDirectoryW(full)' "$cleanup_source"; then
-    fail 'Windows root cleanup restored post-handle pathname deletion'
-fi
-if grep -Fq 'lstat(child' "$cleanup_source" ||
-   grep -Fq 'zupt_remove_temp_tree(child' "$cleanup_source"; then
-    fail 'temporary cleanup restored a check-then-use pathname traversal'
-fi
-
+# The runtime checks below exercise descriptor-relative workspace cleanup.
 case $(uname -s 2>/dev/null || printf unknown) in
     MINGW*|MSYS*|CYGWIN*)
         "$bin" bench --compare >/dev/null 2>&1 ||

@@ -71,11 +71,11 @@ def main() -> int:
     args = parser.parse_args()
     windows = args.package == "windows"
     try:
-        header = document(args.source, "include/zupt.h", windows=windows).read_text(
+        header = document(args.source, "rust/format/Cargo.toml", windows=windows).read_text(
             encoding="utf-8"
         )
         versions = re.findall(
-            r'^#define ZUPT_VERSION_STRING "([0-9]+\.[0-9]+\.[0-9]+)"$',
+            r'^version = "([0-9]+\.[0-9]+\.[0-9]+)"$',
             header,
             re.MULTILINE,
         )

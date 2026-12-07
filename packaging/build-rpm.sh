@@ -15,10 +15,10 @@ die() {
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 cd -- "$repo_root"
 
-header_version=$(sed -n 's/^#define ZUPT_VERSION_STRING "\([^"]*\)".*/\1/p' include/zupt.h)
+header_version=$(awk -F'"' '/^\[/ { p = ($0 == "[package]") } p && /^version = "/ { print $2; exit }' rust/format/Cargo.toml)
 version=${VERSION:-$header_version}
 [[ -n $version && $version == "$header_version" ]] || \
-    die "VERSION '$version' does not match include/zupt.h '$header_version'"
+    die "VERSION '$version' does not match rust/format/Cargo.toml '$header_version'"
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "invalid package version: $version"
 
 spec=packaging/opensuse/zupt.spec
@@ -53,8 +53,8 @@ trap cleanup EXIT HUP INT TERM
 source_tar=$top/SOURCES/zupt-${version}.tar.gz
 printf '[rpm] creating audited source archive for ZUPT %s\n' "$version"
 make DIST_TARBALL="$source_tar" WITH_SDK=0 WITH_PQBOX=0 dist
-archive_version=$(tar -xOf "$source_tar" "zupt-${version}/include/zupt.h" | \
-    sed -n 's/^#define ZUPT_VERSION_STRING "\([^"]*\)".*/\1/p')
+archive_version=$(tar -xOf "$source_tar" "zupt-${version}/rust/format/Cargo.toml" | \
+    awk -F'"' '/^\[/ { p = ($0 == "[package]") } p && /^version = "/ { print $2; exit }')
 [[ $archive_version == "$version" ]] || die "source archive version is '$archive_version', expected '$version'"
 
 install -m 0644 "$spec" "$top/SPECS/zupt.spec"

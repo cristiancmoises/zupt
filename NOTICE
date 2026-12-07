@@ -10,17 +10,15 @@ Public source-license scopes:
   AGPL-3.0-or-later;
 - integrated VaptVupt compression codec files identified in LICENSE:
   GPL-3.0-or-later.
-- xxHash-derived routines in `src/zupt_xxh.c` and `src/vv_xxh64.c`:
-  BSD-2-Clause in addition to their application/codec license.
-- pq-crystals/kyber-derived portions in `src/zupt_mlkem.c`:
-  CC0-1.0 in addition to the application license.
-- curve25519-donna-derived portions in `src/zupt_x25519.c`:
-  BSD-3-Clause in addition to the application license; Copyright 2008,
-  Google Inc.
-- the x86 BCJ state machine in `src/vv_bcj.c` is adapted from Igor Pavlov's
-  public-domain LZMA SDK source.
-- the SHA-NI compression path in `src/zupt_sha256_shani.c` is adapted from
-  Jeffrey Walton's public-domain SHA-Intrinsics reference.
+- xxHash-derived routines in `rust/format/src/checksum.rs`:
+  BSD-2-Clause in addition to the application license.
+- the inverse x86 BCJ filter in `rust/format/src/vv.rs` is adapted from Igor
+  Pavlov's public-domain LZMA SDK source.
+- vendored Rust crates under `rust/vendor` and `rust/gui/vendor` keep their
+  own license files and notices, which installed packages reproduce.
+- releases up to 5.2.10 also contained C portions derived from
+  pq-crystals/kyber (CC0-1.0), curve25519-donna (BSD-3-Clause; Copyright 2008,
+  Google Inc.) and the public-domain SHA-Intrinsics reference.
 
 The corresponding unmodified texts are LICENSE-AGPL-3.0,
 LICENSE-GPL-3.0, LICENSE-BSD-2-Clause, LICENSE-BSD-3-Clause, and

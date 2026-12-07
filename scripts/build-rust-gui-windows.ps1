@@ -120,12 +120,12 @@ foreach ($variable in @('RUSTFLAGS', 'CARGO_ENCODED_RUSTFLAGS', 'CARGO_TARGET_X8
     }
 }
 
-$header = Get-Content -LiteralPath (Join-Path $root 'include/zupt.h') -Raw
-$match = [regex]::Match($header, '(?m)^#define ZUPT_VERSION_STRING "([0-9]+(?:\.[0-9]+){1,3})"')
-if (-not $match.Success) { throw 'Could not read the product version from include/zupt.h' }
+$header = Get-Content -LiteralPath (Join-Path $root 'rust/format/Cargo.toml') -Raw
+$match = [regex]::Match($header, '(?m)^version = "([0-9]+(?:\.[0-9]+){1,3})"')
+if (-not $match.Success) { throw 'Could not read the product version from rust/format/Cargo.toml' }
 $sourceVersion = $match.Groups[1].Value
 if (-not $Version) { $Version = $sourceVersion }
-elseif ($Version -ne $sourceVersion) { throw 'Requested installer version differs from include/zupt.h' }
+elseif ($Version -ne $sourceVersion) { throw 'Requested installer version differs from rust/format/Cargo.toml' }
 if ($Version -notmatch '^[0-9]+(?:\.[0-9]+){1,3}$') { throw 'Invalid installer version' }
 
 $toolNames = @('cargo', 'rustc', 'qmake', 'ISCC.exe', 'link.exe', 'dumpbin.exe')

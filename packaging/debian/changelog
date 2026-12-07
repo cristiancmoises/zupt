@@ -1,3 +1,12 @@
+zupt (5.2.11-1) UNRELEASED; urgency=medium
+
+  * Build the command-line tool entirely from the Rust implementation; the C
+    sources, Jasmin assembly and Python desktop interface are removed.
+  * Keep archive format 1.6/1.7, command-line behavior and compatibility with
+    archives written by 5.2.10 and earlier.
+
+ -- Cristian Cezar Moisés <sac@securityops.co>  Sun, 06 Dec 2026 15:00:00 -0300
+
 zupt (5.2.10-1) UNRELEASED; urgency=medium
 
   * Integrate VaptVupt 2.65.13 small-input encoder preparation, retaining

@@ -31,8 +31,8 @@ grep -Eq '(^|[/:])cristiancmoises/zupt(\.git)?$' <<<"$remote_urls" ||
 grep -Eqi 'vaptvupt-web|zupt-web' <<<"$remote_urls" &&
     die 'a configured remote points to a web project'
 
-version=$(awk -F'"' '/^#define ZUPT_VERSION_STRING / { print $2; exit }' include/zupt.h)
-[[ -n "$version" ]] || die 'cannot determine version from include/zupt.h'
+version=$(awk -F'"' '/^\[/ { p = ($0 == "[package]") } p && /^version = "/ { print $2; exit }' rust/format/Cargo.toml)
+[[ -n "$version" ]] || die 'cannot determine version from rust/format/Cargo.toml'
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
     die "source version is not a stable semantic version: $version"
 

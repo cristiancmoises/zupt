@@ -8,6 +8,7 @@
 ;;; Pin the forge-generated source archive; portable release bundles use .zupt.
 ;;; The signed C reference build is source-only (no vendored libraries): its
 ;;; CLI links only libc/libm/pthread from the store.
+;; RELEASE_RECIPE_STATE=verified-legacy-5.2.10
 ;;;
 ;;; Install into your profile (additive; keeps everything else):
 ;;;     guix package -f packaging/guix/zupt.scm                ; native Rust GUI

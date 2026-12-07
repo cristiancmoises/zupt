@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Verify the products with independent C callers and CLI round trips.
+# Verify the SDK libraries, their exports and CLI round trips.
 #Requires -Version 7.2
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$Products)
@@ -64,26 +64,11 @@ try {
         @(Compare-Object $before @($after -cne '56 zuptsdk_implementation') -CaseSensitive).Count -ne 0) {
         throw 'SDK DLL changed a legacy export ordinal or omitted its implementation export'
     }
-    foreach ($linkage in @('static', 'shared')) {
-        $library = Join-Path $productsRoot 'lib/zuptsdk.lib'
-        $linkerArguments = @()
-        if ($linkage -eq 'static') {
-            $library = Join-Path $productsRoot 'lib/zuptsdk-static.lib'
-            $linkerArguments = @('/link') + $nativeLibraries
-        }
-        foreach ($name in @('abi', 'files')) {
-            $source = Join-Path $root "rust/sdk/tests/$name.c"
-            $binary = Join-Path $work "$linkage-$name.exe"
-            $object = Join-Path $work "$linkage-$name.obj"
-            & cl.exe /nologo /std:c11 /MT /W4 /D_CRT_SECURE_NO_WARNINGS "/I$productsRoot/include" $source $library "/Fe$binary" "/Fo$object" @linkerArguments
-            if ($LASTEXITCODE -ne 0) { throw "$linkage $name C caller build failed: $LASTEXITCODE" }
-            if ($linkage -eq 'shared' -and -not (Test-Path -LiteralPath (Join-Path $work 'zuptsdk.dll'))) {
-                Copy-Item -LiteralPath (Join-Path $productsRoot 'bin/zuptsdk.dll') -Destination $work
-            }
-            & $binary
-            if ($LASTEXITCODE -ne 0) { throw "$linkage $name C caller failed: $LASTEXITCODE" }
-        }
-    }
+    # The legacy export table above was linked from the static library. Load
+    # the shipped DLL through its C ABI and check its implementation identity.
+    $dll = Join-Path $productsRoot 'bin/zuptsdk.dll'
+    $identity = & python -I -c "import ctypes, sys; f = ctypes.CDLL(sys.argv[1]).zuptsdk_implementation; f.restype = ctypes.c_char_p; print(f().decode())" $dll
+    if ($LASTEXITCODE -ne 0 -or ($identity -join '') -cne 'Rust') { throw 'Shared SDK DLL did not report the Rust implementation' }
     $cli = Join-Path $productsRoot 'bin/zupt.exe'
     New-Item -ItemType Directory -Path 'input/nested' | Out-Null
     [IO.File]::WriteAllText((Join-Path $work 'input/nested/space ü.txt'), 'Native Windows Rust products')

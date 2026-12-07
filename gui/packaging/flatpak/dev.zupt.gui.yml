@@ -23,10 +23,10 @@ modules:
   - name: zupt
     buildsystem: simple
     build-commands:
-      - make -j${FLATPAK_BUILDER_N_JOBS} IMPLEMENTATION=rust gui
-      - make IMPLEMENTATION=rust check
-      - make IMPLEMENTATION=rust QMLTESTRUNNER="$(qmake -query QT_INSTALL_BINS)/qmltestrunner" check-gui
-      - make PREFIX=/app IMPLEMENTATION=rust INSTALL_LEGACY_ALIAS=0 install install-gui
+      - make -j${FLATPAK_BUILDER_N_JOBS} gui
+      - make check
+      - make QMLTESTRUNNER="$(qmake -query QT_INSTALL_BINS)/qmltestrunner" check-gui
+      - make PREFIX=/app INSTALL_LEGACY_ALIAS=0 install install-gui
       - mv /app/share/applications/zupt-gui.desktop /app/share/applications/dev.zupt.gui.desktop
       - sed -i 's/^Icon=.*/Icon=dev.zupt.gui/' /app/share/applications/dev.zupt.gui.desktop
       - mv /app/share/icons/hicolor/256x256/apps/zupt-gui.png /app/share/icons/hicolor/256x256/apps/dev.zupt.gui.png

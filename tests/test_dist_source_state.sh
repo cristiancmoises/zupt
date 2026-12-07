@@ -35,13 +35,13 @@ root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/zupt-dist-state.XXXXXXXX")
 trap 'rm -rf -- "$scratch"' EXIT HUP INT TERM
 repo=$scratch/source
-mkdir -p "$repo/include" "$repo/sdk"
+mkdir -p "$repo/rust/format" "$repo/sdk"
 cp -- "$root/Makefile" "$repo/Makefile"
-cp -- "$root/include/zupt.h" "$repo/include/zupt.h"
+cp -- "$root/rust/format/Cargo.toml" "$repo/rust/format/Cargo.toml"
 cp -- "$root/sdk/Makefile.sdk" "$repo/sdk/Makefile.sdk"
 printf '1788134400\n' >"$repo/.source-date-epoch"
 printf '*.o\n' >"$repo/.gitignore"
-printf 'committed source\n' >"$repo/source.c"
+printf 'committed source\n' >"$repo/source.rs"
 export ZUPT_DIST_AUDIT_MARKER=$scratch/audit-ran
 # shellcheck disable=SC2016 # The generated fixture reads the marker at runtime.
 printf '#!/usr/bin/env bash\n: > "$ZUPT_DIST_AUDIT_MARKER"\n' >"$repo/source-audit.sh"
@@ -93,21 +93,21 @@ expect_dirty_rejection() {
 }
 
 expect_pass 'clean committed source is archived'
-cp -- "$repo/source.c" "$scratch/original.c"
-printf 'changed source\n' >"$repo/source.c"
+cp -- "$repo/source.rs" "$scratch/original.rs"
+printf 'changed source\n' >"$repo/source.rs"
 expect_dirty_rejection 'unstaged source changes'
-git -C "$repo" add -- source.c
+git -C "$repo" add -- source.rs
 expect_dirty_rejection 'staged source changes'
-cp -- "$scratch/original.c" "$repo/source.c"
+cp -- "$scratch/original.rs" "$repo/source.rs"
 expect_dirty_rejection 'staged source differing from the restored worktree'
-git -C "$repo" add -- source.c
+git -C "$repo" add -- source.rs
 
-rm -- "$repo/source.c"
+rm -- "$repo/source.rs"
 expect_dirty_rejection 'a deleted tracked source'
-cp -- "$scratch/original.c" "$repo/source.c"
-printf 'new regression\n' >"$repo/new-test.c"
+cp -- "$scratch/original.rs" "$repo/source.rs"
+printf 'new regression\n' >"$repo/new-test.rs"
 expect_dirty_rejection 'an untracked source or test'
-rm -- "$repo/new-test.c"
+rm -- "$repo/new-test.rs"
 # Command substitution strips trailing newlines. A filename consisting of
 # one newline must still be reported as untracked by the source-state gate.
 printf 'new source\n' >"$repo/"$'\n'

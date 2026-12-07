@@ -19,7 +19,7 @@ consumer repository. Recheck those records whenever a source pin changes.
 Regression acceptance commands:
 
 ```sh
-make IMPLEMENTATION=rust WITH_SDK=0 WITH_PQBOX=0 check
+make WITH_SDK=0 WITH_PQBOX=0 check
 make test-rust-format
 ```
 
@@ -48,11 +48,11 @@ Dependency evidence: `sdk/include/zuptsdk.h`, `sdk/zuptsdk.map`,
 Regression acceptance commands:
 
 ```sh
-make IMPLEMENTATION=rust test-rust-sdk
-make IMPLEMENTATION=rust sdk-verify-symbols
+make test-rust-sdk
+make sdk-verify-symbols
 python3 -m unittest discover -s sdk/tests -p test_python_loader.py -v
 ZUPTSDK_LIBRARY="${RUST_SDK_LIBRARY:?select the built Rust SDK}" python3 -B sdk/tests/test_python.py
-make IMPLEMENTATION=rust check-gui
+make check-gui
 ```
 
 Run native Linux, macOS and Windows jobs for a changed ABI or platform adapter.

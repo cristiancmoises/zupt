@@ -43,9 +43,9 @@ Assert-RunnerArtifact $installerPath
 Assert-RunnerArtifact $prerequisiteInstallerPath
 $noticeRoot = (Get-Item -LiteralPath $RuntimeNotices -ErrorAction Stop).FullName
 $root = (Get-Item -LiteralPath (Join-Path $PSScriptRoot '..')).FullName
-$header = [IO.File]::ReadAllText((Join-Path $root 'include/zupt.h'))
-if ($header -notmatch '(?m)^#define ZUPT_VERSION_STRING "([0-9.]+)"\s*$') {
-    throw 'Could not read the version from the public header'
+$header = [IO.File]::ReadAllText((Join-Path $root 'rust/format/Cargo.toml'))
+if ($header -notmatch '(?m)^version = "([0-9.]+)"\s*$') {
+    throw 'Could not read the version from rust/format/Cargo.toml'
 }
 $version = $Matches[1]
 if ([IO.Path]::GetFileName($installerPath) -cne "ZUPT-Setup-$version.exe") {

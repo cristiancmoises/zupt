@@ -62,7 +62,7 @@ echo "Hello, World!" > "$T/data/hello.txt"
 
 # 4. Source code (multiple similar files for solid mode)
 for i in 1 2 3; do
-    cat src/zupt_predict.c > "$T/data/src/module_${i}.c"
+    cat rust/format/src/lzh/predict.rs > "$T/data/src/module_${i}.rs"
 done
 
 # 5. CSV

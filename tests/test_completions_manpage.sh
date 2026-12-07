@@ -13,7 +13,7 @@ pass() { pass_count=$((pass_count + 1)); printf '  PASS: %s\n' "$1"; }
 fail() { fail_count=$((fail_count + 1)); printf '  FAIL: %s\n' "$1"; }
 skip() { skip_count=$((skip_count + 1)); printf '  SKIP: %s\n' "$1"; }
 
-version=$(sed -n 's/^#define ZUPT_VERSION_STRING "\([^"]*\)".*/\1/p' include/zupt.h)
+version=$(awk -F'"' '/^\[/ { p = ($0 == "[package]") } p && /^version = "/ { print $2; exit }' rust/format/Cargo.toml)
 [[ -n $version ]] || { printf 'FAIL: cannot determine version\n' >&2; exit 1; }
 printf 'ZUPT %s completion and manual-page checks\n' "$version"
 
@@ -133,9 +133,9 @@ else
     fi
 
     if grep -qF "ZUPT $version" "$manpage"; then
-        pass 'manpage version matches include/zupt.h'
+        pass 'manpage version matches rust/format/Cargo.toml'
     else
-        fail 'manpage version does not match include/zupt.h'
+        fail 'manpage version does not match rust/format/Cargo.toml'
     fi
 
     required_man_flags=(

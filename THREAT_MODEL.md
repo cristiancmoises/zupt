@@ -1,4 +1,4 @@
-# ZUPT 5.2.10 threat model
+# ZUPT 5.2.11 threat model
 
 This document defines the security boundary of the ZUPT archive tool. It is
 not a certification, a guarantee against every hostile input, or a substitute
@@ -42,7 +42,7 @@ key for old readers. Old readers cannot restore version 2 archives.
 
 The `--pq-sdk` and `--pq-box` compatibility formats retain their existing
 algorithms and wire representations. They do not become ML-KEM-1024 by selecting
-this release. The C reference implementation also retains version 1.
+this release. Archives that 5.2.10 and earlier wrote with version 1 remain readable.
 
 ### Wire contract
 
@@ -92,8 +92,9 @@ cryptographic proof. AES-256-CTR/HMAC-SHA256 and their existing threat-model
 assumptions still apply; encrypted archive version 1.7 changes key derivation
 and checksum placement as described below.
 
-Existing Jasmin safety, constant-time and compiler-output checks concern
-specific C/assembly kernels. They do not prove the Rust ML-KEM implementation,
+The Jasmin safety, constant-time and compiler-output checks of releases up to
+5.2.10 concerned specific C/assembly kernels that 5.2.11 no longer contains.
+They do not prove the Rust ML-KEM implementation,
 this hybrid composition, or the whole application. Whole-algorithm functional
 proofs, composition proofs and correspondence to the deployed Rust artifact
 remain separate obligations; this migration does not discharge them.
@@ -115,10 +116,8 @@ change the assessed code boundary. The SDK and PQBOX integrations must be
 reviewed with their exact packaged source and version; success of the baseline
 tests is not evidence for them.
 
-Textual assembly under `jasmin/` is a separate `WITH_JASMIN=1` option for
-supported x86_64 compiler targets. The directory contains both generated and
-separately identified hand-written assembly. Portable C is the default.
-Architecture portability is a source property, not evidence that an unexecuted
+5.2.11 contains no textual assembly; the Rust crates select CPU features at run
+time where they support it. Architecture portability is a source property, not evidence that an unexecuted
 architecture passed.
 
 The bundled compression boundary is VaptVupt codec 2.65.13 at commit

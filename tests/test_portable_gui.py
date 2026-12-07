@@ -172,10 +172,8 @@ class PortableGuiTests(unittest.TestCase):
         cls.cli = Path(os.environ.get("ZUPT_BIN", ROOT / "zupt")).resolve()
         if not cls.cli.is_file() or not os.access(cls.cli, os.X_OK):
             raise RuntimeError("Set ZUPT_BIN to a tested matching CLI")
-        header = (ROOT / "include/zupt.h").read_text()
-        match = re.search(
-            r'^#define ZUPT_VERSION_STRING "([^"]+)"', header, re.MULTILINE
-        )
+        header = (ROOT / "rust/format/Cargo.toml").read_text()
+        match = re.search(r'^version = "([^"]+)"', header, re.MULTILINE)
         if match is None:
             raise RuntimeError("Source version is missing")
         cls.version = match.group(1)
@@ -188,7 +186,7 @@ class PortableGuiTests(unittest.TestCase):
         self.source = self.work / "source with spaces"
         for relative in (
             *PAYLOAD.values(),
-            "include/zupt.h",
+            "rust/format/Cargo.toml",
             "scripts/check-source-only.sh",
             "scripts/gui-source-files.py",
         ):

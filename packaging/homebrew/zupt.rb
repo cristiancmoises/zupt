@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Source: signed v5.2.10 at 0165fbd78faf78046d49e004622820ef79061f17.
 # Pin the forge-generated source archive; portable release bundles use .zupt.
+# RELEASE_RECIPE_STATE=verified-legacy-5.2.10
 # Build and test with brew install --build-from-source ./zupt.rb and brew test zupt.
 
 class Zupt < Formula

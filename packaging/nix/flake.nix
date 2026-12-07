@@ -2,6 +2,7 @@
 # From this directory: nix build .#zupt or nix build .#zupt-gui.
 # Both development packages use the reviewed migration source below. The
 # signed 5.2.10 release predates the Rust implementation.
+# RELEASE_RECIPE_STATE=verified-legacy-5.2.10
 {
   description = "ZUPT Rust CLI and Qt desktop development packages";
 

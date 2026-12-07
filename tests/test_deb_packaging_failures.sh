@@ -5,15 +5,15 @@
 set -Eeuo pipefail
 export LC_ALL=C
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
-version=$(sed -n 's/^#define ZUPT_VERSION_STRING "\([^"]*\)".*/\1/p' "$root/include/zupt.h")
+version=$(awk -F'"' '/^\[/ { p = ($0 == "[package]") } p && /^version = "/ { print $2; exit }' "$root/rust/format/Cargo.toml")
 work=$(mktemp -d "${TMPDIR:-/tmp}/zupt-deb-boundaries.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 evidence=${ZUPT_TEST_EVIDENCE_DIR:-$work/logs}
 mkdir -p -- "$evidence" "$work/source" "$work/bin"
 source=$work/source
 # Copy only the actual helpers and their source/documentation inputs.
-for name in include/zupt.h packaging/build-deb.sh packaging/build-gui-deb.sh \
-    gui/install.sh gui/src/zupt_gui.py gui/assets/zupt-icon.png \
+for name in rust/format/Cargo.toml packaging/build-deb.sh packaging/build-gui-deb.sh \
+    gui/install.sh gui/assets/zupt-icon.png \
     gui/packaging/zupt-gui.desktop doc/zupt-gui.1 gui/README.md \
     gui/LICENSE-GUI gui/assets/README.md scripts/check-installed-docs.py \
     scripts/publish-package.py \

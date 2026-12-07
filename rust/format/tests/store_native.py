@@ -138,7 +138,8 @@ def check_mixed(root, reference, strict_reader, reader, run):
     expected = (b"abacaba" * (block_size // 7 + 1))[:block_size]
     expected += bytes(73 if i % 43 == 0 else 0 for i in range(block_size)) + b"END"
 
-    # Known frame boundaries in the checked-in C fixture (see make_mixed.c).
+    # Known frame boundaries in the checked-in fixture, written by the 5.2.10
+    # archive API with pure LZH (wire ID 9), one thread and 64 KiB blocks.
     # Exercise both LZH modes and the writer's fallback to STORE.
     frames = [
         (wire[i : i + 3], int.from_bytes(wire[i + 3 : i + 5], "little"))

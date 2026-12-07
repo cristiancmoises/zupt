@@ -68,7 +68,6 @@ class RecipeChecksums(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         for directory in (
-            "include",
             "packaging/aur",
             "packaging/homebrew",
             "packaging/guix",
@@ -76,8 +75,9 @@ class RecipeChecksums(unittest.TestCase):
             "runner/release-source",
         ):
             (self.root / directory).mkdir(parents=True, exist_ok=True)
-        (self.root / "include/zupt.h").write_text(
-            '#define ZUPT_VERSION_STRING "5.2.10"\n'
+        (self.root / "rust/format").mkdir(parents=True, exist_ok=True)
+        (self.root / "rust/format/Cargo.toml").write_text(
+            '[package]\nname = "zupt-format"\nversion = "5.2.10"\n'
         )
         (self.root / "packaging/aur/PKGBUILD").write_text(
             "pkgname=zupt\npkgver=5.2.10\n"

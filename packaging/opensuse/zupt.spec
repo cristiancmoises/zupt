@@ -18,7 +18,7 @@
 #
 
 Name:           zupt
-Version:        5.2.10
+Version:        5.2.11
 Release:        0
 Summary:        Backup compression with authenticated and post-quantum encryption
 License:        AGPL-3.0-or-later AND GPL-3.0-or-later AND BSD-2-Clause AND BSD-3-Clause AND CC0-1.0 AND MIT AND Unicode-3.0
@@ -61,18 +61,18 @@ downloads during compilation. No private compiled library is installed.
 bash scripts/check-source-only.sh --tree .
 
 %build
-%make_build IMPLEMENTATION=rust WITH_SDK=0 WITH_PQBOX=0 \
+%make_build WITH_SDK=0 WITH_PQBOX=0 \
     CFLAGS="%{optflags} -fPIE" \
     LDFLAGS="%{?build_ldflags} -Wl,-z,relro,-z,now -pie"
 
 %check
-%make_build IMPLEMENTATION=rust WITH_SDK=0 WITH_PQBOX=0 \
+%make_build WITH_SDK=0 WITH_PQBOX=0 \
     CFLAGS="%{optflags} -fPIE" \
     LDFLAGS="%{?build_ldflags} -Wl,-z,relro,-z,now -pie" \
     check
 
 %install
-%make_install IMPLEMENTATION=rust WITH_SDK=0 WITH_PQBOX=0 INSTALL_LEGACY_ALIAS=0 INSTALL_LICENSES=0 \
+%make_install WITH_SDK=0 WITH_PQBOX=0 INSTALL_LEGACY_ALIAS=0 INSTALL_LICENSES=0 \
     PREFIX=%{_prefix} \
     BINDIR=%{_bindir} \
     MANDIR=%{_mandir}

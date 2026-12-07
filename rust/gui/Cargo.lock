@@ -184,7 +184,7 @@ version = "1.9.0"
 
 [[package]]
 name = "zupt-gui"
-version = "5.2.10"
+version = "5.2.11"
 dependencies = [
  "cpp",
  "cpp_build",

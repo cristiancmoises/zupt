@@ -8,7 +8,7 @@ executed, `BLOCKED` for missing prerequisites with a recorded reason, and
 `SKIP` for intentional optional or platform exclusions. An unexecuted or
 blocked required gate still blocks publication.
 
-ZUPT 5.2.10 uses desktop archive format 1.6. The
+ZUPT 5.2.11 uses desktop archive format 1.6. The
 [release page](https://github.com/cristiancmoises/zupt/releases) identifies the
 signed tag, assets and checksums. Public bundles use genuine unencrypted
 level-9 `.zupt` containers; DEB/RPM/SRPM keep their native package formats.
@@ -23,25 +23,24 @@ https://github.com/cristiancmoises/zupt
 GitHub is the canonical source and release host. Packaging must never fetch
 `zupt-web` or substitute an asset from another project.
 
-## Rust migration checkout
+## Rust implementation
 
-The working source defaults to the Rust CLI and C ABI SDK on Linux and macOS
-and needs Rust/Cargo 1.93 or newer. Windows uses the native MSVC build script
-in `scripts/build-rust-windows.ps1`. Dependencies are bundled source and builds run offline
-with the committed lockfiles. The dependency license installer must accompany
-Rust CLI and SDK packages. `IMPLEMENTATION=c` retains the C reference for
-archive interoperability and regression checks.
+Since 5.2.11 the CLI, the C ABI SDK and the Qt GUI are built only from Rust and
+need Rust/Cargo 1.93 or newer. Linux and macOS use `make`; Windows uses the
+native MSVC build script in `scripts/build-rust-windows.ps1`. Dependencies are
+bundled source and builds run offline with the committed lockfiles. The
+dependency license installer must accompany Rust CLI and SDK packages. The
+source tree contains no C implementation: `make reference` fetches the
+published 5.2.10 executable, pinned by SHA-256, as the oracle for the
+differential archive checks run by `make test-rust-format`.
 
-Migration-branch CI exercises native Rust CLI, SDK, GUI and package producers.
-The [compatibility gates](https://github.com/cristiancmoises/zupt/blob/rust-migration/native-port/REGRESSION.md) cover the independent SDK, web and
-Android consumers as well as the native products.
+CI exercises the native Rust CLI, SDK, GUI and package producers on Linux,
+Windows and macOS. The [compatibility gates](REGRESSION.md) cover the
+independent SDK, web and Android consumers as well as the native products.
 The [validation record](AUDIT.md#rust-cli-and-c-abi-checks) distinguishes completed
-checks from outstanding qualification. Windows ZIP and macOS DMG jobs build and
-test packages without uploading them. No new release artifacts are qualified by
-this source-branch work alone. Historical signed tags and pinned release recipes
-retain their original implementation and evidence; do not describe those C
-artifacts as Rust builds. The release requirements below still apply to newly
-proposed artifacts.
+checks from outstanding qualification. Historical signed tags and pinned
+release recipes retain their original implementation and evidence; do not
+describe those C artifacts as Rust builds.
 
 Arch and Homebrew have separate development recipes at
 `packaging/aur/zupt-rust-dev/PKGBUILD` and
@@ -50,7 +49,7 @@ the Guix and Nix Rust recipes. Build and installation commands are in
 [INSTALL.md](INSTALL.md#downstream-recipe-validation). The historical Arch
 and Homebrew release recipes continue to identify the signed C source.
 
-## Historical validation (not 5.2.10 evidence)
+## Historical validation (not 5.2.11 evidence)
 
 Historical releases retain their immutable tags, original formats, signatures
 and revision-specific test outcomes. See the [audit history](AUDIT.md#recorded-validation-and-historical-results)
@@ -74,26 +73,24 @@ make -j"$(getconf _NPROCESSORS_ONLN 2>/dev/null || printf 1)" \
 make WITH_SDK=0 WITH_PQBOX=0 check
 ```
 
-With `IMPLEMENTATION=c`, `WITH_SDK=1` and `WITH_PQBOX=1` use separately installed system development
-libraries. They never load a library committed under `vendor/`, never download
-a dependency during build or test, and fail explicitly when their development
-metadata is unavailable. Distribution builds should keep both options at `0`
-unless the corresponding source-built system packages are declared as build
-requirements.
+The Rust implementation links no external libvuptsdk or libpqvaptvupt
+provider; `WITH_SDK` and `WITH_PQBOX` are accepted and ignored. Builds never
+load a precompiled library and never download a dependency during build or
+test.
 
 Audit the current tree or a generated archive with:
 
 ```sh
 scripts/check-source-only.sh
 # Internal RPM/OBS or forge-generated source input, not a public upload:
-scripts/check-source-only.sh --archive /path/to/zupt-5.2.10.tar.gz
+scripts/check-source-only.sh --archive /path/to/zupt-5.2.11.tar.gz
 ```
 
 The scanner reports paths, not file contents, and exits nonzero on a violation.
 
 ## Source bundle and reproducible build inputs
 
-The final `zupt-5.2.10-source.zupt` must export every regular Git blob of the
+The final `zupt-5.2.11-source.zupt` must export every regular Git blob of the
 final signed runtime tag, including recipes omitted by `git archive` through
 `export-ignore`.
 It uses unencrypted VaptVupt level 9, passes `zupt test`, and is compared after
@@ -108,8 +105,8 @@ the result before moving it to its destination. Exporting the tree rather than
 the commit omits Git's commit-ID PAX header:
 
 ```sh
-make DIST_TARBALL=/tmp/zupt-5.2.10.tar.gz dist
-sha256sum /tmp/zupt-5.2.10.tar.gz
+make DIST_TARBALL=/tmp/zupt-5.2.11.tar.gz dist
+sha256sum /tmp/zupt-5.2.11.tar.gz
 ```
 
 The canonical release uses the tracked `.source-date-epoch`; an explicit
@@ -159,14 +156,14 @@ private-library RPATH.
 | openSUSE / OBS | `packaging/opensuse/` | source and binary RPM through OBS |
 | Debian / Ubuntu | `packaging/debian/`, `packaging/build-deb.sh` | Debian metadata and binary DEB after the target gate |
 | RPM release artifact | `packaging/opensuse/zupt.spec`, `packaging/build-rpm.sh` | source and binary RPM after the target gate |
-| GUI DEB | `packaging/build-gui-deb.sh` | `zupt-gui_5.2.10_<arch>.deb` after payload/dependency and installed integration gates |
-| GUI RPM | `packaging/build-gui-rpm.sh` | `zupt-gui-5.2.10-1.<arch>.rpm` and matching `.src.rpm` after package and installed integration gates |
-| Linux CLI archive | validated CLI and complete runtime notices | `zupt-5.2.10-linux-x86_64.zupt`; tar.xz CI intermediates are not public uploads |
-| Portable GUI source | `packaging/portable/`, `.github/workflows/ci.yml` | `zupt-gui-5.2.10-portable.zupt`; ZIP is an internal CI artifact |
+| GUI DEB | `packaging/build-gui-deb.sh` | `zupt-gui_5.2.11_<arch>.deb` after payload/dependency and installed integration gates |
+| GUI RPM | `packaging/build-gui-rpm.sh` | `zupt-gui-5.2.11-1.<arch>.rpm` and matching `.src.rpm` after package and installed integration gates |
+| Linux CLI archive | validated CLI and complete runtime notices | `zupt-5.2.11-linux-x86_64.zupt`; tar.xz CI intermediates are not public uploads |
+| Portable GUI source | `packaging/portable/`, `.github/workflows/ci.yml` | `zupt-gui-5.2.11-portable.zupt`; ZIP is an internal CI artifact |
 | Fedora / RPM-based systems | `packaging/rpm/zupt.spec` | downstream RPM starting point |
-| AppImage helper | `packaging/build-appimage.sh` | downstream-only helper; no 5.2.10 AppImage is promoted |
-| Windows | `.github/workflows/cross-platform.yml` | tested ZIP payload rewrapped as `zupt-5.2.10-windows-x86_64.zupt` |
-| macOS | `packaging/build-dmg.sh` | native arm64 DMG inside `zupt-5.2.10-macos-arm64.zupt`, not universal |
+| AppImage helper | `packaging/build-appimage.sh` | downstream-only helper; no 5.2.11 AppImage is promoted |
+| Windows | `.github/workflows/cross-platform.yml` | tested ZIP payload rewrapped as `zupt-5.2.11-windows-x86_64.zupt` |
+| macOS | `packaging/build-dmg.sh` | native arm64 DMG inside `zupt-5.2.11-macos-arm64.zupt`, not universal |
 | Arch Linux | `packaging/aur/PKGBUILD` | AUR package recipe |
 | Homebrew | `packaging/homebrew/zupt.rb` | formula-built package |
 | Guix | `packaging/guix/zupt.scm` | Development Rust CLI and Qt GUI packages, plus signed 5.2.10 reference recipes |
@@ -269,7 +266,7 @@ running the helper. It emits the verified `.zupt`, a SHA-256 sidecar and an
 extracted tree for the real Qt workflow suite. It neither signs nor publishes
 a release. See the English and PT-BR user guides for reproduction commands.
 
-AppImage creation is deliberately offline and is not a 5.2.10 release gate.
+AppImage creation is deliberately offline and is not a 5.2.11 release gate.
 Supply a locally verified `appimagetool`, type-2 runtime, and the complete
 license/source-relink compliance notice for those exact runtime bytes; the
 helper never downloads any input:
@@ -285,10 +282,10 @@ APPIMAGE_RUNTIME_COMPLIANCE_FILE=/verified/path/runtime-compliance.txt \
 The runtime inspected while preparing 5.2.2 omitted a linked component from
 its notice and did not provide the complete LGPL source/relink handoff required
 by this release policy. No AppImage produced by this helper is promoted by the
-upstream 5.2.10 delivery. AppDir and Flatpak bundles and GUI platform installers
-are also excluded. Bare Linux and Windows executables are not promoted; their
-CLI programs appear only inside notice-bearing archives. The Windows ZIP and
-macOS DMG remain CLI-only.
+upstream 5.2.11 delivery. AppDir and Flatpak bundles are also excluded. Bare
+Linux and Windows executables are not promoted; their CLI programs appear only
+inside notice-bearing archives or the natively tested Windows GUI installer.
+The Windows ZIP and macOS DMG remain CLI-only.
 
 Run `packaging/build-dmg.sh` only on a native macOS host. It records the host
 architecture in the filename and tests the binary before and after packaging:
@@ -300,8 +297,8 @@ DIST_DIR="$release_dir" RUN_CHECKS=1 packaging/build-dmg.sh
 The Windows ZIP (including its executable and notices) must be built and tested
 by the Windows job in `.github/workflows/cross-platform.yml`; it is not a
 cross-compiled release claim from a Linux build. No Wine result is retained as
-5.2.10 native evidence. Extended-length/device namespace paths, raw UNC output
-roots, and mapped/network-drive output are not supported in 5.2.10. Publish the
+5.2.11 native evidence. Extended-length/device namespace paths, raw UNC output
+roots, and mapped/network-drive output are not supported in 5.2.11. Publish the
 exact architecture recorded by the native job.
 These helpers create binary distribution artifacts for the release page, not
 content to be committed to Git or included in the source archive.
@@ -324,19 +321,18 @@ manager. Previous Guix package checks do not approve the corrected source or
 establish AUR/Homebrew/Nix installation support. See [INSTALL.md](INSTALL.md).
 The check phase must not fetch source or dependencies dynamically.
 
-The Guix CLI recipe runs `make WITH_SDK=0 WITH_PQBOX=0 check` with the build
-compiler. Python and Git are native test inputs, not CLI runtime dependencies.
-The recipe also resolves the build-side shell for scripts generated by four
-test harnesses; standard source-shebang patching only fixes their entry lines.
-Checking that phase's routing and prerequisites does not replace executing
+The signed 5.2.10 Guix CLI recipe runs `make WITH_SDK=0 WITH_PQBOX=0 check`
+with the build compiler. Python and Git are native test inputs, not CLI
+runtime dependencies. Checking a recipe's phases does not replace executing
 the suite in the Guix builder or testing the installed CLI and GUI.
 
 ## Release-page artifacts
 
 The source-only policy applies to Git and the source bundle. The five
-5.2.10 level-9 `.zupt` bundles are source, Linux x86_64 CLI, Windows x86_64 CLI,
+5.2.11 level-9 `.zupt` bundles are source, Linux x86_64 CLI, Windows x86_64 CLI,
 macOS arm64 CLI DMG, and portable GUI frontend. CLI/GUI DEB/RPM/SRPM packages
-retain their standard formats. No new tar.gz, tar.xz or ZIP is manually uploaded
+and the Windows GUI installer (`ZUPT-Setup-<version>.exe`, built and
+installation-tested by the native Windows GUI job) retain their standard formats. No new tar.gz, tar.xz or ZIP is manually uploaded
 as a public bundle. Historical 5.2.9 formats remain historical.
 
 Native Windows/macOS, GUI and distribution-package checks must cover the
@@ -355,21 +351,20 @@ For every published artifact:
 6. scan the source inputs and ensure no credential or build path is embedded;
 7. label an unbuilt or untested target `SKIP`, never `PASS`.
 
-The mandatory formal gates are separate release conditions: run Frama-C Eva/WP
-over the reviewed source and resolve or justify every alarm with the required
-provers, then regenerate and validate the Jasmin sources as well as exercising
-the checked-in `WITH_JASMIN=1` path. A bounded harness or a passing assembly
-integration alone is not formal verification. Missing toolchains, unknown
-proof obligations, or unresolved alarms keep the release unpublished.
+Releases up to 5.2.10 also required Frama-C Eva/WP and Jasmin gates over their
+C and assembly sources. 5.2.11 contains neither, and its Rust code has not been
+formally verified; do not describe it as formally verified. Its release gates
+are the native CI jobs, the differential checks against the published 5.2.10
+executable and `make release-check`.
 
 Do not infer multi-architecture compatibility from portable source. Do not add
 precompiled optional libraries to make a package build.
 
-Publish 5.2.10 only as an official release after all required validation gates
+Publish 5.2.11 only as an official release after all required validation gates
 are satisfied. Do not publish a candidate or known-issues prerelease. Missing
 critical tests or unresolved failures block publication.
 Use `SHA256SUMS`, `SHA256SUMS.asc` and `release-key.asc`; verify the current
-5.2.10 fingerprint independently: `0CFA43B9AA9642EAAF2BE983C4C661C9ECFB46E8`.
+5.2.11 fingerprint independently: `0CFA43B9AA9642EAAF2BE983C4C661C9ECFB46E8`.
 The registered legacy key `CF8BA569591B6E7F4D24B0736C95BFAE0646DCCA` remains
 applicable to earlier artifacts signed with it. Preserve their signatures and
 release-specific verification instructions. Verify the expected key identity

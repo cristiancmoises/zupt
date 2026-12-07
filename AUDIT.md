@@ -2,22 +2,24 @@
 # ZUPT audit guide
 
 This document describes the review scope and reproducible checks for ZUPT
-5.2.10, which uses desktop archive format 1.6. Published tags, packages and
+5.2.11, which uses desktop archive format 1.6. Published tags, packages and
 checksums are listed on the [release page](https://github.com/cristiancmoises/zupt/releases).
 This is an upstream self-review, not an independent audit, certification or
 guarantee. [SECURITY.md](SECURITY.md) covers reporting and
 [THREAT_MODEL.md](THREAT_MODEL.md) defines the security boundary.
 
-## 5.2.10 scope
+## 5.2.11 scope
 
-The default production CLI remains C11 with `WITH_SDK=0 WITH_PQBOX=0`.
-Optional system SDK/PQBOX integrations, generated Jasmin code, different CPU
-features and native packages require their own stated test scope. A successful
+The CLI, SDK and GUI are implemented in Rust. Since 5.2.11 the source tree contains no C, Jasmin or Python GUI code. Sections that name `src/`, `include/`, `jasmin/`, Frama-C, Jasmin, sanitizer or C-reference targets record the checks of releases up to 5.2.10; they do not describe 5.2.11.
+The differential checks compare the Rust CLI with the published, signed 5.2.10
+executable (`make reference`, `make test-rust-format`). The Rust code has not
+been formally verified. Different CPU features and native packages require
+their own stated test scope. A successful
 source check does not establish binary reproducibility or target-platform
 acceptance. SPDX-marker checks do not establish complete provenance, patent
 clearance or redistribution rights.
 
-AppImage packages are outside the 5.2.10 release artifact matrix. Portable
+AppImage packages are outside the 5.2.11 release artifact matrix. Portable
 executables are distributed in bundles with their required runtime notices;
 bare Windows executables are not release assets.
 
@@ -27,24 +29,23 @@ Use a clean source copy for each compiler or instrumentation profile. Check
 source and licenses before creating build output:
 
 For an extracted `.zupt` source bundle, first follow the permission setup in
-[INSTALL.md](INSTALL.md#build-and-test-from-source). The three self-executing
-test wrappers need execute permission even when their initial invocation uses
-`sh`. A Git checkout already preserves these tracked modes.
+[INSTALL.md](INSTALL.md#build-and-test-from-source). A Git checkout already
+preserves the tracked modes.
 
 ```sh
 bash scripts/check-source-only.sh --tree .
-make WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0 audit-licenses
+make audit-licenses
 bash tests/test_source_only.sh
 make clean
-make -j2 WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0 V=1
-make WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0 check
-make WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0 test-all
+make -j2 V=1
+make check
+make test-all
 make sdk-test
-make WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0 test-asan-run
+make reference
+make test-rust-format
 ```
 
-Repeat the applicable profile with `CC=gcc` and `CC=clang`. Building
-`test-asan` alone does not execute sanitizer tests. Record complete diagnostics,
+Record complete diagnostics,
 commands, tool versions, revision, target and exit status. `SKIP`, `NOT RUN`,
 `BLOCKED` and a failed check are distinct outcomes; none is a passing required
 gate.
@@ -141,11 +142,11 @@ unrecognized prover or unavailable required CPU feature is a blocker for that
 profile.
 
 ```sh
-make -j1 CC=gcc WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0 \
+make -j1 CC=gcc \
   test-frama-ans-decode-bounds test-frama-ans-reader \
   test-frama-ans-frequencies test-frama-ans-logarithm \
   test-frama-ans-log-bounds test-frama-aes-nist
-make -j1 CC=gcc WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0 \
+make -j1 CC=gcc \
   test-jasmin-source-wrapper test-jasmin-wipe-checker test-jasmin-source
 ```
 

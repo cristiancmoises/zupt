@@ -29,7 +29,7 @@ registra achados, hipóteses de análise e cobertura pendente.
 
 ## Status da versão
 
-Este guia descreve o ZUPT 5.2.10 e o formato de arquivos desktop 1.6. A
+Este guia descreve o ZUPT 5.2.11 e o formato de arquivos desktop 1.6. A
 [página de releases](https://github.com/cristiancmoises/zupt/releases) reúne tags
 assinadas, pacotes, notas e checksums. Escolha a release e o asset da sua
 plataforma e siga as [instruções de verificação](../INSTALL.md#5210-bundle-formats-and-verification).
@@ -90,13 +90,14 @@ Compile a revisão selecionada:
 ```sh
 make clean
 make -j"$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)" \
-  WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0
-make WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0 check
+
+make check
 ```
 
 Nesta árvore, `make sdk` compila a biblioteca Rust com ABI C e
-`make c-reference` compila a referência C independente.
-`make IMPLEMENTATION=c` seleciona a implementação C mantida para compatibilidade.
+Desde a 5.2.11 a árvore não contém implementação em C; `make reference` baixa
+o executável 5.2.10 publicado, fixado por SHA-256, e `make test-rust-format`
+compara os arquivos com ele.
 Seus provedores externos opcionais SDK/PQBOX devem ser fornecidos pelo sistema.
 A interface Rust/Qt continua usando a CLI selecionada.
 
@@ -193,11 +194,11 @@ Os bundles de release usam o contêiner próprio `.zupt`. Eles não são tarball
 e devem ser verificados antes da extração:
 
 ```sh
-zupt test zupt-5.2.10-linux-x86_64.zupt
+zupt test zupt-5.2.11-linux-x86_64.zupt
 mkdir -p linux-check
-zupt extract -o linux-check zupt-5.2.10-linux-x86_64.zupt
-chmod u+x linux-check/zupt-5.2.10-linux-x86_64/zupt
-linux-check/zupt-5.2.10-linux-x86_64/zupt --version
+zupt extract -o linux-check zupt-5.2.11-linux-x86_64.zupt
+chmod u+x linux-check/zupt-5.2.11-linux-x86_64/zupt
+linux-check/zupt-5.2.11-linux-x86_64/zupt --version
 ```
 
 A extração restaura conteúdos, não modos executáveis. Aplique `chmod u+x`
@@ -205,21 +206,17 @@ somente a executáveis já verificados. Para um bundle de fonte, inspecione a
 árvore antes de compilar:
 
 ```sh
-zupt test zupt-5.2.10-source.zupt
-zupt extract -o source-check zupt-5.2.10-source.zupt
+zupt test zupt-5.2.11-source.zupt
+zupt extract -o source-check zupt-5.2.11-source.zupt
 find source-check -maxdepth 2 -type f -print | sort
 ```
 
 Antes de compilar e executar os testes dessa fonte extraída, entre na árvore
-verificada e restaure somente as permissões exigidas pelo checker e pelos três
-wrappers que executam a si mesmos por links simbólicos temporários:
+verificada e restaure somente a permissão exigida pelo checker:
 
 ```sh
-cd source-check/zupt-5.2.10-source
-chmod u+x scripts/check-source-only.sh \
-  tests/test_frama_aes_nist_wrapper.sh \
-  tests/test_frama_ans_decode_bounds_wrapper.sh \
-  tests/test_jasmin_source_wrapper.sh
+cd source-check/zupt-5.2.11-source
+chmod u+x scripts/check-source-only.sh
 ```
 
 Depois siga as [instruções de compilação](#compilação-a-partir-do-código-fonte).
@@ -275,8 +272,8 @@ Para testar o checkout atual em vez de uma CLI antiga instalada, compile-o e
 execute a suíte de fluxos da GUI com a CLI recém-compilada:
 
 ```sh
-make WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0
-env ZUPT_BIN="$PWD/zupt" QT_QPA_PLATFORM=offscreen make WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0 check-gui
+make
+env ZUPT_BIN="$PWD/zupt" QT_QPA_PLATFORM=offscreen make check-gui
 ```
 
 Para o instalador da GUI a partir das fontes, prepare um staging temporário
@@ -337,7 +334,7 @@ A interface portátil tem um alvo separado de regressão do empacotamento;
 ele usa arquivos `.zupt` reais e não precisa de Qt:
 
 ```sh
-make WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0 test-portable-gui
+make test-portable-gui
 ```
 
 Para ensaiar o pacote local, use um diretório de saída novo. No Bash, execute
@@ -366,7 +363,7 @@ Os testes do pacote portátil verificam conteúdo, checksums, bytes extraídos e
 tratamento de falhas. Usam operações reais da CLI, mas não executam o Qt:
 
 ```sh
-make -j2 CC=gcc WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0 test-portable-gui
+make -j2 CC=gcc test-portable-gui
 make audit-licenses
 ```
 
@@ -432,47 +429,40 @@ Verifique fontes e licenças antes de compilar; depois execute a suíte normal:
 
 ```sh
 bash scripts/check-source-only.sh --tree .
-make WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0 audit-licenses
-make WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0 check
-make WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0 test-all
-make WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0 test-asan-run
+make audit-licenses
+make check
+make test-all
 ```
 
 Em um checkout Git, execute também `make source-audit` para verificar o índice
 e o arquivo da revisão. Fontes extraídas usam o modo independente `--tree .`
 mostrado acima.
 
-`test-asan-run` executa o smoke test com sanitizadores; `test-asan` apenas o
-compila. Use uma cópia limpa para cada compilador ou configuração de
-sanitizadores. O scanner de fontes rejeita binários gerados: repita a análise
-em outra cópia limpa, sem tratar os resultados do build como código-fonte.
+`test-all` inclui um teste limitado de mutação dos leitores de arquivos. Use
+uma cópia limpa para cada configuração de toolchain. O scanner de fontes
+rejeita binários gerados: repita a análise em outra cópia limpa, sem tratar os
+resultados do build como código-fonte.
 
-O [perfil de medição de tempo](../AUDIT.md#timing-measurement-profile)
-atualizado coleta 400.000 observações por classe para todos os comparadores,
-em cinco rodadas, mantendo os critérios de aceitação. O bundle imutável
-`v5.2.10` mantém o teste original de 200.000 observações; use um checkout com
-o teste ampliado para reproduzir o novo perfil. Um resultado inconclusivo
-continua sendo falha do gate, e a medição não prova tempo constante.
-
-A validação de release também exige seis análises Frama-C mantidas e a
-verificação das cinco fontes Jasmin. Seus [modelos e requisitos](../AUDIT.md#formal-verification)
-têm escopo menor que uma prova do programa inteiro. Os alvos `check` e
-`test-all` não substituem essas análises nem a validação dos pacotes nativos.
+As versões até a 5.2.10 também exigiam análises Frama-C e Jasmin sobre as
+fontes em C e assembly; a 5.2.11 não contém nenhuma delas e não tem verificação
+formal. Os alvos `check` e `test-all` não substituem a comparação diferencial
+com o executável 5.2.10 nem a validação dos pacotes nativos.
 
 ### Verificações opcionais do varint Rust
 
 A crate `rust/varint` implementa os inteiros canônicos sem sinal em base 128,
 com `no_std`, e é usada pela CLI/SDK Rust. Essas verificações escalares não
-validam arquivos completos. Com Rust/Cargo 1.93 ou posterior,
-rustfmt, Clippy e o toolchain C necessário instalados, execute:
+validam arquivos completos. Com Rust/Cargo 1.93 ou posterior, rustfmt e Clippy
+instalados, execute:
 
 ```sh
 make test-rust-varint
 make audit-rust-varint
 ```
 
-O alvo prepara o oráculo C real e compara os perfis debug e release com resolução
-offline e locked. Consulte o [escopo e os comandos Rust](../AUDIT.md#experimental-rust-varint)
+O alvo executa os testes debug e release com resolução offline e locked. A
+compatibilidade no nível de arquivo é coberta pela comparação diferencial com o
+executável 5.2.10. Consulte o [escopo e os comandos Rust](../AUDIT.md#experimental-rust-varint)
 para os requisitos e as verificações que ficam fora desse perfil.
 
 ## Solução de problemas

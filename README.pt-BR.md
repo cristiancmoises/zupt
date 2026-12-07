@@ -105,9 +105,10 @@ make sdk
 Esses comandos Make se aplicam ao Linux e ao macOS. Para o Windows nativo,
 consulte as [instruções MSVC](INSTALL.md#native-windows-development-build).
 Os artefatos ficam em `build/rust`; `RUST_TARGET_DIR` seleciona outro local.
-`make c-reference` compila a referência C em `build/c-reference/zupt`.
-`make IMPLEMENTATION=c` seleciona explicitamente a CLI e a SDK em C.
-A interface Rust/Qt continua usando a CLI selecionada.
+Desde a 5.2.11, a CLI, a SDK e a interface Qt são compiladas somente a partir
+do Rust; a árvore não contém implementação em C. `make reference` baixa o
+executável 5.2.10 publicado, fixado por SHA-256, e `make test-rust-format`
+compara os arquivos com ele.
 
 Consulte os [requisitos de compilação](INSTALL.md#build-requirements).
 
@@ -122,6 +123,7 @@ Consulte os [requisitos de compilação](INSTALL.md#build-requirements).
 | --- | --- |
 | 5.2.9 | 2.65.11 |
 | 5.2.10 | 2.65.13 |
+| 5.2.11 | 2.65.13 (porte em Rust) |
 
 Fontes: [GitHub](https://github.com/cristiancmoises/zupt),
 [Security Ops](https://git.securityops.co/cristiancmoises/zupt),

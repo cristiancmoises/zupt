@@ -7,6 +7,7 @@ on:
   push:
     branches:
       - master
+      - '[0-9]+.[0-9]+.[0-9]+'
     tags:
       - 'v*'
   pull_request:
@@ -54,7 +55,7 @@ jobs:
         run: bash tests/test_source_only.sh
 
       - name: Exercise credential gate failure paths
-        run: make WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0 test-ci-credentials
+        run: make test-ci-credentials
 
       - name: Audit license headers
         run: make WITH_SDK=0 WITH_PQBOX=0 audit-licenses
@@ -63,7 +64,7 @@ jobs:
         run: bash tests/test_packaging_syntax.sh
 
       - name: Test native package publication and tool failures
-        run: make WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0 test-packaging-failures
+        run: make test-packaging-failures
 
       - name: Exercise downstream source checksum verification
         run: python3 tests/test_recipe_source_checksums.py
@@ -93,8 +94,7 @@ jobs:
             tests/test_key_files.sh \
             tests/test_legacy_disk_5_2_1.sh \
             tests/test_path_traversal.sh \
-            tests/test_pqbox.sh \
-            tests/test_sdk.sh \
+            tests/fetch_reference.sh \
             tests/test_source_only.sh
 
       - name: Credential material audit (paths only)
@@ -121,7 +121,6 @@ jobs:
     needs: source-policy
     runs-on: ubuntu-24.04
     env:
-      IMPLEMENTATION: rust
       RUSTUP_TOOLCHAIN: 1.93.0
     strategy:
       fail-fast: false
@@ -148,12 +147,16 @@ jobs:
           make clean
           make -j"$(nproc)" CC=${{ matrix.cc }} V=1 WITH_SDK=0 WITH_PQBOX=0
       - name: Rust formatting and warning checks
-        run: make audit-rust-format audit-rust-sdk
+        run: make audit-rust-format audit-rust-sdk audit-rust-varint
       - name: Distribution checks
-        run: make CC=${{ matrix.cc }} V=1 WITH_SDK=0 WITH_PQBOX=0 check
+        run: make CC=${{ matrix.cc }} V=1 check
       - name: Extended upstream tests
-        run: make CC=${{ matrix.cc }} V=1 WITH_SDK=0 WITH_PQBOX=0 test-all
-      - name: In-tree SDK atomic key-save regression
+        run: make CC=${{ matrix.cc }} V=1 test-all
+      - name: Differential archive checks against the published 5.2.10 executable
+        run: |
+          make reference
+          make CC=${{ matrix.cc }} V=1 test-rust-format
+      - name: SDK library, exported symbols and Rust API tests
         run: make CC=${{ matrix.cc }} V=1 sdk-test
       - name: Provision Python 3.13 for SDK callers
         uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
@@ -174,112 +177,6 @@ jobs:
       - name: Functional test of the built CLI
         run: bash scripts/test-installed-zupt.sh "$PWD/zupt"
 
-  strict-warnings:
-    name: Strict warnings (${{ matrix.cc }})
-    needs: source-policy
-    runs-on: ubuntu-24.04
-    env:
-      IMPLEMENTATION: c
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - cc: gcc
-            flags: >-
-              -O2 -g -std=c11 -Wall -Wextra -Wpedantic -Wshadow
-              -Wcast-align -Wstrict-prototypes -Wmissing-prototypes
-              -Wnull-dereference -Wformat=2 -Werror
-          - cc: clang
-            flags: >-
-              -O2 -g -std=c11 -Wall -Wextra -Wpedantic -Wshadow
-              -Wcast-align -Wstrict-prototypes -Wmissing-prototypes
-              -Wnull-dereference -Wformat=2 -Werror
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install compilers
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential clang
-      - name: Compile with warnings as errors
-        run: |
-          make clean
-          make -j"$(nproc)" CC=${{ matrix.cc }} V=1 WITH_SDK=0 WITH_PQBOX=0 \
-            CFLAGS="${{ matrix.flags }}"
-
-  sanitizers:
-    name: ASan, LSan and UBSan
-    needs: source-policy
-    runs-on: ubuntu-24.04
-    env:
-      IMPLEMENTATION: c
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install compiler and test tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential file python3
-      - name: Instrumented functional tests
-        env:
-          ASAN_OPTIONS: detect_leaks=1:abort_on_error=1
-          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
-        run: make V=1 WITH_SDK=0 WITH_PQBOX=0 test-asan-run
-      - name: Mutation smoke under sanitizers
-        env:
-          ASAN_OPTIONS: detect_leaks=1:abort_on_error=1
-          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
-        run: make V=1 WITH_SDK=0 WITH_PQBOX=0 fuzz-format-run
-
-  static-analysis:
-    name: GCC static analyzer
-    needs: source-policy
-    runs-on: ubuntu-24.04
-    env:
-      IMPLEMENTATION: c
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install GCC and Cppcheck build tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential curl python3
-      - name: Build pinned Cppcheck 2.21.0
-        timeout-minutes: 5
-        run: |
-          set -euo pipefail
-          cppcheck_commit=e73bf44c3e49686b7495fab352d03a6c6075516b
-          cppcheck_work=$(mktemp -d "$RUNNER_TEMP/zupt-cppcheck.XXXXXXXX")
-          cppcheck_source="$cppcheck_work/source"
-          cppcheck_archive="$cppcheck_work/source.tar.gz"
-          curl --fail --location --proto '=https' --proto-redir '=https' \
-            --max-time 30 --max-filesize 8388608 \
-            --output "$cppcheck_archive" \
-            "https://codeload.github.com/cppcheck-opensource/cppcheck/tar.gz/$cppcheck_commit"
-          printf 'acc9383fc48d50faaab543f78deb5efbf20b0cdf9bab7622e9ced8f19e7ceb60  %s\n' \
-            "$cppcheck_archive" | sha256sum --check
-          printf 'Cppcheck source commit: %s\n' "$cppcheck_commit"
-          mkdir "$cppcheck_source"
-          tar -xzf "$cppcheck_archive" --strip-components=1 -C "$cppcheck_source"
-          make -C "$cppcheck_source" -j2 MATCHCOMPILER=yes \
-            CPPCHK_GLIBCXX_DEBUG= CXXOPTS=-O2 FILESDIR="$cppcheck_source" cppcheck
-          cppcheck_version=$("$cppcheck_source/cppcheck" --version) || exit "$?"
-          test "$cppcheck_version" = 'Cppcheck 2.21.0'
-          printf '%s\n' "$cppcheck_source" >> "$GITHUB_PATH"
-      - name: Run the maintained compiler and cppcheck regressions
-        run: |
-          command -v cppcheck
-          cppcheck --version
-          CC=gcc bash tests/test_static_analysis.sh
-      - name: Analyze every source translation unit
-        run: |
-          make clean
-          make -j"$(nproc)" CC=gcc V=1 WITH_SDK=0 WITH_PQBOX=0 \
-            CFLAGS="-O1 -g -std=c11 -Wall -Wextra -Werror -fanalyzer"
-
   source-archive:
     name: Reproducible audited source archive
     needs: source-policy
@@ -297,7 +194,7 @@ jobs:
           sudo apt-get install -y file libarchive-tools python3 unzip
       - name: Build the source archive twice
         run: |
-          version=$(sed -n 's/^#define ZUPT_VERSION_STRING "\([^"]*\)".*/\1/p' include/zupt.h)
+          version=$(awk -F'"' '/^\[/ { p = ($0 == "[package]") } p && /^version = "/ { print $2; exit }' rust/format/Cargo.toml)
           mkdir -p "$RUNNER_TEMP/dist-one" "$RUNNER_TEMP/dist-two" \
             "$RUNNER_TEMP/release-source"
           make DIST_TARBALL="$RUNNER_TEMP/dist-one/zupt-$version.tar.gz" dist
@@ -334,8 +231,8 @@ jobs:
           aur = pathlib.Path("packaging/aur/PKGBUILD").read_text()
           homebrew = pathlib.Path("packaging/homebrew/zupt.rb").read_text()
           guix = pathlib.Path("packaging/guix/zupt.scm").read_text()
-          version = declaration(r'^#define ZUPT_VERSION_STRING "([0-9.]+)"',
-                                pathlib.Path("include/zupt.h").read_text(), "source version")
+          version = declaration(r'^version = "([0-9.]+)"$',
+                                pathlib.Path("rust/format/Cargo.toml").read_text(), "source version")
           versions = [declaration(r'^pkgver=([0-9.]+)$', aur, "AUR version"),
                       declaration(r'^\s*version "([0-9.]+)"$', homebrew, "Homebrew version"),
                       declaration(r'^\(define\s+%zupt-version\s+"([0-9.]+)"\s*\)$', guix, "Guix version")]
@@ -392,7 +289,6 @@ jobs:
     needs: [source-policy, build-and-test]
     runs-on: ubuntu-24.04
     env:
-      IMPLEMENTATION: rust
       RUSTUP_TOOLCHAIN: 1.93.0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -407,7 +303,7 @@ jobs:
       - name: Install Debian package tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential binutils dpkg-dev file git libarchive-tools openssl python3 python3-pyqt6 unzip \
+          sudo apt-get install -y build-essential binutils dpkg-dev file git libarchive-tools openssl python3 unzip \
             qt6-base-dev qt6-declarative-dev qt6-qpa-plugins \
             qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-dialogs \
             qml6-module-qtquick-layouts qml6-module-qtquick-templates qml6-module-qtquick-window \
@@ -418,7 +314,7 @@ jobs:
           DIST_DIR="$RUNNER_TEMP/release-deb" RUN_CHECKS=1 bash packaging/build-deb.sh
       - name: Build and content-test the GUI DEB
         run: |
-          version=$(sed -n 's/^#define ZUPT_VERSION_STRING "\([^"]*\)".*/\1/p' include/zupt.h)
+          version=$(awk -F'"' '/^\[/ { p = ($0 == "[package]") } p && /^version = "/ { print $2; exit }' rust/format/Cargo.toml)
           test -n "$version"
           mkdir -p "$RUNNER_TEMP/release-gui-deb"
           DIST_DIR="$RUNNER_TEMP/release-gui-deb" bash packaging/build-gui-deb.sh
@@ -429,7 +325,7 @@ jobs:
           test "$(dpkg-deb -f "$gui_deb" Architecture)" = "$(dpkg --print-architecture)"
       - name: Install, functionally test and uninstall the DEBs
         run: |
-          version=$(sed -n 's/^#define ZUPT_VERSION_STRING "\([^"]*\)".*/\1/p' include/zupt.h)
+          version=$(awk -F'"' '/^\[/ { p = ($0 == "[package]") } p && /^version = "/ { print $2; exit }' rust/format/Cargo.toml)
           test -n "$version"
           deb=$(find "$RUNNER_TEMP/release-deb" -maxdepth 1 -type f -name '*.deb' -print -quit)
           gui_deb="$RUNNER_TEMP/release-gui-deb/zupt-gui_${version}_$(dpkg --print-architecture).deb"
@@ -589,7 +485,7 @@ jobs:
             python3 rpm-build rpmdevtools rust tar unzip qt6-qtbase-devel qt6-qtdeclarative-devel
       - name: Build and content-test the GUI RPM and source RPM
         run: |
-          version=$(sed -n 's/^#define ZUPT_VERSION_STRING "\([^"]*\)".*/\1/p' include/zupt.h)
+          version=$(awk -F'"' '/^\[/ { p = ($0 == "[package]") } p && /^version = "/ { print $2; exit }' rust/format/Cargo.toml)
           test -n "$version"
           mkdir -p "$RUNNER_TEMP/release-gui-rpm"
           DIST_DIR="$RUNNER_TEMP/release-gui-rpm" bash packaging/build-gui-rpm.sh
@@ -610,14 +506,14 @@ jobs:
           rpm -qpl "$gui_srpm" | grep -Fx zupt-gui.spec
       - name: Build the matching Fedora CLI RPM
         run: |
-          version=$(sed -n 's/^#define ZUPT_VERSION_STRING "\([^"]*\)".*/\1/p' include/zupt.h)
+          version=$(awk -F'"' '/^\[/ { p = ($0 == "[package]") } p && /^version = "/ { print $2; exit }' rust/format/Cargo.toml)
           core_top="$RUNNER_TEMP/core-rpmbuild"
           mkdir -p "$core_top"/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS}
           make DIST_TARBALL="$core_top/SOURCES/zupt-$version.tar.gz" dist
           rpmbuild --define "_topdir $core_top" -ba packaging/rpm/zupt.spec
       - name: Install and functionally test the GUI with the packaged CLI
         run: |
-          version=$(sed -n 's/^#define ZUPT_VERSION_STRING "\([^"]*\)".*/\1/p' include/zupt.h)
+          version=$(awk -F'"' '/^\[/ { p = ($0 == "[package]") } p && /^version = "/ { print $2; exit }' rust/format/Cargo.toml)
           test -n "$version"
           core_rpm=$(find "$RUNNER_TEMP/core-rpmbuild/RPMS" -type f \
             -name "zupt-$version-1.*.rpm" ! -name '*-debuginfo-*' \
@@ -647,7 +543,6 @@ jobs:
     needs: [source-policy, build-and-test]
     runs-on: ubuntu-24.04
     env:
-      IMPLEMENTATION: rust
       RUSTUP_TOOLCHAIN: 1.93.0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -691,7 +586,7 @@ jobs:
           fi
       - name: Assemble and extracted-package-test the tar.xz
         run: |
-          version=$(sed -n 's/^#define ZUPT_VERSION_STRING "\([^"]*\)".*/\1/p' include/zupt.h)
+          version=$(awk -F'"' '/^\[/ { p = ($0 == "[package]") } p && /^version = "/ { print $2; exit }' rust/format/Cargo.toml)
           epoch=$(<.source-date-epoch)
           root="$RUNNER_TEMP/linux-work/zupt-$version-linux-x86_64"
           output="$RUNNER_TEMP/release-linux-x86_64/zupt-$version-linux-x86_64.tar.xz"
@@ -733,7 +628,6 @@ jobs:
     needs: [source-policy, build-and-test]
     runs-on: ubuntu-24.04
     env:
-      IMPLEMENTATION: rust
       RUSTUP_TOOLCHAIN: 1.93.0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -750,7 +644,7 @@ jobs:
       - name: Install GUI smoke-test and archive tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential file python3 python3-pyqt6 \
+          sudo apt-get install -y build-essential file python3 \
             qt6-base-dev qt6-declarative-dev qt6-qpa-plugins \
             qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-dialogs \
             qml6-module-qtquick-layouts qml6-module-qtquick-templates qml6-module-qtquick-window \
@@ -758,9 +652,8 @@ jobs:
           qmake6 -query QT_INSTALL_BINS >> "$GITHUB_PATH"
       - name: Assemble, audit and execute the portable GUI source bundle
         run: |
-          version=$(sed -n 's/^#define ZUPT_VERSION_STRING "\([^"]*\)".*/\1/p' include/zupt.h)
+          version=$(awk -F'"' '/^\[/ { p = ($0 == "[package]") } p && /^version = "/ { print $2; exit }' rust/format/Cargo.toml)
           make -j"$(nproc)" V=1 WITH_SDK=0 WITH_PQBOX=0 INSTALL_LEGACY_ALIAS=0
-          make V=1 WITH_SDK=0 WITH_PQBOX=0 PYTHON=/usr/bin/python3 check-gui-reference
           make V=1 WITH_SDK=0 WITH_PQBOX=0 check-gui
           make V=1 WITH_SDK=0 WITH_PQBOX=0 PYTHON=/usr/bin/python3 test-portable-gui
           release_dir="$RUNNER_TEMP/release-gui-portable"
@@ -792,13 +685,10 @@ jobs:
 
   target-packages:
     name: Windows and macOS release gates
-    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     needs:
       - source-policy
       - build-and-test
-      - strict-warnings
-      - sanitizers
-      - static-analysis
       - source-archive
       - debian-package
       - tumbleweed-rpm

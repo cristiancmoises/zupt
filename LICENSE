@@ -14,27 +14,21 @@ The codec files carry this SPDX expression:
 
     GPL-3.0-or-later
 
-The two source files derived from Yann Collet's xxHash implementation carry an
-additional BSD-2-Clause obligation:
+Since 5.2.11 ZUPT is implemented in Rust. The routines derived from Yann
+Collet's xxHash implementation carry an additional BSD-2-Clause obligation:
 
-    src/zupt_xxh.c
-    src/vv_xxh64.c
+    rust/format/src/checksum.rs
 
-Portions of the native ML-KEM implementation were adapted from the
-pq-crystals/kyber reference implementation. Upstream offers that code under
-CC0-1.0 or Apache-2.0; this distribution uses the CC0-1.0 option for those
-portions:
-
-    src/zupt_mlkem.c
-
-Portions of the native X25519 implementation were adapted from
-curve25519-donna and conservatively retain its repository BSD-3-Clause terms:
-
-    src/zupt_x25519.c
-
-The codec scope consists of src/vv_*.c, src/vaptvupt_api.c,
-include/vaptvupt*.h, and include/vv_*.h. Per-file SPDX notices are
+The codec scope consists of rust/format/src/vv*.rs. Per-file SPDX notices are
 authoritative if a file falls outside this summary.
+
+ML-KEM, X25519 and the other cryptographic primitives come from the Rust
+crates vendored under rust/vendor and rust/gui/vendor. Each crate keeps its own
+license files and notices; for example, curve25519-dalek and x25519-dalek are
+BSD-3-Clause and ml-kem is Apache-2.0 OR MIT. Installed packages include those
+texts under licenses/rust. Releases up to 5.2.10 also contained C portions
+derived from pq-crystals/kyber (CC0-1.0) and curve25519-donna (BSD-3-Clause);
+their license texts remain in this repository for that history.
 
 GPL-3.0-or-later and AGPL-3.0-or-later code may be combined under section 13 of
 the licenses. Distribution of this repository therefore needs to preserve both

@@ -40,8 +40,8 @@ def main():
     require(bool(selected), "set ZUPT_BIN to an independently tested matching CLI")
     cli = Path(selected).resolve(strict=True)
     require(cli.is_file() and os.access(cli, os.X_OK), "ZUPT_BIN is not executable")
-    header = (repo / "include/zupt.h").read_text()
-    match = re.search(r'^#define ZUPT_VERSION_STRING "([0-9]+\.[0-9]+\.[0-9]+)"$',
+    header = (repo / "rust/format/Cargo.toml").read_text()
+    match = re.search(r'^version = "([0-9]+\.[0-9]+\.[0-9]+)"$',
                       header, re.MULTILINE)
     require(match is not None, "source version is missing or invalid")
     version = match.group(1)

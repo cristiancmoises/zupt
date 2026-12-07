@@ -199,98 +199,160 @@ with tempfile.TemporaryDirectory(prefix="zupt-password-signal-") as work:
     elif not dynamic_elf(binary):
         print("SKIP: deterministic LD_PRELOAD prompt ordering/interruption tests need a dynamic CLI")
     else:
-        shim_source = os.path.join(work, "prompt_shim.c")
+        shim_source = os.path.join(work, "prompt_shim.rs")
         shim = os.path.join(work, "prompt_shim.so")
         with open(shim_source, "w", encoding="utf-8") as stream:
-            stream.write(r'''
-/* SPDX-License-Identifier: AGPL-3.0-or-later */
-#define _GNU_SOURCE
-#include <dlfcn.h>
-#include <errno.h>
-#include <signal.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <sys/select.h>
-#include <termios.h>
-#include <unistd.h>
+            stream.write(r"""
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// LD_PRELOAD interposer: pauses the CLI at exact prompt transitions.
+use std::ffi::{c_char, c_int, c_void, CStr};
+use std::mem::transmute;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 
-static int testing(const char *mode) {
-    const char *selected = getenv("ZUPT_TEST_MODE");
-    return selected && strcmp(selected, mode) == 0;
+extern "C" {
+    fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
+    fn getenv(name: *const c_char) -> *const c_char;
+    fn atoi(text: *const c_char) -> c_int;
+    fn raise(signal: c_int) -> c_int;
+    fn _exit(status: c_int) -> !;
+    fn write(fd: c_int, buffer: *const c_void, count: usize) -> isize;
+    fn __errno_location() -> *mut c_int;
+    static stdin: *mut c_void;
 }
 
-static void handshake(char byte) {
-    const char *event = getenv("ZUPT_TEST_EVENT_FD");
-    const char *ack = getenv("ZUPT_TEST_ACK_FD");
-    if (!event || !ack) _exit(121);
-    ssize_t result;
-    do { result = write(atoi(event), &byte, 1); }
-    while (result < 0 && errno == EINTR);
-    if (result != 1) _exit(122);
-    do { result = read(atoi(ack), &byte, 1); }
-    while (result < 0 && errno == EINTR);
-    if (result != 1) _exit(123);
-}
+const RTLD_NEXT: *mut c_void = -1isize as *mut c_void;
+const EINTR: c_int = 4;
+const ECHO: u32 = 0o10;
 
-int tcsetattr(int fd, int action, const struct termios *attributes) {
-    static int (*real_tcsetattr)(int, int, const struct termios *);
-    static int paused;
-    if (!real_tcsetattr) real_tcsetattr = dlsym(RTLD_NEXT, "tcsetattr");
-    if (!real_tcsetattr) _exit(120);
-    if (testing("echo") && !paused && fd == STDIN_FILENO &&
-        !(attributes->c_lflag & ECHO)) {
-        paused = 1;
-        handshake('E');
+static REAL_READ: AtomicUsize = AtomicUsize::new(0);
+static REAL_TCSETATTR: AtomicUsize = AtomicUsize::new(0);
+static REAL_FGETS: AtomicUsize = AtomicUsize::new(0);
+static REAL_PSELECT: AtomicUsize = AtomicUsize::new(0);
+static ECHO_PAUSED: AtomicBool = AtomicBool::new(false);
+static FGETS_PAUSED: AtomicBool = AtomicBool::new(false);
+static PSELECT_PAUSED: AtomicBool = AtomicBool::new(false);
+static READ_PAUSED: AtomicBool = AtomicBool::new(false);
+
+unsafe fn next(name: &[u8], cache: &AtomicUsize, code: c_int) -> usize {
+    let mut function = cache.load(Relaxed);
+    if function == 0 {
+        function = dlsym(RTLD_NEXT, name.as_ptr().cast()) as usize;
+        if function == 0 {
+            _exit(code);
+        }
+        cache.store(function, Relaxed);
     }
-    return real_tcsetattr(fd, action, attributes);
+    function
 }
 
-char *fgets(char *buffer, int capacity, FILE *stream) {
-    static char *(*real_fgets)(char *, int, FILE *);
-    static int paused;
-    if (!real_fgets) real_fgets = dlsym(RTLD_NEXT, "fgets");
-    if (!real_fgets) _exit(124);
-    if (testing("read") && !paused && stream == stdin) {
-        paused = 1;
-        handshake('R');
-        /* Deliver synchronously after the caller's signal-flag check but
-         * before libc starts its blocking read. No scheduler timing needed. */
-        if (raise(atoi(getenv("ZUPT_TEST_SIGNAL"))) != 0) _exit(125);
-    }
-    return real_fgets(buffer, capacity, stream);
+unsafe fn testing(mode: &[u8]) -> bool {
+    let selected = getenv(b"ZUPT_TEST_MODE\0".as_ptr().cast());
+    !selected.is_null() && CStr::from_ptr(selected).to_bytes() == mode
 }
 
-int pselect(int nfds, fd_set *readfds, fd_set *writefds, fd_set *exceptfds,
-            const struct timespec *timeout, const sigset_t *mask) {
-    static int (*real_pselect)(int, fd_set *, fd_set *, fd_set *,
-                              const struct timespec *, const sigset_t *);
-    static int paused;
-    if (!real_pselect) real_pselect = dlsym(RTLD_NEXT, "pselect");
-    if (!real_pselect) _exit(126);
-    if (testing("read") && !paused && readfds && FD_ISSET(STDIN_FILENO, readfds)) {
-        paused = 1;
-        handshake('R');
-        if (raise(atoi(getenv("ZUPT_TEST_SIGNAL"))) != 0) _exit(125);
+unsafe fn number(name: &[u8], code: c_int) -> c_int {
+    let value = getenv(name.as_ptr().cast());
+    if value.is_null() {
+        _exit(code);
     }
-    return real_pselect(nfds, readfds, writefds, exceptfds, timeout, mask);
+    atoi(value)
 }
 
-ssize_t read(int fd, void *buffer, size_t capacity) {
-    static ssize_t (*real_read)(int, void *, size_t);
-    static int paused;
-    if (!real_read) real_read = dlsym(RTLD_NEXT, "read");
-    if (!real_read) _exit(127);
-    if (testing("flush") && !paused && fd == STDIN_FILENO) {
-        paused = 1;
-        handshake('F');
-    }
-    return real_read(fd, buffer, capacity);
+unsafe fn real_read(fd: c_int, buffer: *mut c_void, count: usize) -> isize {
+    let function: unsafe extern "C" fn(c_int, *mut c_void, usize) -> isize =
+        transmute(next(b"read\0", &REAL_READ, 127));
+    function(fd, buffer, count)
 }
-''')
-        subprocess.run(shlex.split(os.environ.get("CC", "cc")) +
-                       ["-shared", "-fPIC", "-Wall", "-Wextra", "-Werror",
-                        shim_source, "-o", shim, "-ldl"], check=True)
+
+unsafe fn handshake(mut byte: u8) {
+    let event = number(b"ZUPT_TEST_EVENT_FD\0", 121);
+    let ack = number(b"ZUPT_TEST_ACK_FD\0", 121);
+    loop {
+        let result = write(event, (&byte as *const u8).cast(), 1);
+        if result < 0 && *__errno_location() == EINTR {
+            continue;
+        }
+        if result != 1 {
+            _exit(122);
+        }
+        break;
+    }
+    loop {
+        let result = real_read(ack, (&mut byte as *mut u8).cast(), 1);
+        if result < 0 && *__errno_location() == EINTR {
+            continue;
+        }
+        if result != 1 {
+            _exit(123);
+        }
+        break;
+    }
+}
+
+// Deliver synchronously after the caller's signal-flag check but before the
+// blocking read starts. No scheduler timing is involved.
+unsafe fn interrupt() {
+    if raise(number(b"ZUPT_TEST_SIGNAL\0", 125)) != 0 {
+        _exit(125);
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn tcsetattr(fd: c_int, action: c_int, attributes: *const u32) -> c_int {
+    let function: unsafe extern "C" fn(c_int, c_int, *const u32) -> c_int =
+        transmute(next(b"tcsetattr\0", &REAL_TCSETATTR, 120));
+    // c_lflag is the fourth tcflag_t of struct termios.
+    if testing(b"echo") && !ECHO_PAUSED.load(Relaxed) && fd == 0 && *attributes.add(3) & ECHO == 0 {
+        ECHO_PAUSED.store(true, Relaxed);
+        handshake(b'E');
+    }
+    function(fd, action, attributes)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn fgets(buffer: *mut c_char, capacity: c_int, stream: *mut c_void) -> *mut c_char {
+    let function: unsafe extern "C" fn(*mut c_char, c_int, *mut c_void) -> *mut c_char =
+        transmute(next(b"fgets\0", &REAL_FGETS, 124));
+    if testing(b"read") && !FGETS_PAUSED.load(Relaxed) && stream == stdin {
+        FGETS_PAUSED.store(true, Relaxed);
+        handshake(b'R');
+        interrupt();
+    }
+    function(buffer, capacity, stream)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pselect(
+    count: c_int,
+    readable: *mut u64,
+    writable: *mut c_void,
+    exceptional: *mut c_void,
+    timeout: *const c_void,
+    mask: *const c_void,
+) -> c_int {
+    let function: unsafe extern "C" fn(c_int, *mut u64, *mut c_void, *mut c_void, *const c_void, *const c_void) -> c_int =
+        transmute(next(b"pselect\0", &REAL_PSELECT, 126));
+    // FD_ISSET(STDIN_FILENO): bit 0 of the first fd_set word.
+    if testing(b"read") && !PSELECT_PAUSED.load(Relaxed) && !readable.is_null() && *readable & 1 != 0 {
+        PSELECT_PAUSED.store(true, Relaxed);
+        handshake(b'R');
+        interrupt();
+    }
+    function(count, readable, writable, exceptional, timeout, mask)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn read(fd: c_int, buffer: *mut c_void, count: usize) -> isize {
+    if testing(b"flush") && !READ_PAUSED.load(Relaxed) && fd == 0 {
+        READ_PAUSED.store(true, Relaxed);
+        handshake(b'F');
+    }
+    real_read(fd, buffer, count)
+}
+""")
+        subprocess.run(shlex.split(os.environ.get("RUSTC", "rustc")) +
+                       ["--edition", "2021", "--crate-type", "cdylib", "-C", "opt-level=1",
+                        "-D", "warnings", shim_source, "-o", shim], check=True)
         with child(shim) as (process, master, slave, initial, event, ack):
             if not select.select([event], [], [], 10)[0] or os.read(event, 1) != b"E":
                 raise SystemExit("echo-disable interposer handshake was not reached")

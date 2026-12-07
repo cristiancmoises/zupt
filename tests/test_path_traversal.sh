@@ -43,16 +43,12 @@ make_symlink() {
     [[ -L $2 ]]
 }
 
-FIXTURE=$TEST_ROOT/archive-path-fixture
-# Compiler and linker flag variables intentionally expand into argument lists,
-# matching the Makefile command-line contract.
-# shellcheck disable=SC2086
-"${CC:-cc}" ${CPPFLAGS:-} ${CFLAGS:-} -std=c11 -I"$REPO_ROOT/include" \
-    "$REPO_ROOT/tests/archive_path_fixture.c" "$REPO_ROOT/src/zupt_xxh.c" \
-    ${LDFLAGS:-} ${LDLIBS:-} -o "$FIXTURE"
+fixture() {
+    "${PYTHON:-python3}" -B "$REPO_ROOT/tests/archive_path_fixture.py" "$@"
+}
 
 make_fixture() {
-    MSYS2_ARG_CONV_EXCL='--entry=' "$FIXTURE" "$1" "--entry=$2"
+    MSYS2_ARG_CONV_EXCL='--entry=' fixture "$1" "--entry=$2"
     # Prove that the archive passed header, trailer, index-block, index checksum,
     # decompression, and index parsing before using it as a negative fixture.
     "$ZUPT_BIN" list "$1" > "$TEST_ROOT/list.log" 2>&1
@@ -102,7 +98,7 @@ for case_data in \
 done
 
 control_entry=$'safe\033[31mRED\033[0m.txt'
-MSYS2_ARG_CONV_EXCL='--entry=' "$FIXTURE" "$TEST_ROOT/control.zupt" \
+MSYS2_ARG_CONV_EXCL='--entry=' fixture "$TEST_ROOT/control.zupt" \
     "--entry=$control_entry"
 set +e
 "$ZUPT_BIN" list "$TEST_ROOT/control.zupt" \
@@ -130,7 +126,7 @@ expect_display_unsafe_hex_path_rejected() {
     local label=$1 name=$2 entry_hex=$3 forbidden_hex=$4
     local archive=$TEST_ROOT/$name.zupt log=$TEST_ROOT/$name.log status
     MSYS2_ARG_CONV_EXCL='--entry-hex=' \
-        "$FIXTURE" "$archive" "--entry-hex=$entry_hex"
+        fixture "$archive" "--entry-hex=$entry_hex"
     if ! file_contains_hex_bytes "$archive" "$entry_hex"; then
         printf '  fixture did not preserve the requested path bytes: %s\n' \
             "$entry_hex" >&2
@@ -149,10 +145,10 @@ expect_display_unsafe_hex_path_rejected() {
 }
 
 if MSYS2_ARG_CONV_EXCL='--entry-hex=' \
-       "$FIXTURE" "$TEST_ROOT/invalid-hex.zupt" '--entry-hex=0' \
+       fixture "$TEST_ROOT/invalid-hex.zupt" '--entry-hex=0' \
        >/dev/null 2>&1 ||
    MSYS2_ARG_CONV_EXCL='--entry-hex=' \
-       "$FIXTURE" "$TEST_ROOT/invalid-hex.zupt" '--entry-hex=GG' \
+       fixture "$TEST_ROOT/invalid-hex.zupt" '--entry-hex=GG' \
        >/dev/null 2>&1; then
     fail 'archive path fixture rejects malformed hex input'
 else
@@ -279,7 +275,7 @@ fi
 
 legitimate_entry_hex=73616665206469722f61c3a7c3a36f2df09f98802e747874
 MSYS2_ARG_CONV_EXCL='--entry-hex=' \
-    "$FIXTURE" "$TEST_ROOT/legitimate.zupt" \
+    fixture "$TEST_ROOT/legitimate.zupt" \
     "--entry-hex=$legitimate_entry_hex"
 mkdir "$TEST_ROOT/legitimate-out"
 if file_contains_hex_bytes "$TEST_ROOT/legitimate.zupt" \

@@ -14,10 +14,10 @@ die() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 [[ $(uname -s) == Linux ]] || die 'AppImage packages must be built on Linux'
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 cd -- "$repo_root"
-header_version=$(sed -n 's/^#define ZUPT_VERSION_STRING "\([^"]*\)".*/\1/p' include/zupt.h)
+header_version=$(awk -F'"' '/^\[/ { p = ($0 == "[package]") } p && /^version = "/ { print $2; exit }' rust/format/Cargo.toml)
 version=${VERSION:-$header_version}
 [[ $version == "$header_version" && $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || \
-    die "VERSION '$version' does not match include/zupt.h '$header_version'"
+    die "VERSION '$version' does not match rust/format/Cargo.toml '$header_version'"
 
 case $(uname -m) in
     x86_64|amd64) native_arch=x86_64 ;;

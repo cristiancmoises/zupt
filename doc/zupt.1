@@ -1,6 +1,6 @@
 .\" SPDX-License-Identifier: AGPL-3.0-or-later
 .\" Copyright (c) 2025-2026 Cristian Cezar Moisés
-.TH ZUPT 1 "2026-09-30" "ZUPT 5.2.10" "User Commands"
+.TH ZUPT 1 "2026-12-06" "ZUPT 5.2.11" "User Commands"
 .
 .SH NAME
 zupt \- source-built backup compression and authenticated-encryption utility
@@ -87,18 +87,18 @@ as the canonical command.
 .PP
 Git and the public source archive are source-only. New public source and Linux
 CLI archives use unencrypted .zupt files with checksums and extraction tests.
-Only freshly built and validated DEB, RPM and SRPM packages may accompany them.
+Only freshly built and validated DEB, RPM and SRPM packages and the natively
+built and installation-tested Windows GUI installer may accompany them.
 Internal RPM/OBS tarballs are build inputs rather than public release assets.
-An AppImage is not promoted; neither are AppDir/Flatpak bundles, GUI installers,
-bare executables or unbuilt Windows/macOS packages. The Python/Qt frontend
-remains available as source; platform builds require their own fresh tests.
+An AppImage is not promoted; neither are AppDir/Flatpak bundles, bare
+executables or unbuilt Windows/macOS packages.
 .
 .PP
-This migration checkout defaults to the Rust implementation on Linux.
-Building it requires Rust and Cargo 1.93 or newer; bundled dependencies are
-built offline. The C reference remains available with IMPLEMENTATION=c.
-Rust support for other operating systems and release qualification are
-unfinished. Historical release artifacts retain their original implementation.
+Since 5.2.11 ZUPT is implemented entirely in Rust: the command-line tool, the
+SDK and the Qt desktop frontend. Building it requires Rust and Cargo 1.93 or
+newer; bundled dependencies are built offline. The source tree contains no C
+implementation. Release artifacts up to 5.2.10 retain their original C
+implementation, and 5.2.11 reads the archives they write.
 .
 .SH COMMANDS
 .TP
@@ -491,7 +491,7 @@ then traverse below a pinned directory descriptor with no-follow operations.
 Windows builds use handle-relative traversal and
 no-replace publication for normal local Win32 destinations. Extended-length and
 device-namespace paths, raw UNC output roots, and mapped/network-drive output
-are not supported in 5.2.10. Cross-compilation and Wine results are not native
+are not supported. Cross-compilation and Wine results are not native
 Windows evidence; the native Windows package gate, including its Unicode round
 trip, is separate and mandatory before publication.
 .
@@ -591,7 +591,7 @@ and the encrypted-dedup linear AAD sequence published through 5.2.1. The narrow
 compatibility fixture is an actual v5.2.1 password-encrypted
 DATA/DATA/REF/DATA disk archive stored as hexadecimal text with source and hash
 provenance. The candidate lists, tests, extracts, and restores that fixture
-byte-exact. The exact 5.2.10 candidate must repeat the gate. It does not imply
+byte-exact. Every release candidate must repeat the gate. It does not imply
 that a 5.2.1 reader
 accepts every new 5.2.2 archive or that every historical encrypted mode was
 retested.

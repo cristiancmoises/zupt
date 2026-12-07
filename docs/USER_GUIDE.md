@@ -28,7 +28,7 @@ records findings, analysis assumptions and remaining coverage.
 
 ## Release status
 
-This guide covers ZUPT 5.2.10 and desktop archive format 1.6. The
+This guide covers ZUPT 5.2.11 and desktop archive format 1.6. The
 [release page](https://github.com/cristiancmoises/zupt/releases) provides signed
 tags, packages, release notes and checksums. Select the release and asset for
 your platform and follow the [verification instructions](../INSTALL.md#5210-bundle-formats-and-verification).
@@ -89,15 +89,14 @@ Build the selected revision:
 ```sh
 make clean
 make -j"$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)" \
-  WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0
-make WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0 check
+
+make check
 ```
 
-In the current checkout, `make sdk` builds the Rust C ABI library and
-`make c-reference` builds an independent C compatibility oracle.
-`make IMPLEMENTATION=c` selects the retained C implementation. Its optional
-external SDK/PQBOX providers must be supplied by the operating system.
-The Rust/Qt frontend uses the selected CLI.
+`make sdk` builds the Rust C ABI library. Since 5.2.11 the source tree
+contains no C implementation; `make reference` fetches the published 5.2.10
+executable, pinned by SHA-256, and `make test-rust-format` compares archives
+with it. The Rust/Qt frontend uses the built CLI.
 
 For an installation staging directory:
 
@@ -190,11 +189,11 @@ Release bundles use ZUPT's own `.zupt` container. They are not tarballs and
 must be checked before extraction:
 
 ```sh
-zupt test zupt-5.2.10-linux-x86_64.zupt
+zupt test zupt-5.2.11-linux-x86_64.zupt
 mkdir -p linux-check
-zupt extract -o linux-check zupt-5.2.10-linux-x86_64.zupt
-chmod u+x linux-check/zupt-5.2.10-linux-x86_64/zupt
-linux-check/zupt-5.2.10-linux-x86_64/zupt --version
+zupt extract -o linux-check zupt-5.2.11-linux-x86_64.zupt
+chmod u+x linux-check/zupt-5.2.11-linux-x86_64/zupt
+linux-check/zupt-5.2.11-linux-x86_64/zupt --version
 ```
 
 `.zupt` extraction restores file contents, not executable modes. Apply execute
@@ -202,8 +201,8 @@ permission only to verified executables. For a source bundle, inspect
 the extracted tree before building:
 
 ```sh
-zupt test zupt-5.2.10-source.zupt
-zupt extract -o source-check zupt-5.2.10-source.zupt
+zupt test zupt-5.2.11-source.zupt
+zupt extract -o source-check zupt-5.2.11-source.zupt
 find source-check -maxdepth 2 -type f -print | sort
 ```
 
@@ -261,8 +260,8 @@ To test the current checkout rather than an older installed CLI, build it and
 run the GUI workflow suite with the freshly built CLI:
 
 ```sh
-make WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0
-env ZUPT_BIN="$PWD/zupt" QT_QPA_PLATFORM=offscreen make WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0 check-gui
+make
+env ZUPT_BIN="$PWD/zupt" QT_QPA_PLATFORM=offscreen make check-gui
 ```
 
 For the source GUI installer, prepare a temporary staging directory instead
@@ -320,7 +319,7 @@ The portable frontend has a separate packaging regression target; it uses
 real `.zupt` containers and does not require Qt:
 
 ```sh
-make WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0 test-portable-gui
+make test-portable-gui
 ```
 
 To rehearse a local frontend package, use a fresh output directory. In Bash,
@@ -349,7 +348,7 @@ The portable-package checks verify archive contents, checksums, extracted bytes
 and failure handling. They use real CLI operations but do not execute Qt:
 
 ```sh
-make -j2 CC=gcc WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0 test-portable-gui
+make -j2 CC=gcc test-portable-gui
 make audit-licenses
 ```
 
@@ -415,39 +414,39 @@ Run source and license checks before compilation, then the normal test suite:
 
 ```sh
 bash scripts/check-source-only.sh --tree .
-make WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0 audit-licenses
-make WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0 check
-make WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0 test-all
-make WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0 test-asan-run
+make audit-licenses
+make check
+make test-all
 ```
 
 In a Git checkout, also run `make source-audit` to check the index and committed
 archive. Extracted source uses the standalone `--tree .` check above.
 
-`test-asan-run` executes the sanitizer smoke test; `test-asan` alone builds it.
-Use a fresh source copy for each compiler or sanitizer configuration. The source
-scanner rejects generated binaries, so repeat a source-only scan on a clean
-source copy rather than treating build output as source.
+`test-all` includes a bounded mutation test of the archive readers. Use a
+fresh source copy for each toolchain configuration. The source scanner rejects
+generated binaries, so repeat a source-only scan on a clean source copy rather
+than treating build output as source.
 
-The release gate also requires six maintained Frama-C analyses and the
-five-source Jasmin gate. Their [models and prerequisites](../AUDIT.md#formal-verification)
-are narrower than a whole-program proof. Distribution-friendly `check` and
-`test-all` do not replace those formal checks or native package acceptance.
+Releases up to 5.2.10 also required Frama-C and Jasmin gates over their C and
+assembly sources; 5.2.11 contains neither and is not formally verified.
+Distribution-friendly `check` and `test-all` do not replace the differential
+checks against the 5.2.10 executable or native package acceptance.
 
 ### Optional Rust varint checks
 
 The `rust/varint` crate implements canonical unsigned base-128 integers with
 `no_std` and is used by the Rust CLI/SDK. These scalar checks do not verify
-complete archives. With Rust/Cargo 1.93 or newer,
-rustfmt, Clippy and the required C toolchain installed, run:
+complete archives. With Rust/Cargo 1.93 or newer, rustfmt and Clippy
+installed, run:
 
 ```sh
 make test-rust-varint
 make audit-rust-varint
 ```
 
-The test target prepares the real C oracle and runs offline, locked debug and
-release comparisons. See the [Rust scope and commands](../AUDIT.md#experimental-rust-varint)
+The test target runs the offline, locked debug and release tests. Archive-level
+compatibility is covered by the differential checks against the 5.2.10
+executable. See the [Rust scope and commands](../AUDIT.md#experimental-rust-varint)
 for prerequisites and checks outside that profile.
 
 ## Troubleshooting

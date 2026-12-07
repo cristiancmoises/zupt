@@ -3,7 +3,7 @@
 # Documentação operacional do ZUPT
 
 Este documento reúne instalação, uso seguro, distribuição e validação do
-ZUPT 5.2.10, com formato desktop 1.6. O [guia de usuário em português](docs/GUIA_USUARIO.pt-BR.md)
+ZUPT 5.2.11, com formato desktop 1.6. O [guia de usuário em português](docs/GUIA_USUARIO.pt-BR.md)
 detalha os fluxos da CLI e da GUI. [INSTALL.md](INSTALL.md),
 [DISTRIBUTION.md](DISTRIBUTION.md), [SECURITY.md](SECURITY.md) e
 [THREAT_MODEL.md](THREAT_MODEL.md) complementam a referência técnica.
@@ -78,16 +78,15 @@ conforme a
 [política de distribuição](#7-política-de-distribuição):
 
 ```sh
-zupt test zupt-gui-5.2.10-portable.zupt
-zupt extract -o gui-verificada zupt-gui-5.2.10-portable.zupt
-cd gui-verificada/zupt-gui-5.2.10-portable
-# Para o pacote de fontes Rust gerado a partir deste checkout:
+zupt test zupt-gui-5.2.11-portable.zupt
+zupt extract -o gui-verificada zupt-gui-5.2.11-portable.zupt
+cd gui-verificada/zupt-gui-5.2.11-portable
 cargo build --release --locked --offline --manifest-path rust/gui/Cargo.toml --target-dir build/rust
 ZUPT_BIN=/caminho/absoluto/para/zupt bash zupt-gui.sh
 ```
 
-O pacote publicado em 5.2.10 conserva as instruções da própria versão e usa
-Python e Qt.
+O pacote 5.2.10 publicado usava Python e Qt; a partir da 5.2.11 o frontend é
+Rust e Qt.
 A extração não preserva permissões executáveis; execute o launcher com `bash`
 sem alterar permissões recursivamente. No macOS, use `bash zupt-gui.command`;
 para abri-lo pelo Finder, aplique `chmod u+x zupt-gui.command` somente nesse
@@ -107,8 +106,8 @@ O SDK fornece derivação de senha ou encapsulamento para o destinatário. O
 payload continua protegido por AES-256-CTR + HMAC-SHA256 no caminho compartilhado
 do Zupt; ativar o SDK não muda essa parte do formato.
 
-Os pacotes oficiais previstos para a 5.2.10 mantêm ambas as opções
-desativadas. A versão
+Os pacotes oficiais da 5.2.11 não ligam provedores externos;
+a implementação Rust lê os formatos SDK e PQBox diretamente. A versão
 declarada pela biblioteca não substitui uma verificação dos símbolos da API
 easy nem do contrato de memória. Para validar uma compilação opcional, ligue
 todos os símbolos exigidos, execute os testes de fronteira e de transparência
@@ -191,7 +190,7 @@ inspeção local. Fora da GUI, prefira `--pass-file`, `--pass-fd` ou
 
 ## 5. Codec VaptVupt incluído
 
-A fonte 5.2.10 inclui VaptVupt 2.65.13; a versão histórica 5.2.9 inclui
+A fonte 5.2.11 inclui o porte em Rust do VaptVupt 2.65.13; a versão histórica 5.2.9 inclui
 2.65.11. O adaptador mantém:
 
 - quadros independentes e janela automática;
@@ -216,16 +215,15 @@ pré-requisitos disponíveis. Registre comandos, versões, diagnósticos e statu
 | Fontes e licenças | `make audit-licenses source-audit` | Execute antes de gerar binários e verifique também os arquivos-fonte exportados. |
 | CLI e arquivos | `make check`, `make test-all` | Repita com GCC e Clang; inclua as regressões de formato, caminhos, senhas e integridade. |
 | SDK interno | `make sdk-test` | Callbacks, E/S e publicação de chaves; não equivale à integração com SDK externo. |
-| Sanitizadores | `make test-asan-run` | Compila e executa; `test-asan` sozinho apenas compila. |
+| Diferencial | `make reference`, `make test-rust-format` | Compara a CLI Rust com o executável 5.2.10 publicado e assinado. |
 | GUI | `make check-gui`, `make test-portable-gui` | Exige Qt e CLI funcionais; a validação off-screen não substitui os pacotes instalados. |
-| Frama-C e Jasmin | [Matriz formal](AUDIT.md#formal-verification) | Seis análises C e cinco fontes Jasmin, com modelos e precondições explícitos. |
+| Mutação | `make test-mutation-smoke` | Arquivos corrompidos não podem causar sinal, timeout, pânico ou sobras de staging. |
 | Pacotes | Workflows nativos e `scripts/test-installed-zupt.sh` | Conteúdo, dependências, instalação, round trip e remoção no sistema e na arquitetura declarados. |
 
-Use `WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0` no perfil C padrão. Integrações
-opcionais e o runtime `WITH_JASMIN=1` precisam de qualificação própria. O alvo
-`release-check` inclui as análises formais mantidas; `check` e `test-all` não
-substituem essa condição de release. `WITH_JASMIN=1` sozinho não verifica as
-fontes Jasmin.
+Desde a 5.2.11 a árvore não contém C, Jasmin nem a GUI em Python; as análises
+Frama-C e Jasmin valiam para as versões até a 5.2.10. A implementação Rust não
+tem verificação formal. `check` e `test-all` não substituem a comparação
+diferencial nem a validação dos pacotes nativos.
 
 Registre `PASS`, `FAIL`, `SKIP`, `NOT RUN` ou `BLOCKED` por alvo. Uma ferramenta
 ausente, um teste antigo ou uma execução em outra arquitetura não aprova o alvo
@@ -241,17 +239,18 @@ receitas e dados necessários. Objetos, executáveis, bibliotecas compiladas,
 pacotes e artefatos de CI ficam fora do histórico Git.
 
 Os binários pertencem às páginas de release, com procedência da tag de runtime
-e do commit efetivo de empacotamento documentadas. A 5.2.10 usa cinco bundles `.zupt`
+e do commit efetivo de empacotamento documentadas. A 5.2.11 usa cinco bundles `.zupt`
 genuínos, sem criptografia, com VaptVupt no nível 9: fonte, CLI Linux x86_64,
 CLI Windows x86_64, DMG CLI macOS **arm64, não universal**, e frontend portátil
-da GUI. O frontend contém fonte/scripts, não Python, Qt ou CLI empacotados.
-DEB/RPM/SRPM da CLI e da GUI mantêm seus formatos nativos. A lista exata está em
+da GUI. O frontend contém fonte/scripts Rust, não Qt ou CLI empacotados.
+DEB/RPM/SRPM da CLI e da GUI e o instalador `ZUPT-Setup-5.2.11.exe` da GUI
+para Windows mantêm seus formatos nativos. A lista exata está em
 [README.pt-BR.md](README.pt-BR.md); o antigo conjunto de 13 arquivos é histórico.
 
-Em um diretório vazio, salve o pacote, a [lista de hashes SHA-256](https://github.com/cristiancmoises/zupt/releases/download/v5.2.10/SHA256SUMS),
-a [assinatura da lista](https://github.com/cristiancmoises/zupt/releases/download/v5.2.10/SHA256SUMS.asc)
-e a [chave pública](https://github.com/cristiancmoises/zupt/releases/download/v5.2.10/release-key.asc).
-Os mesmos arquivos estão na [release do Codeberg](https://codeberg.org/berkeley/zupt/releases/tag/v5.2.10).
+Em um diretório vazio, salve o pacote, a [lista de hashes SHA-256](https://github.com/cristiancmoises/zupt/releases/download/v5.2.11/SHA256SUMS),
+a [assinatura da lista](https://github.com/cristiancmoises/zupt/releases/download/v5.2.11/SHA256SUMS.asc)
+e a [chave pública](https://github.com/cristiancmoises/zupt/releases/download/v5.2.11/release-key.asc).
+Os mesmos arquivos estão na [release do Codeberg](https://codeberg.org/berkeley/zupt/releases/tag/v5.2.11).
 
 Execute `gpg --show-keys --fingerprint release-key.asc`. Confira se o arquivo contém uma única
 chave pública e confirme a impressão digital completa por um canal independente de confiança. A impressão digital esperada é
@@ -261,7 +260,7 @@ Em seguida, verifique a assinatura da lista e o hash do pacote baixado. Este exe
 ```sh
 gpg --dearmor --output release-key.gpg release-key.asc &&
 gpgv --keyring ./release-key.gpg SHA256SUMS.asc SHA256SUMS &&
-awk '$2 == "zupt-5.2.10-source.zupt"' SHA256SUMS | sha256sum --check -
+awk '$2 == "zupt-5.2.11-source.zupt"' SHA256SUMS | sha256sum --check -
 ```
 
 Para conferir outro pacote com a lista já verificada, repita a última linha com o nome exato do arquivo entre aspas duplas.
@@ -269,26 +268,27 @@ Se baixou todos os pacotes e a chave pública, `sha256sum --check SHA256SUMS` ve
 Quando o pacote de código-fonte retornar `OK`, teste e extraia o arquivo.
 
 ```sh
-zupt test zupt-5.2.10-source.zupt &&
-zupt extract -o fonte-verificada zupt-5.2.10-source.zupt
+zupt test zupt-5.2.11-source.zupt &&
+zupt extract -o fonte-verificada zupt-5.2.11-source.zupt
 ```
 
 O formato restaura conteúdo de arquivos regulares, não permissões executáveis.
 Antes dos helpers de fonte, entre em
-`fonte-verificada/zupt-5.2.10-source` e aplique
+`fonte-verificada/zupt-5.2.11-source` e aplique
 `chmod u+x scripts/check-source-only.sh`. Para a CLI Linux verificada:
 
 ```sh
-zupt test zupt-5.2.10-linux-x86_64.zupt
-zupt extract -o linux-verificado zupt-5.2.10-linux-x86_64.zupt
-chmod u+x linux-verificado/zupt-5.2.10-linux-x86_64/zupt
-linux-verificado/zupt-5.2.10-linux-x86_64/zupt --version
+zupt test zupt-5.2.11-linux-x86_64.zupt
+zupt extract -o linux-verificado zupt-5.2.11-linux-x86_64.zupt
+chmod u+x linux-verificado/zupt-5.2.11-linux-x86_64/zupt
+linux-verificado/zupt-5.2.11-linux-x86_64/zupt --version
 ```
 
-No frontend portátil da versão publicada 5.2.10, use `bash zupt-gui.sh` no
-diretório extraído, com Python, Qt e uma CLI verificada externos. Não altere permissões recursivamente.
+No frontend portátil da versão publicada 5.2.11, use `bash zupt-gui.sh` no
+diretório extraído, depois de compilar a GUI com Rust e Qt 6, com uma CLI verificada
+externa. Não altere permissões recursivamente.
 
-Uma CLI desktop 5.2.9 confiável é uma opção para abrir bundles simples do
+Uma CLI desktop 5.2.10 confiável é uma opção para abrir bundles simples do
 formato 1.6. Verifique a compatibilidade dos artefatos escolhidos; isso não
 estabelece interoperabilidade de arquivos criptografados ou de modos PQ.
 Não publique novos `.tar.gz` como downloads manuais. Os arquivos gerados
@@ -318,12 +318,13 @@ substitui executar a suíte no construtor Guix nem testar a CLI e a GUI instalad
 A receita também usa o shell da construção nos scripts gerados por quatro
 harnesses de teste; o ajuste padrão de shebangs só corrige suas linhas de entrada.
 
-Publique a 5.2.10 somente como release oficial após os gates obrigatórios.
+Publique a 5.2.11 somente como release oficial após os gates obrigatórios.
 Não publique candidata nem pré-release com problemas conhecidos. Falhas
 pendentes ou cobertura crítica ausente bloqueiam a publicação.
 
-AppImage, AppDir, Flatpak, instaladores gráficos nativos e executáveis soltos
-continuam fora do conjunto promovido. A presença de um script auxiliar não é
+AppImage, AppDir, Flatpak e executáveis soltos continuam fora do conjunto
+promovido; o instalador da GUI para Windows entra somente depois do teste nativo de
+instalação. A presença de um script auxiliar não é
 evidência de que o formato foi testado ou liberado.
 
 ## 8. Licenças e avisos

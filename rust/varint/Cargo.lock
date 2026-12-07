@@ -4,4 +4,4 @@ version = 4
 
 [[package]]
 name = "zupt-varint"
-version = "5.2.10"
+version = "5.2.11"

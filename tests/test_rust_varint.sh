@@ -21,18 +21,6 @@ if [[ ${1:-} == --audit && $# == 1 ]]; then
 fi
 [[ $# == 0 ]] || { printf 'Usage: %s [--audit]\n' "$0" >&2; exit 2; }
 
-# Follow the existing make-compatible compiler/flag splitting convention.
-# shellcheck disable=SC2086
-${CC:-cc} ${CPPFLAGS:-} ${CFLAGS:--O2 -g} -D_DEFAULT_SOURCE -Iinclude -Isrc \
-    -Wall -Wextra -Werror -std=c11 -ffunction-sections -fdata-sections \
-    -c src/zupt_format.c -o "$work/format.o"
-# shellcheck disable=SC2086
-${CC:-cc} ${CPPFLAGS:-} ${CFLAGS:--O2 -g} -D_DEFAULT_SOURCE -Iinclude -Isrc \
-    -Wall -Wextra -Werror -std=c11 ${LDFLAGS:-} -Wl,--gc-sections \
-    tests/test_rust_varint_oracle.c "$work/format.o" -o "$work/oracle" ${LDLIBS:-}
-
-export ZUPT_VARINT_ORACLE="$work/oracle"
-export ZUPT_VARINT_TEST_DIR="$work"
 for profile in debug release; do
     flags=()
     [[ $profile != release ]] || flags+=(--release)

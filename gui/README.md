@@ -6,7 +6,7 @@
 The desktop application in this source tree uses Rust and Qt Quick. It starts
 the local ZUPT CLI for archive, disk and key operations. The About tab shows
 the selected CLI's version and capabilities. Historical release packages and
-their checksums are available from the [5.2.10 release page](https://github.com/cristiancmoises/zupt/releases/tag/v5.2.10).
+their checksums are available from the [5.2.11 release page](https://github.com/cristiancmoises/zupt/releases/tag/v5.2.11).
 
 ## Requirements
 
@@ -35,9 +35,8 @@ make check-gui
 The self-test waits for a rendered six-tab window and a responsive CLI.
 `make check-gui` runs Rust controller and worker tests, QML interaction
 tests, and archive, password, recipient-key and disk-image workflows using
-the built CLI. `make check-gui-reference` runs the retained Python reference
-suite and requires PySide6 or PyQt6. Keep `make check` for the core CLI and SDK
-checks on hosts without a desktop toolkit.
+the built CLI. Keep `make check` for the core CLI and SDK checks on hosts
+without a desktop toolkit.
 
 The GUI runs commands directly with separate argument and password channels.
 Each operation has a time limit of two hours. Closing the window requests

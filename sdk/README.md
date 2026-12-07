@@ -5,14 +5,14 @@ Public C ABI for the [ZUPT](https://github.com/cristiancmoises/zupt) backup comp
 Provides post-quantum encrypted compression as a stable, embeddable shared library, independent of the `zupt` CLI. The default implementation uses the Rust archive engine and bundled, pinned Rust cryptography dependencies; it does not invoke the C CLI.
 
 - **Version:** 1.0.0
-- **Licenses:** see [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md), the source headers, and installed dependency notices. The Rust and C implementations use different dependency sets.
+- **Licenses:** see [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md), the source headers, and installed dependency notices. The Rust implementation's vendored dependencies are listed with their notices.
 - **ABI:** Stable across 1.x; ELF exports retain their individual version tags
-- **Public header:** C99, usable from C++17; Rust implementation with Linux, macOS and Windows adapters, retained C11 reference implementation
+- **Public header:** C99, usable from C++17; Rust implementation with Linux, macOS and Windows adapters
 
 This in-tree compatibility SDK is named **libzuptsdk**. It is not the separately
 packaged **libvuptsdk** dependency used by the CLI's optional `WITH_SDK=1`
 integration. Running `make sdk` builds `libzuptsdk` from this repository; it does
-not enable an external provider. The Rust CLI implements its supported recipient formats and Argon2id directly; the retained C CLI needs `IMPLEMENTATION=c WITH_SDK=1` for libvuptsdk-backed features.
+not enable an external provider. The Rust CLI implements its supported recipient formats and Argon2id directly.
 
 ## Rust implementation scope
 
@@ -349,7 +349,6 @@ historical exports; writers that would produce ML-KEM-768 data return `-13`.
 - **Hardware-adaptive compression** — VaptVupt on AVX2/NEON, LZHP elsewhere
 - **Streaming I/O** — read/write callbacks for sockets, pipes, encrypted volumes
 - **Secure memory** — mlock-backed buffers for passwords and keys, zeroed on destroy
-- **Reference implementation** — `IMPLEMENTATION=c` retains the optional Jasmin path for C regression checks
 - **Per-context operations** — concurrent calls use distinct contexts; allocator hooks are process-wide
 - **Custom allocator hooks** — supply your own malloc/free
 
@@ -444,128 +443,32 @@ Make publishes the selected shared/static libraries, library symlinks and
 pkg-config metadata in `sdk/build/` for consumers. macOS builds use `.dylib`
 files instead of `.so`. Generated output is excluded from Git and source archives.
 
-### Retained C implementation checks
-
-The remaining C-specific build and fault-injection checks exercise the retained
-reference implementation. They do not establish Rust implementation behavior.
-Use `make test-rust-sdk` for the native Rust ABI suite, or `make sdk-test` for
-both the selected implementation's public roundtrip and the C fault regressions.
-
-With `IMPLEMENTATION=c`, the in-tree SDK shares the CLI's `WITH_JASMIN` selection: on supported x86_64
-targets, `WITH_JASMIN=1` enables the checked-in assembly and its C call sites in
-both builds. The SDK receives only the assembly-selection macro, without the
-CLI's external SDK/PQBOX provider definitions or libraries. The public ABI and
-archive format are unchanged.
-
-Assembly selection and symbol references do not establish hardware AES
-dispatch. Normal SDK calls do not initialize the internal CPU feature state,
-so SDK AES operations retain the portable C path. SDK hardware AES dispatch
-is not qualified by these build checks.
-
-### Check SDK build flags
+### SDK checks
 
 ```sh
-make test-sdk-build-flags
+make test-rust-sdk        # Rust API tests, base profile and full-SDK preview
+make sdk-test             # the above plus the exported-symbol check
 ```
 
-This target is required by `check` and `sdk-test`. Its 25 controls inspect GNU
-make recipes for caller `CPPFLAGS`, assembly selection on/off across SDK object
-rules, and isolation from external CLI provider flags and libraries. The target
-uses dry runs with an x86_64 target model; it does not compile code, execute
-assembly, or establish target CPU support.
+On Linux, `make sdk-test` also links the libvuptsdk-base and full-SDK preview
+libraries with their version scripts and exercises them through Python
+`ctypes`. `sdk/tests/test_python.py` exercises the Python binding against a
+built library and needs `cffi` (see `sdk/tests/requirements.txt`).
 
-Test the compiled SDK separately on supported x86_64 targets, cleaning before
-each feature profile because make does not track compiler or flag changes as
-object dependencies:
+### Callback and temporary-file guidance
 
-```sh
-make clean
-make IMPLEMENTATION=c CC=gcc WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0 \
-  SDK_BUILD_DIR=build/sdk-gcc-c CFLAGS='-O2 -g -Werror' sdk-test sdk-verify-symbols
-make clean
-make IMPLEMENTATION=c CC=gcc WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=1 \
-  SDK_BUILD_DIR=build/sdk-gcc-jasmin CFLAGS='-O2 -g -Werror' sdk-test sdk-verify-symbols
-```
-
-Repeat with `CC=clang` in a clean checkout to check that compiler. These commands
-run the SDK tests and export checks; AES-NI dispatch requires separate evidence.
-
-### Audit the callback interface
-
-Run `make sdk-test-stream-errors` for the focused callback tests. They cover
-byte-exact compression/decompression, read errors after partial output,
-short/negative callback returns, input lengths greater than the supplied
-buffer, close failures, cleanup, and preservation of the first error. A read
-callback must return at most `max_bytes`. Stream failures can leave a prefix
-with the output callback; callers must discard that output when the operation
-returns an error.
-
-The stream interface currently uses temporary files; decompression also buffers
-the archive and extracted data in memory. It is not an incremental decoder.
-These tests require a libc with `fopencookie` and a linker with `--wrap` support.
-They are separate from the optional external `libvuptsdk` integration.
+A read callback must return at most `max_bytes`. Stream failures can leave a
+prefix with the output callback; callers must discard that output when the
+operation returns an error. Returned buffers must be released with
+`zuptsdk_free()`.
 
 Use a caller-owned private temporary directory (`0700` on POSIX) and trusted
 parent directories for SDK operations. `TMPDIR` selects that directory on
 POSIX. A process that can replace entries in the chosen temporary parent can
 also interfere with later reopen/cleanup operations; exclusive file creation
-alone does not protect against that directory owner.
-
-`make sdk-test-temp-paths` checks temporary-name formatting failures and real
-directory hierarchies that exceed the internal path buffer. All public callers
-reject a failed/truncated name with `ZUPTSDK_ERR_IO` before using that name.
-The 26 checks include fixture validation and final allocation cleanup; they
-verify foreign-file bytes/identity, output pointers, callbacks and descriptors.
-Nested failures also clean up staging files already owned by the operation.
-Windows directory-query checks do not constitute native Windows qualification.
-
-`make sdk-test-staging` checks all five public staging paths. It verifies
-owner-only mode and close-on-exec under `umask 000`, preservation of existing
-regular files/symlinks/hardlinks, descriptor cleanup, and errors from permission
-setup, stdio conversion, writing and closing. The staging opener shares the
-key-file writer's exclusive creation and Windows protected-DACL construction;
-it retains the original handle through stdio conversion.
-
-`make sdk-test-file-reads` checks file sizing, seek/read/close and allocation
-failures through the real buffer/file and decompression-stream APIs. A failure
-does not publish a buffer or invoke the decompression output callback. The
-tests check cleanup, wiping incomplete buffers, first-error preservation when
-closing also fails, and valid empty files with a zero-allocation-rejecting
-allocator. Returned buffers must still be released with `zuptsdk_free()`.
-
-`make sdk-test-key-ownership` checks generated-key cleanup after allocation
-failure and repeated public-key export/destruction. Generated files are owned
-by their SDK handles; destroying a loaded key handle never removes the
-caller-owned file. Files saved with `zuptsdk_keypair_save_*()` also remain
-caller-owned. These POSIX tests preserve bytes and inode identity of colliding
-regular files, symlinks and hardlinks. They do not cover every core key-write
-failure or native Windows behavior.
-
-`make sdk-test-read-stop` covers 18 key-copy and archive-readback cases. Reads
-stop after EOF or error even if `fread` returned a positive byte count. The
-output callback receives that prefix once; a read failure remains the reported
-cause if delivery or close also fails. A callback's nested failed SDK call must
-not replace the outer read diagnostic. Tests check exact delivered bytes,
-positive short returns, destination bytes/inode identity and temporary cleanup.
-Discard partial callback output whenever the operation returns an error.
-
-`make sdk-test-key-write-errors` runs 74 checks for SDK temporary key generation
-and public-key export. Internal creation flags distinguish owned partial files
-from failures before creation and from regular-file/symlink/hardlink collisions.
-The SDK removes its own failed outputs and preserves the first error even when
-close, unlink or a custom allocator changes `errno`. The existing CLI key
-writer deliberately retains incomplete or synchronization-uncertain files for
-the user to inspect; its signatures, output format and behavior stay unchanged.
-These tests exercise POSIX cleanup, not native Windows deletion or DACLs.
-
-Use separate build directories to compare compilers and sanitizers:
-
-```sh
-make IMPLEMENTATION=c CC=gcc SDK_BUILD_DIR=build/sdk-gcc CFLAGS='-O2 -g -Werror' sdk-test sdk-verify-symbols
-make IMPLEMENTATION=c CC=clang SDK_BUILD_DIR=build/sdk-ubsan \
-  CFLAGS='-O1 -g -Werror -fsanitize=undefined -fno-sanitize-recover=all' \
-  sdk-test sdk-verify-symbols
-```
+alone does not protect against that directory owner. Files saved with
+`zuptsdk_keypair_save_*()` remain caller-owned; destroying a loaded key handle
+never removes the caller's file.
 
 See the [English audit guide](../docs/USER_GUIDE.md#sdk-callback-tests) and
 [instruções em português](../docs/GUIA_USUARIO.pt-BR.md#testes-de-callbacks-do-sdk)
@@ -573,10 +476,10 @@ for scope and reproduction details.
 
 The wrapper and application portions are AGPL-3.0-or-later. The library also
 incorporates the bundled VaptVupt codec sources identified as
-GPL-3.0-or-later, plus the BSD-2-Clause xxHash-derived routines and CC0-1.0
-pq-crystals/kyber-derived ML-KEM portions, together with BSD-3-Clause
-curve25519-donna-derived X25519 portions. Redistribution of the resulting
-shared or static library must preserve all five scopes, `LICENSE-AGPL-3.0`,
+GPL-3.0-or-later, the BSD-2-Clause xxHash-derived routines and the vendored
+Rust crates, which keep their own licenses (`make sdk-install` installs their
+texts below `licenses/rust`). Redistribution of the resulting
+shared or static library must preserve these scopes, `LICENSE-AGPL-3.0`,
 `LICENSE-GPL-3.0`, `LICENSE-BSD-2-Clause`, `LICENSE-BSD-3-Clause`,
 `LICENSE-CC0-1.0`, `NOTICE`, and `THIRD-PARTY-NOTICES.md`; see `sdk/LICENSE`
 for the concise scope notice.
@@ -657,11 +560,10 @@ if (rc != ZUPTSDK_OK) {
 ```
 sdk/
 ├── include/zuptsdk.h              # Public C99 header (56 functions, 7 opaque types)
-├── src/zuptsdk.c                  # Implementation (wraps zupt internals)
+├── ../rust/sdk/                   # Rust implementation of the ABI
 ├── zuptsdk.map                    # Linker version script (gates exports)
 ├── Makefile.sdk                   # Build integration
 ├── bindings/python/zuptsdk.py     # Python cffi reference bindings
-├── tests/test_sdk_roundtrip.c     # C roundtrip suite
 └── tests/test_python.py           # Python test suite
 ```
 

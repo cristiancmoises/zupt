@@ -3,7 +3,6 @@
 set -Eeuo pipefail
 
 bin=${1:-./zupt}
-cc=${CC:-cc}
 repo_root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
 case "$bin" in
     /*) ;;
@@ -29,93 +28,20 @@ fail() {
     exit 1
 }
 
-search_only_probe_log() {
-    local log=$1 scan_status
-    if cat "$log"; then :; else exit "$?"; fi
-    if grep -aEq 'AddressSanitizer|LeakSanitizer|UndefinedBehaviorSanitizer|runtime error:' "$log"; then
-        printf 'FAIL: search-only directory capability probe emitted a sanitizer diagnostic\n' >&2
-        exit 2
-    else
-        scan_status=$?
-        if [[ $scan_status != 1 ]]; then exit "$scan_status"; fi
-    fi
-}
-
+# The Rust implementation opens search-only directories with O_PATH on Linux
+# and O_SEARCH on macOS; other systems do not provide that guarantee.
 search_only_probe() {
-    local status expected_marker completions scan_status
-    local -a cc_command probe_cppflags probe_cflags probe_ldflags probe_ldlibs
-    read -r -a cc_command <<<"$cc"
-    read -r -a probe_cppflags <<<"${CPPFLAGS:-}"
-    read -r -a probe_cflags <<<"${CFLAGS:-}"
-    read -r -a probe_ldflags <<<"${LDFLAGS:-}"
-    read -r -a probe_ldlibs <<<"${LDLIBS:-}"
-    ((${#cc_command[@]} > 0)) || fail 'CC does not name a compiler'
-    if cat > "$tmp/search-only-open-probe.c" <<'EOF'
-#define _GNU_SOURCE 1
-#include <fcntl.h>
-#include <stdio.h>
-int main(void) {
-#if defined(O_SEARCH) || defined(O_PATH)
-    puts("search-only directory capability: supported");
-    return 0;
-#else
-    puts("search-only directory capability: unsupported");
-    return 1;
-#endif
-}
-EOF
-    then :; else exit "$?"; fi
-    if "${cc_command[@]}" ${probe_cppflags[@]+"${probe_cppflags[@]}"} \
-        ${probe_cflags[@]+"${probe_cflags[@]}"} \
-        -std=c11 -Wall -Wextra -Werror "$tmp/search-only-open-probe.c" \
-        ${probe_ldflags[@]+"${probe_ldflags[@]}"} \
-        ${probe_ldlibs[@]+"${probe_ldlibs[@]}"} -o "$tmp/search-only-open-probe" \
-        > "$tmp/search-only-compile.log" 2>&1
-    then
-        search_only_probe_log "$tmp/search-only-compile.log"
-    else
-        status=$?
-        if cat "$tmp/search-only-compile.log"; then :; else exit "$?"; fi
-        printf 'FAIL: could not compile the search-only directory capability probe (exit %s)\n' "$status" >&2
-        exit "$status"
-    fi
-    if "$tmp/search-only-open-probe" > "$tmp/search-only-run.log" 2>&1; then
-        status=0
-    else
-        status=$?
-    fi
-    search_only_probe_log "$tmp/search-only-run.log"
-    case $status in
-        0) expected_marker='search-only directory capability: supported' ;;
-        1) expected_marker='search-only directory capability: unsupported' ;;
-        *) printf 'FAIL: search-only directory capability probe exited %s\n' "$status" >&2; exit "$status" ;;
+    case $(uname -s) in
+        Linux|Darwin)
+            printf 'search-only directory capability: supported\n'
+            return 0 ;;
+        *)
+            printf 'search-only directory capability: unsupported\n'
+            return 1 ;;
     esac
-    if completions=$(grep -aFxc "$expected_marker" "$tmp/search-only-run.log"); then
-        if [[ $completions != 1 ]]; then
-            printf 'FAIL: ambiguous search-only directory capability completion\n' >&2
-            exit 2
-        fi
-    else
-        scan_status=$?
-        printf 'FAIL: probe exited %s without its search-only capability completion\n' "$status" >&2
-        if [[ $scan_status != 1 ]]; then exit "$scan_status"; fi
-        exit 2
-    fi
-    if completions=$(grep -aExc 'search-only directory capability: (supported|unsupported)' "$tmp/search-only-run.log"); then
-        if [[ $completions != 1 ]]; then
-            printf 'FAIL: contradictory search-only directory capability completions\n' >&2
-            exit 2
-        fi
-    else
-        scan_status=$?
-        printf 'FAIL: could not verify search-only directory capability completion\n' >&2
-        if [[ $scan_status != 1 ]]; then exit "$scan_status"; fi
-        exit 2
-    fi
-    return "$status"
 }
 
-# Fast compiler/probe controls do not invoke or replace the product CLI.
+# Fast probe control; it does not invoke the product CLI.
 if [[ ${2:-} == --probe-only ]]; then
     if search_only_probe; then exit 0; else exit "$?"; fi
 fi
@@ -242,8 +168,8 @@ case "$(uname -s)" in
 esac
 
 # Unix permits traversal through an execute-only directory, but POSIX systems
-# do not all expose a search-only open flag. Probe the same feature macros as
-# the product source, then exercise this guarantee only where it is available.
+# do not all expose a search-only open flag. Exercise this guarantee only on
+# the systems where the product uses one.
 if search_only_probe; then
     search_only_probe_status=0
 else

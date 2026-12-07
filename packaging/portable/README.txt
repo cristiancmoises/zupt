@@ -24,7 +24,7 @@ inventory also records shared crates used by the rest of ZUPT.
 Run
 ---
 
-Install the matching ZUPT CLI (5.2.10), place its executable next to the
+Install the matching ZUPT CLI (5.2.11), place its executable next to the
 launcher or set ZUPT_BIN to its absolute path. Run the launcher for this host:
 
   Windows:  zupt-gui.bat

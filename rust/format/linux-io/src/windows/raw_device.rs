@@ -868,99 +868,130 @@ mod tests {
     }
 
     #[test]
-    fn raw_disk_bindings_match_the_native_windows_sdk_headers() -> io::Result<()> {
+    fn raw_disk_bindings_match_the_documented_windows_sdk_values() {
         use super::{StorageAccessAlignmentDescriptor as Alignment, StoragePropertyQuery as Query};
-        use std::{
-            mem::{align_of, offset_of, size_of},
-            path::Path,
-            process::Command,
-        };
-        let mut compiler = if cfg!(target_env = "msvc") {
-            let mut cl = Command::new("cl.exe");
-            cl.args(["/nologo", "/TC", "/std:c11", "/W4", "/WX", "/Zs"])
-                .env_remove("CL")
-                .env_remove("_CL_");
-            cl
-        } else {
-            let mut cc = Command::new("cc");
-            cc.args(["-std=c11", "-Wall", "-Werror", "-fsyntax-only"]);
-            cc
-        };
-        let define = if cfg!(target_env = "msvc") {
-            "/D"
-        } else {
-            "-D"
-        };
-        for (name, value) in [
-            ("LENGTH_IOCTL", super::IOCTL_DISK_GET_LENGTH_INFO as usize),
+        use std::mem::{align_of, offset_of, size_of};
+        // Values published by winioctl.h in the Windows SDK. CTL_CODE packs
+        // (device type << 16) | (access << 14) | (function << 2) | method.
+        let checks: [(&str, usize, usize); 30] = [
             (
-                "NUMBER_IOCTL",
+                "IOCTL_DISK_GET_LENGTH_INFO",
+                super::IOCTL_DISK_GET_LENGTH_INFO as usize,
+                0x0007_405C,
+            ),
+            (
+                "IOCTL_STORAGE_GET_DEVICE_NUMBER",
                 super::IOCTL_STORAGE_GET_DEVICE_NUMBER as usize,
+                0x002D_1080,
             ),
             (
-                "PROPERTY_IOCTL",
+                "IOCTL_STORAGE_QUERY_PROPERTY",
                 super::IOCTL_STORAGE_QUERY_PROPERTY as usize,
+                0x002D_1400,
             ),
-            ("DASD_FSCTL", super::FSCTL_ALLOW_EXTENDED_DASD_IO as usize),
             (
-                "ALIGNMENT_PROPERTY",
+                "FSCTL_ALLOW_EXTENDED_DASD_IO",
+                super::FSCTL_ALLOW_EXTENDED_DASD_IO as usize,
+                0x0009_0083,
+            ),
+            (
+                "StorageAccessAlignmentProperty",
                 super::STORAGE_ACCESS_ALIGNMENT_PROPERTY as usize,
+                6,
             ),
-            ("STANDARD_QUERY", super::PROPERTY_STANDARD_QUERY as usize),
-            ("DEVICE_DISK", super::FILE_DEVICE_DISK as usize),
-            ("DEVICE_CDROM", super::FILE_DEVICE_CD_ROM as usize),
-            ("LENGTH_SIZE", size_of::<LengthInformation>()),
-            ("LENGTH_ALIGN", align_of::<LengthInformation>()),
-            ("LENGTH_FIELD", offset_of!(LengthInformation, length)),
-            ("NUMBER_SIZE", size_of::<StorageDeviceNumber>()),
-            ("NUMBER_ALIGN", align_of::<StorageDeviceNumber>()),
-            ("NUMBER_TYPE", offset_of!(StorageDeviceNumber, device_type)),
             (
-                "NUMBER_DEVICE",
+                "PropertyStandardQuery",
+                super::PROPERTY_STANDARD_QUERY as usize,
+                0,
+            ),
+            ("FILE_DEVICE_DISK", super::FILE_DEVICE_DISK as usize, 7),
+            ("FILE_DEVICE_CD_ROM", super::FILE_DEVICE_CD_ROM as usize, 2),
+            (
+                "GET_LENGTH_INFORMATION size",
+                size_of::<LengthInformation>(),
+                8,
+            ),
+            (
+                "GET_LENGTH_INFORMATION align",
+                align_of::<LengthInformation>(),
+                8,
+            ),
+            ("Length", offset_of!(LengthInformation, length), 0),
+            (
+                "STORAGE_DEVICE_NUMBER size",
+                size_of::<StorageDeviceNumber>(),
+                12,
+            ),
+            (
+                "STORAGE_DEVICE_NUMBER align",
+                align_of::<StorageDeviceNumber>(),
+                4,
+            ),
+            (
+                "DeviceType",
+                offset_of!(StorageDeviceNumber, device_type),
+                0,
+            ),
+            (
+                "DeviceNumber",
                 offset_of!(StorageDeviceNumber, device_number),
+                4,
             ),
             (
-                "NUMBER_PARTITION",
+                "PartitionNumber",
                 offset_of!(StorageDeviceNumber, partition_number),
+                8,
             ),
-            ("QUERY_SIZE", size_of::<Query>()),
-            ("QUERY_ALIGN", align_of::<Query>()),
-            ("QUERY_PROPERTY", offset_of!(Query, _property_id)),
-            ("QUERY_TYPE", offset_of!(Query, _query_type)),
-            ("QUERY_EXTRA", offset_of!(Query, _additional_parameters)),
-            ("DESCRIPTOR_SIZE", size_of::<Alignment>()),
-            ("DESCRIPTOR_ALIGN", align_of::<Alignment>()),
-            ("VERSION_FIELD", offset_of!(Alignment, version)),
-            ("SIZE_FIELD", offset_of!(Alignment, size)),
-            ("CACHE_LINE", offset_of!(Alignment, _bytes_per_cache_line)),
+            ("STORAGE_PROPERTY_QUERY size", size_of::<Query>(), 12),
+            ("STORAGE_PROPERTY_QUERY align", align_of::<Query>(), 4),
+            ("PropertyId", offset_of!(Query, _property_id), 0),
+            ("QueryType", offset_of!(Query, _query_type), 4),
             (
-                "CACHE_OFFSET",
+                "AdditionalParameters",
+                offset_of!(Query, _additional_parameters),
+                8,
+            ),
+            (
+                "STORAGE_ACCESS_ALIGNMENT_DESCRIPTOR size",
+                size_of::<Alignment>(),
+                28,
+            ),
+            (
+                "STORAGE_ACCESS_ALIGNMENT_DESCRIPTOR align",
+                align_of::<Alignment>(),
+                4,
+            ),
+            ("Version", offset_of!(Alignment, version), 0),
+            ("Size", offset_of!(Alignment, size), 4),
+            (
+                "BytesPerCacheLine",
+                offset_of!(Alignment, _bytes_per_cache_line),
+                8,
+            ),
+            (
+                "BytesOffsetForCacheAlignment",
                 offset_of!(Alignment, _bytes_offset_for_cache_alignment),
+                12,
             ),
             (
-                "LOGICAL_SECTOR",
+                "BytesPerLogicalSector",
                 offset_of!(Alignment, bytes_per_logical_sector),
+                16,
             ),
             (
-                "PHYSICAL_SECTOR",
+                "BytesPerPhysicalSector",
                 offset_of!(Alignment, bytes_per_physical_sector),
+                20,
             ),
             (
-                "SECTOR_OFFSET",
+                "BytesOffsetForSectorAlignment",
                 offset_of!(Alignment, _bytes_offset_for_sector_alignment),
+                24,
             ),
-        ] {
-            compiler.arg(format!("{define}ZUPT_{name}={value}"));
+        ];
+        for (name, actual, expected) in checks {
+            assert_eq!(actual, expected, "{name}");
         }
-        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/windows_disk_abi.c");
-        let output = compiler.arg(source).output()?;
-        assert!(
-            output.status.success(),
-            "Windows disk header ABI check failed:\n{}{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        );
-        Ok(())
     }
 
     #[test]

@@ -1,4 +1,4 @@
-# Security Policy — ZUPT 5.2.10
+# Security Policy — ZUPT 5.2.11
 
 ## Reporting vulnerabilities
 
@@ -180,12 +180,8 @@ deployment targets do not guarantee that symbol. This source-level choice
 resists ordinary dead-store elimination but is not a formal claim about every
 compiler binary.
 
-Textual assembly under `jasmin/` can be enabled explicitly with
-`WITH_JASMIN=1` on a supported x86_64 compiler target. The directory contains
-Jasmin-generated output and separately identified hand-written assembly; all of
-it is disabled by default and its inclusion must be confirmed in the exact
-binary being assessed. Its availability does not imply formal verification of
-the archive parser, compression codec, or the whole program.
+Since 5.2.11 the source tree contains no C, Jasmin or Python GUI code. Sections that name `src/`, `include/`, `jasmin/`, Frama-C, Jasmin, sanitizer or C-reference targets record the checks of releases up to 5.2.10; they do not describe 5.2.11. The
+Rust implementation has not been formally verified.
 
 ## Security boundary and limitations
 
@@ -348,11 +344,13 @@ make WITH_SDK=0 WITH_PQBOX=0 test-all
 make sdk-test
 ```
 
-Where the compiler supports them, run the sanitizer target separately:
+Run the bounded mutation test and the differential checks against the
+published 5.2.10 executable:
 
 ```sh
-make test-asan
-make test-asan-run
+make test-mutation-smoke
+make reference
+make test-rust-format
 ```
 
 The first command builds the sanitizer configuration; the second executes its

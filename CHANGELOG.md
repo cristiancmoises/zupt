@@ -1,5 +1,40 @@
 # ZUPT Changelog
 
+## [5.2.11] — Rust implementation
+
+ZUPT 5.2.11 is implemented entirely in Rust. Archive formats 1.6 and 1.7, the
+command-line interface and compatibility with archives written by earlier
+releases are unchanged.
+
+### Implementation
+
+- Build the command-line tool, the SDK library and the Qt desktop frontend only
+  from Rust. The C sources, the Jasmin assembly and the Python desktop
+  interface are removed from the source tree and from every package.
+- Port the archive reader and writer, the VaptVupt, LZH and STORE codecs,
+  password and hybrid post-quantum encryption, disk images and deduplication.
+  Cryptographic primitives come from vendored RustCrypto and dalek crates;
+  Cargo runs locked and offline.
+- Provide the versioned SDK C ABI (`libzuptsdk`) from the Rust crate, plus the
+  historical full-SDK exports as an isolated, non-installed preview.
+
+### Verification
+
+- Compare archives, listings and errors with the published, signed 5.2.10
+  executable, fetched and pinned by SHA-256 (`make reference`,
+  `make test-rust-format`).
+- Port the C fixture generators and the prompt interposer used by the CLI
+  tests to Python and Rust, add a bounded mutation test of the archive
+  readers, and replace the Windows raw-disk C harness with a Python one.
+- `make check` needs no network access and no reference executable.
+
+### Packages
+
+- Publish the native Windows GUI installer alongside the level-9 `.zupt`
+  bundles, DEB, RPM and source RPM packages.
+- Downstream AUR, Homebrew, Guix and Nix recipes remain pinned to the signed
+  5.2.10 source until their 5.2.11 pins follow the signed tag.
+
 ## [5.2.10] — Compression, security and desktop reliability
 
 ### Compression and compatibility
