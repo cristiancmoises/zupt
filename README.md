@@ -7,14 +7,14 @@ authenticated encryption. It archives files and directories in `.zupt`
 containers, supports multithreaded operation and provides a Rust/Qt desktop
 interface.
 
-This development checkout provides the CLI, C ABI SDK and Qt desktop application
-in Rust on Linux, macOS and Windows. Make targets select Rust by default;
-Windows uses the native MSVC build script. C compatibility references and Python
-SDK bindings remain available. See the [Rust validation record](AUDIT.md#rust-cli-and-c-abi-checks)
-for native checks and outstanding qualification. Published release packages and
-pinned release recipes retain their original implementation and verification scope.
+**Published release: ZUPT 5.2.11.** The command-line tool, SDK with a C ABI,
+and Qt desktop application are implemented in Rust. The release tag and
+this default branch can differ; use the signed tag to reproduce the
+published packages. The ZUPT SDK and the separately distributed
+[libvuptsdk](https://git.securityops.co/cristiancmoises/libvuptsdk) are
+distinct deliverables. Tests for one do not validate the other.
 
-[Downloads](https://github.com/cristiancmoises/zupt/releases/latest) ·
+[Downloads](https://github.com/cristiancmoises/zupt/releases/tag/v5.2.11) ·
 [Installation](INSTALL.md) · [User guide](docs/USER_GUIDE.md) ·
 [Website](https://zupt.securityops.co)
 
@@ -24,12 +24,21 @@ archives encrypted to an old key retain its old profile. New keys and archives
 require the updated reader. See [the versioned PQ profile](THREAT_MODEL.md#current-rust-native-pq-profile)
 for migration commands, compatibility and validation limits.
 
+**Archive compatibility.** Unencrypted archives still use format 1.6.
+New encrypted archives use format 1.7 and require ZUPT 5.2.11 or a compatible
+newer reader. ZUPT 5.2.11 can restore older encrypted backups; verify the
+restore with your existing keys before retiring an older installation.
+
 ## Install
 
 Download CLI bundles, desktop bundles and native packages from the
-[release page](https://github.com/cristiancmoises/zupt/releases/latest).
+[release page](https://github.com/cristiancmoises/zupt/releases/tag/v5.2.11).
 See [INSTALL.md](INSTALL.md) for platform requirements, checksum verification
 and installation instructions.
+Verify the detached signature on `SHA256SUMS` and then check the package
+you downloaded. The tag's native CI tested the macOS DMG, but the public
+macOS arm64 download is a portable `.zupt` bundle.
+
 
 - **openSUSE Tumbleweed:** community packages are maintained in
   [OBS `home:cabelo:innovators`](https://build.opensuse.org/project/show/home:cabelo:innovators);

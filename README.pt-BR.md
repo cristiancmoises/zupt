@@ -8,14 +8,14 @@ criptografia autenticada opcional. Reúne arquivos e diretórios em contêineres
 `.zupt`, oferece processamento com múltiplas threads e conta com uma interface
 de desktop em Rust/Qt.
 
-Esta árvore de desenvolvimento oferece a CLI, a SDK com ABI C e a interface Qt
-em Rust no Linux, macOS e Windows. Os alvos do Make selecionam Rust por padrão;
-o Windows usa o script nativo com MSVC. As referências de compatibilidade em C e
-os bindings Python da SDK continuam disponíveis. Consulte o [registro de validação Rust](AUDIT.md#rust-cli-and-c-abi-checks)
-para os testes nativos e a qualificação pendente. Pacotes publicados e receitas
-fixadas em versões de lançamento mantêm sua implementação e validação originais.
+**Versão publicada: ZUPT 5.2.11.** A ferramenta de linha de comando, o SDK
+com ABI C e a interface de desktop em Qt são implementados em Rust. A tag
+de lançamento e a branch padrão podem diferir; use a tag assinada
+para reproduzir os pacotes publicados. O SDK do ZUPT e o
+[libvuptsdk](https://git.securityops.co/cristiancmoises/libvuptsdk),
+distribuído separadamente, são entregas distintas. Testar um não valida o outro.
 
-[Downloads](https://github.com/cristiancmoises/zupt/releases/latest) ·
+[Downloads](https://github.com/cristiancmoises/zupt/releases/tag/v5.2.11) ·
 [Instalação](INSTALL.md) · [Guia de usuário](docs/GUIA_USUARIO.pt-BR.md) ·
 [Site](https://zupt.securityops.co)
 
@@ -25,12 +25,22 @@ criptografados com uma chave antiga mantêm seu perfil antigo. Novas chaves e
 arquivos exigem o leitor atualizado. Consulte o [perfil PQ versionado](THREAT_MODEL.md#current-rust-native-pq-profile)
 para migração, compatibilidade e limites de validação.
 
+**Compatibilidade dos backups.** Arquivos sem criptografia continuam no
+formato 1.6. Novos arquivos criptografados usam o formato 1.7 e exigem o
+ZUPT 5.2.11 ou um leitor mais recente compatível. O ZUPT 5.2.11 restaura
+backups criptografados antigos; confira a restauração com suas chaves
+existentes antes de desativar uma instalação anterior.
+
 ## Instalação
 
 Baixe os bundles da CLI, da interface gráfica e os pacotes nativos na
-[página de releases](https://github.com/cristiancmoises/zupt/releases/latest).
+[página de releases](https://github.com/cristiancmoises/zupt/releases/tag/v5.2.11).
 Consulte [INSTALL.md](INSTALL.md) para requisitos de cada plataforma,
 verificação das somas de integridade e instruções de instalação.
+Verifique a assinatura destacada de `SHA256SUMS` e depois confira o pacote
+baixado. A CI da tag testou a instalação do DMG no macOS, mas o download
+público para macOS arm64 é um bundle portátil `.zupt`.
+
 
 - **openSUSE Tumbleweed:** os pacotes comunitários são mantidos no
   [OBS `home:cabelo:innovators`](https://build.opensuse.org/project/show/home:cabelo:innovators);
