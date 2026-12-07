@@ -125,6 +125,9 @@ default-features = false
 version = "0.1"
 default-features = false
 
+[dependencies.zupt-jasmin]
+path = "../../jasmin"
+
 [dependencies.zeroize]
 version = "1.8.1"
 optional = true

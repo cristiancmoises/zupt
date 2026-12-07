@@ -312,11 +312,8 @@ impl ConditionallySelectable for FieldElement51 {
     }
 
     fn conditional_swap(a: &mut FieldElement51, b: &mut FieldElement51, choice: Choice) {
-        u64::conditional_swap(&mut a.0[0], &mut b.0[0], choice);
-        u64::conditional_swap(&mut a.0[1], &mut b.0[1], choice);
-        u64::conditional_swap(&mut a.0[2], &mut b.0[2], choice);
-        u64::conditional_swap(&mut a.0[3], &mut b.0[3], choice);
-        u64::conditional_swap(&mut a.0[4], &mut b.0[4], choice);
+        // ZUPT: the Montgomery ladder swap runs the Jasmin-checked routine.
+        zupt_jasmin::fe51_cswap(&mut a.0, &mut b.0, choice.unwrap_u8());
     }
 
     fn conditional_assign(&mut self, other: &FieldElement51, choice: Choice) {

@@ -5,7 +5,6 @@
 use super::{
     invalid, open_entropy, x_bytes, Mode, RecipientKey, ML_CIPHERTEXT, ML_PRIVATE, ML_PUBLIC, X_KEY,
 };
-use aes::cipher::{KeyIvInit, StreamCipher};
 use ctutils::CtEq;
 use hmac::{Hmac, Mac};
 #[allow(deprecated)] // PQVVBOX1 serializes the expanded key, including its public component.
@@ -170,9 +169,11 @@ fn wrap_keys(ml: &B32, x: &[u8; 32], nonce: &[u8]) -> Zeroizing<[u8; 64]> {
 }
 
 fn crypt_body(key: &[u8], nonce: &[u8], body: &mut [u8; 32]) {
-    let mut cipher = ctr::Ctr64BE::<aes::Aes256>::new_from_slices(key, nonce)
-        .expect("AES-256-CTR key and IV widths");
-    cipher.apply_keystream(body);
+    let mut cipher =
+        crate::aes_ctr::AesCtr::new(key, nonce).expect("AES-256-CTR key and IV widths");
+    cipher
+        .try_apply_keystream(body)
+        .expect("a 32-byte body cannot exhaust the counter");
 }
 
 fn authenticate(sealed: &[u8], mac_key: &[u8]) -> Mac256 {
@@ -269,11 +270,16 @@ pub(super) fn decapsulate(key: &RecipientKey, envelope: &[u8]) -> io::Result<Zer
         return Err(invalid("non-contributory PQ-box ephemeral key"));
     }
     let wrap = wrap_keys(&ml, dh.as_bytes(), &sealed[NONCE]);
-    authenticate(sealed, &wrap[32..])
-        .verify_slice(&sealed[TAG])
-        .map_err(|_| {
-            crate::ArchiveError::RecipientAuthentication("invalid PQ-box authentication tag")
-        })?;
+    let computed: [u8; 32] = Mac::finalize(authenticate(sealed, &wrap[32..]))
+        .into_bytes()
+        .into();
+    let tag: &[u8; 32] = sealed[TAG].try_into().expect("32-byte PQ-box tag");
+    if !zupt_jasmin::mac_equal(&computed, tag) {
+        return Err(crate::ArchiveError::RecipientAuthentication(
+            "invalid PQ-box authentication tag",
+        )
+        .into());
+    }
     let mut session = Zeroizing::new([0; 32]);
     session.copy_from_slice(&sealed[BODY]);
     crypt_body(&wrap[..32], &sealed[NONCE], &mut session);

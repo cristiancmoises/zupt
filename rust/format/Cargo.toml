@@ -13,6 +13,7 @@ full-sdk-fields = ["dep:base64ct"]
 [dependencies]
 base64ct = { version = "=1.8.3", default-features = false, optional = true }
 zupt-varint = { path = "../varint" }
+zupt-jasmin = { path = "../jasmin", features = ["std"] }
 zeroize = { path = "../vendor/zeroize-1.9.0", default-features = false, features = ["alloc"] }
 
 pbkdf2 = { version = "=0.13.0", default-features = false, features = ["hmac"] }

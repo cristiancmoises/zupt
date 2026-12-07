@@ -125,6 +125,9 @@ version = "2.6.0"
 features = ["const-generics"]
 default-features = false
 
+[dependencies.zupt-jasmin]
+path = "../../jasmin"
+
 [dependencies.zeroize]
 version = "1"
 optional = true

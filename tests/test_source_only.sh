@@ -219,9 +219,11 @@ printf '\177ELF\002\001\001\000compiled' > \
 expect_fail_tree 'Rust data declaration cannot exempt executable magic' "$tree" ctx-literals.bin
 
 tree=$(fresh_tree rust-source-prefix)
-mkdir -p "$tree/zupt-5.2.10/rust/format/tests/fixtures"
+source_version=$(awk -F'"' '/^\[/ { p = ($0 == "[package]") } p && /^version = "/ { print $2; exit }' \
+    "$ROOT/rust/format/Cargo.toml")
+mkdir -p "$tree/zupt-$source_version/rust/format/tests/fixtures"
 cp "$ROOT/rust/format/tests/fixtures/ctx-literals.bin" \
-    "$tree/zupt-5.2.10/rust/format/tests/fixtures/ctx-literals.bin"
+    "$tree/zupt-$source_version/rust/format/tests/fixtures/ctx-literals.bin"
 expect_pass_tree 'Rust codec data declaration covers the source distribution prefix' "$tree"
 
 # Force the known libmagic ambiguity so these tests do not depend on its version.

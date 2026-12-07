@@ -105,7 +105,10 @@ Build artifacts use `build/rust`; set `RUST_TARGET_DIR` to use another location.
 Since 5.2.11 the CLI, SDK and Qt frontend are built only from Rust; the
 tree contains no C implementation. `make reference` fetches the published
 5.2.10 executable, pinned by SHA-256, and `make test-rust-format` compares
-archives against it.
+archives against it. On x86-64 Linux the Rust code links the Jasmin-checked
+assembly in `jasmin/` for MAC comparison, AES-256-CTR, the ML-KEM
+implicit-rejection selection and the X25519 ladder swap; `make test-jasmin`
+runs the formal Jasmin gate.
 
 See [INSTALL.md](INSTALL.md#build-requirements) for requirements and installation.
 

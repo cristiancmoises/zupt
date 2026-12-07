@@ -1,7 +1,8 @@
 zupt (5.2.11-1) UNRELEASED; urgency=medium
 
   * Build the command-line tool entirely from the Rust implementation; the C
-    sources, Jasmin assembly and Python desktop interface are removed.
+    sources and Python desktop interface are removed. Jasmin-checked assembly
+    remains for MAC comparison, AES-CTR, ML-KEM selection and X25519 swaps.
   * Keep archive format 1.6/1.7, command-line behavior and compatibility with
     archives written by 5.2.10 and earlier.
 

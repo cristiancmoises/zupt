@@ -47,6 +47,7 @@ __pycache__/
 /rust/format/target/
 /rust/format/linux-io/target/
 /rust/sdk/target/
+/rust/jasmin/target/
 /sdk/build/
 /cmake-build-*/
 CMakeCache.txt

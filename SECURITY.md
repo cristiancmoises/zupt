@@ -180,8 +180,9 @@ deployment targets do not guarantee that symbol. This source-level choice
 resists ordinary dead-store elimination but is not a formal claim about every
 compiler binary.
 
-Since 5.2.11 the source tree contains no C, Jasmin or Python GUI code. Sections that name `src/`, `include/`, `jasmin/`, Frama-C, Jasmin, sanitizer or C-reference targets record the checks of releases up to 5.2.10; they do not describe 5.2.11. The
-Rust implementation has not been formally verified.
+Since 5.2.11 the source tree contains no C or Python GUI code. The Jasmin sources in `jasmin/` remain: on x86-64 Linux the Rust implementation links their checked assembly for MAC verification, AES-256-CTR, the ML-KEM implicit-rejection selection and the X25519 ladder swap (see `rust/jasmin`). Sections that name `src/`, `include/`, Frama-C, sanitizer or C-reference targets record the checks of releases up to 5.2.10. The Jasmin gate
+machine-checks memory safety and constant-time execution of those routines;
+the rest of the Rust implementation is not formally verified.
 
 ## Security boundary and limitations
 

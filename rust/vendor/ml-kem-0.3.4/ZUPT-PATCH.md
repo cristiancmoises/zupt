@@ -22,3 +22,11 @@ orientation and derives the shared secret as SHAKE256-256 of
 applying that derivation. The standard `MlKem768` type keeps its FIPS 203
 matrix orientation and shared-secret behavior. The compatibility type is
 intentionally non-FIPS and must only be used for SDK wire compatibility.
+
+## Jasmin implicit-rejection selection
+
+Decapsulation selects between `K'` and the implicit-rejection value with
+`zupt_jasmin::select_32` instead of `CtSelect`. On x86-64 Linux that is the
+Jasmin routine `zupt_ct_select_32` from `jasmin/zupt_mlkem_select.jazz`,
+whose safety and constant-time properties the ZUPT Jasmin gate checks;
+other targets use its portable mask-based equivalent.

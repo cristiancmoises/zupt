@@ -10,7 +10,8 @@ guarantee. [SECURITY.md](SECURITY.md) covers reporting and
 
 ## 5.2.11 scope
 
-The CLI, SDK and GUI are implemented in Rust. Since 5.2.11 the source tree contains no C, Jasmin or Python GUI code. Sections that name `src/`, `include/`, `jasmin/`, Frama-C, Jasmin, sanitizer or C-reference targets record the checks of releases up to 5.2.10; they do not describe 5.2.11.
+The CLI, SDK and GUI are implemented in Rust. Since 5.2.11 the source tree contains no C or Python GUI code. The Jasmin sources in `jasmin/` remain: on x86-64 Linux the Rust implementation links their checked assembly for MAC verification, AES-256-CTR, the ML-KEM implicit-rejection selection and the X25519 ladder swap (see `rust/jasmin`). Sections that name `src/`, `include/`, Frama-C, sanitizer or C-reference targets record the checks of releases up to 5.2.10. `make test-jasmin`
+is the Jasmin gate.
 The differential checks compare the Rust CLI with the published, signed 5.2.10
 executable (`make reference`, `make test-rust-format`). The Rust code has not
 been formally verified. Different CPU features and native packages require

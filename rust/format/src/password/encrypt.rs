@@ -2,7 +2,6 @@
 // Modern password envelope and authentication transcripts from src/zupt_format.c.
 use super::{argon2, derive, BlockHeader, KdfLimits};
 use crate::{entropy, invalid};
-use aes::cipher::{KeyIvInit, StreamCipher};
 use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
 use std::io::{self, Read};
@@ -101,8 +100,8 @@ impl<R: Read> Encryption<R> {
         let (nonce, encrypted) = package.split_at_mut(16);
         let (inner_checksum, ciphertext) = encrypted.split_at_mut(8);
         self.entropy.read_exact(nonce)?;
-        let mut cipher = ctr::Ctr64BE::<aes::Aes256>::new_from_slices(&self.keys[..32], nonce)
-            .map_err(|_| invalid("invalid cipher key or nonce"))?;
+        let mut cipher = crate::aes_ctr::AesCtr::new(&self.keys[..32], nonce)
+            .ok_or_else(|| invalid("invalid cipher key or nonce"))?;
         cipher
             .try_apply_keystream_b2b(&checksum.to_le_bytes(), inner_checksum)
             .map_err(|_| invalid("cipher counter exhausted"))?;

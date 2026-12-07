@@ -427,8 +427,10 @@ fresh source copy for each toolchain configuration. The source scanner rejects
 generated binaries, so repeat a source-only scan on a clean source copy rather
 than treating build output as source.
 
-Releases up to 5.2.10 also required Frama-C and Jasmin gates over their C and
-assembly sources; 5.2.11 contains neither and is not formally verified.
+The release gate also runs `make test-jasmin`: the Jasmin safety and
+constant-time checks of the routines that the Rust code links on x86-64 Linux,
+and a byte comparison with the built executable. Releases up to 5.2.10 also
+ran Frama-C over their C sources; 5.2.11 contains no C.
 Distribution-friendly `check` and `test-all` do not replace the differential
 checks against the 5.2.10 executable or native package acceptance.
 

@@ -220,9 +220,11 @@ pré-requisitos disponíveis. Registre comandos, versões, diagnósticos e statu
 | Mutação | `make test-mutation-smoke` | Arquivos corrompidos não podem causar sinal, timeout, pânico ou sobras de staging. |
 | Pacotes | Workflows nativos e `scripts/test-installed-zupt.sh` | Conteúdo, dependências, instalação, round trip e remoção no sistema e na arquitetura declarados. |
 
-Desde a 5.2.11 a árvore não contém C, Jasmin nem a GUI em Python; as análises
-Frama-C e Jasmin valiam para as versões até a 5.2.10. A implementação Rust não
-tem verificação formal. `check` e `test-all` não substituem a comparação
+Desde a 5.2.11 a árvore não contém C nem a GUI em Python. As fontes Jasmin
+continuam em `jasmin/`: em x86-64 Linux, o Rust usa o assembly verificado para
+comparar MACs, AES-256-CTR, a seleção da rejeição implícita do ML-KEM e a troca
+condicional do X25519. `make test-jasmin` executa o gate formal; as análises
+Frama-C valiam para o C das versões até a 5.2.10. `check` e `test-all` não substituem a comparação
 diferencial nem a validação dos pacotes nativos.
 
 Registre `PASS`, `FAIL`, `SKIP`, `NOT RUN` ou `BLOCKED` por alvo. Uma ferramenta

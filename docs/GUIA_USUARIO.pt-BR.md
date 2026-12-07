@@ -443,9 +443,10 @@ uma cópia limpa para cada configuração de toolchain. O scanner de fontes
 rejeita binários gerados: repita a análise em outra cópia limpa, sem tratar os
 resultados do build como código-fonte.
 
-As versões até a 5.2.10 também exigiam análises Frama-C e Jasmin sobre as
-fontes em C e assembly; a 5.2.11 não contém nenhuma delas e não tem verificação
-formal. Os alvos `check` e `test-all` não substituem a comparação diferencial
+A validação de release também executa `make test-jasmin`: as verificações
+Jasmin de segurança e de tempo constante das rotinas que o Rust usa em x86-64
+Linux e a comparação byte a byte com o executável gerado. As versões até a
+5.2.10 também passavam pelo Frama-C sobre o C; a 5.2.11 não contém C. Os alvos `check` e `test-all` não substituem a comparação diferencial
 com o executável 5.2.10 nem a validação dos pacotes nativos.
 
 ### Verificações opcionais do varint Rust

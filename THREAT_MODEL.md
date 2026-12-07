@@ -92,9 +92,10 @@ cryptographic proof. AES-256-CTR/HMAC-SHA256 and their existing threat-model
 assumptions still apply; encrypted archive version 1.7 changes key derivation
 and checksum placement as described below.
 
-The Jasmin safety, constant-time and compiler-output checks of releases up to
-5.2.10 concerned specific C/assembly kernels that 5.2.11 no longer contains.
-They do not prove the Rust ML-KEM implementation,
+The Jasmin safety, constant-time and compiler-output checks cover the routines
+in `jasmin/` that the Rust code links on x86-64 Linux: MAC comparison,
+AES-256-CTR, the ML-KEM implicit-rejection selection and the X25519 ladder
+swap. They do not prove the rest of the Rust ML-KEM implementation,
 this hybrid composition, or the whole application. Whole-algorithm functional
 proofs, composition proofs and correspondence to the deployed Rust artifact
 remain separate obligations; this migration does not discharge them.
@@ -116,8 +117,9 @@ change the assessed code boundary. The SDK and PQBOX integrations must be
 reviewed with their exact packaged source and version; success of the baseline
 tests is not evidence for them.
 
-5.2.11 contains no textual assembly; the Rust crates select CPU features at run
-time where they support it. Architecture portability is a source property, not evidence that an unexecuted
+The Jasmin assembly is linked only on x86-64 Linux; the AES routines also need
+AES-NI and AVX at run time. Other targets use equivalent portable Rust, which
+the tests compare with the assembly. Architecture portability is a source property, not evidence that an unexecuted
 architecture passed.
 
 The bundled compression boundary is VaptVupt codec 2.65.13 at commit

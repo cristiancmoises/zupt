@@ -2,7 +2,6 @@
 // MAC transcript and counter layout from src/zupt_crypto.c and src/zupt_format.c.
 use super::EncryptedBlocks;
 use crate::invalid;
-use aes::cipher::{KeyIvInit, StreamCipher};
 use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
 use std::io;
@@ -109,18 +108,20 @@ impl EncryptedBlocks {
         mac.update(message);
         let legacy = mac.clone();
         mac.update(&sequence.to_le_bytes());
-        let valid = mac.verify_slice(tag).is_ok();
+        let tag: &[u8; 32] = tag.try_into().expect("32-byte block tag");
+        let current: [u8; 32] = mac.finalize().into_bytes().into();
+        let valid = zupt_jasmin::mac_equal(&current, tag);
         let valid = if self.flags & 512 == 0 {
-            valid | legacy.verify_slice(tag).is_ok()
+            let legacy: [u8; 32] = legacy.finalize().into_bytes().into();
+            valid | zupt_jasmin::mac_equal(&legacy, tag)
         } else {
             valid
         };
         if !valid {
             return Err(crate::ArchiveError::BlockAuthentication.into());
         }
-        let mut cipher =
-            ctr::Ctr64BE::<aes::Aes256>::new_from_slices(&self.keys[..32], &message[..16])
-                .map_err(|_| invalid("invalid cipher key or nonce"))?;
+        let mut cipher = crate::aes_ctr::AesCtr::new(&self.keys[..32], &message[..16])
+            .ok_or_else(|| invalid("invalid cipher key or nonce"))?;
         let (checksum, ciphertext) = if hidden {
             let mut inner =
                 Zeroizing::new(<[u8; 8]>::try_from(&message[16..24]).expect("fixed checksum"));

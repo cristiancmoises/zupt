@@ -108,7 +108,10 @@ Os artefatos ficam em `build/rust`; `RUST_TARGET_DIR` seleciona outro local.
 Desde a 5.2.11, a CLI, a SDK e a interface Qt são compiladas somente a partir
 do Rust; a árvore não contém implementação em C. `make reference` baixa o
 executável 5.2.10 publicado, fixado por SHA-256, e `make test-rust-format`
-compara os arquivos com ele.
+compara os arquivos com ele. Em x86-64 Linux o Rust usa o assembly verificado
+pelo Jasmin em `jasmin/` para comparar MACs, AES-256-CTR, a seleção da
+rejeição implícita do ML-KEM e a troca condicional do X25519; `make test-jasmin`
+executa o gate formal Jasmin.
 
 Consulte os [requisitos de compilação](INSTALL.md#build-requirements).
 

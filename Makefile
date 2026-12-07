@@ -95,6 +95,7 @@ ZUPT_REFERENCE ?=
         gui install-gui audit-rust-gui test-rust-gui-install reference \
         rust-sdk rust-sdk-shared test-rust-sdk audit-rust-sdk \
         test-rust-units test-rust-format test-rust-varint audit-rust-varint \
+        test-rust-jasmin audit-rust-jasmin test-jasmin \
         check-cli test-threaded-harness test-ci-credentials test-installed-docs \
         test-installed-smoke-harness test-portable-gui test-mutation-smoke
 
@@ -232,6 +233,7 @@ audit-licenses:
 	for f in $$(find . \( -path './.serena' -o -path './rust/vendor' -o -path './rust/gui/vendor' -o -path './rust/*/target' \) -prune -o \
 	             -type f \( -name '*.rs' -o -name '*.qml' -o -name '*.h' \
 	             -o -name '*.py' -o -name '*.sh' -o -name '*.yml' -o -name '*.yaml' \
+	             -o -name '*.jazz' -o -name '*.s' -o -name '*.ec' \
 	             -o -name 'Makefile' -o -name '*.map' -o -name '*.bat' -o -name '*.command' \
 	             -o -name '*.desktop' -o -name '*.nemo_action' -o -name '*.spec' \
 	             -o -name '*.rb' -o -name '*.scm' -o -name '*.nix' \
@@ -474,6 +476,21 @@ test-rust-format:
 test-rust-varint:
 	$(Q)CARGO="$(CARGO)" bash tests/test_rust_varint.sh
 
+# Jasmin routines: portable/assembly equivalence and the FIPS 197 AES vector.
+test-rust-jasmin:
+	$(CARGO) test --locked --offline $(RUST_TARGET_FLAG) --jobs $(RUST_BUILD_JOBS) \
+		--manifest-path rust/jasmin/Cargo.toml --target-dir "$(RUST_TARGET_DIR)" --features std
+
+audit-rust-jasmin:
+	$(CARGO) fmt --manifest-path rust/jasmin/Cargo.toml --check
+	$(CARGO) clippy --locked --offline --jobs $(RUST_BUILD_JOBS) \
+		--manifest-path rust/jasmin/Cargo.toml --target-dir "$(RUST_TARGET_DIR)" --features std --all-targets -- -D warnings
+
+# Formal gate: needs Jasmin 2026.09.0 (JASMINC, JASMIN_CT, JASMIN_SAFETY) and
+# EasyCrypt with the Jasmin library for the functional-correctness proofs.
+test-jasmin: $(TARGET)
+	$(Q)bash tests/test_jasmin_source.sh ./$(TARGET)
+
 audit-rust-varint:
 	$(Q)CARGO="$(CARGO)" bash tests/test_rust_varint.sh --audit
 
@@ -519,7 +536,8 @@ test-mutation-smoke: $(TARGET)
 # Release-only gates need a committed Git checkout and packaging metadata.
 # Keep them out of downstream %check, which intentionally has no dist rebuild.
 release-check: test-all audit-licenses audit-rust-format audit-rust-sdk audit-rust-varint \
-		test-dist-source-state test-quick-harness test-packaging-failures test-portable-gui
+		audit-rust-jasmin test-jasmin test-dist-source-state test-quick-harness \
+		test-packaging-failures test-portable-gui
 	$(Q)bash tests/test_packaging_syntax.sh
 	$(Q)bash scripts/test-installed-zupt.sh ./$(TARGET)
 	$(Q)$(MAKE) clean
@@ -544,7 +562,7 @@ release-check: test-all audit-licenses audit-rust-format audit-rust-sdk audit-ru
 #
 # This is the recommended target for OBS %check sections.
 
-check: check-cli test-rust-units test-rust-varint test-rust-sdk test-threaded-harness \
+check: check-cli test-rust-units test-rust-varint test-rust-jasmin test-rust-sdk test-threaded-harness \
 		test-ci-credentials test-installed-docs test-installed-smoke-harness
 	@echo ""
 	@echo "  ═════════════════════════════════════════"
@@ -610,6 +628,8 @@ help:
 	@echo "  make test-packaging-failures  DEB/RPM tool-failure regressions (no native build)"
 	@echo "  make test-all     Complete runtime suite; unavailable integrations SKIP"
 	@echo "  make release-check Runtime, static, packaging, source and dist gates"
+	@echo "  make test-rust-jasmin  Jasmin routines against their portable versions"
+	@echo "  make test-jasmin  Formal Jasmin gate (safety, constant time, proofs, linked bytes)"
 	@echo "  make test-rust-varint  Rust varint tests in debug and release"
 	@echo "  make audit-rust-varint Rust varint formatting and Clippy checks"
 	@echo "  make dist         Reproducible, audited source archive"

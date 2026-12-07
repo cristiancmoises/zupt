@@ -136,6 +136,7 @@ dependencies = [
  "rustc_version",
  "subtle",
  "zeroize",
+ "zupt-jasmin",
 ]
 
 [[package]]
@@ -222,6 +223,7 @@ dependencies = [
  "sha3",
  "shake",
  "zeroize",
+ "zupt-jasmin",
 ]
 
 [[package]]
@@ -385,9 +387,14 @@ dependencies = [
  "shake",
  "x25519-dalek",
  "zeroize",
+ "zupt-jasmin",
  "zupt-linux-io",
  "zupt-varint",
 ]
+
+[[package]]
+name = "zupt-jasmin"
+version = "5.2.11"
 
 [[package]]
 name = "zupt-linux-io"

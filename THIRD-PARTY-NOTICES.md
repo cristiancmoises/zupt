@@ -7,9 +7,9 @@ texts.
 Since 5.2.11 ZUPT is implemented in Rust. The VaptVupt codec is ported to
 `rust/format/src/vv*.rs` (GPL-3.0-or-later), the XXH64 routines to
 `rust/format/src/checksum.rs` (BSD-2-Clause in addition) and the inverse x86
-BCJ filter to `rust/format/src/vv.rs`. Sections below that name `src/`,
-`include/` or `jasmin/` files record the C and assembly sources of releases up
-to 5.2.10, from which those ports derive.
+BCJ filter to `rust/format/src/vv.rs`. Sections below that name `src/` or
+`include/` files record the C sources of releases up to 5.2.10, from which
+those ports derive. The Jasmin section describes the current `jasmin/` sources.
 
 Rust CLI and SDK installations include the bundled crates' original license,
 copyright, notice and local-patch files in a per-crate `rust/` directory under

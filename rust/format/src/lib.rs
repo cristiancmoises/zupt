@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 use std::io::{self, Read, Seek, SeekFrom};
+mod aes_ctr;
 mod checksum;
 mod codec_buffer;
 mod comment;

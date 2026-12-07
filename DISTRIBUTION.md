@@ -351,11 +351,15 @@ For every published artifact:
 6. scan the source inputs and ensure no credential or build path is embedded;
 7. label an unbuilt or untested target `SKIP`, never `PASS`.
 
-Releases up to 5.2.10 also required Frama-C Eva/WP and Jasmin gates over their
-C and assembly sources. 5.2.11 contains neither, and its Rust code has not been
-formally verified; do not describe it as formally verified. Its release gates
-are the native CI jobs, the differential checks against the published 5.2.10
-executable and `make release-check`.
+The Jasmin gate (`make test-jasmin`, part of `make release-check`) is a
+mandatory release condition. With the pinned Jasmin 2026.09.0 tools it
+regenerates `jasmin/*.s`, runs the safety and constant-time checkers on every
+exported routine, and compares the routines linked into the built `zupt` with
+the checked output. Missing tools or a failed check keep the release
+unpublished. Releases up to 5.2.10 also required Frama-C gates over their C
+sources; 5.2.11 contains no C. The rest of the Rust implementation is not
+formally verified; its release gates are the native CI jobs, the differential
+checks against the published 5.2.10 executable and `make release-check`.
 
 Do not infer multi-architecture compatibility from portable source. Do not add
 precompiled optional libraries to make a package build.

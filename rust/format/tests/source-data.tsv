@@ -1,4 +1,4 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # path\tpurpose\tprovenance\tlicense
 rust/format/tests/fixtures/ctx-literals.bin	Synthetic VaptVupt context-ANS literal regression vector	Recorded producer: src/vv_ans.c vva_encode_ctx; input literals defined in rust/format/tests/store_native.py; SHA-256 8d4d3317482236223a558f885bd6cf31ff090f4b77cb85d5bba58d909ee11e4b	AGPL-3.0-or-later
-zupt-5.2.10/rust/format/tests/fixtures/ctx-literals.bin	Synthetic VaptVupt context-ANS literal regression vector	Recorded producer: src/vv_ans.c vva_encode_ctx; input literals defined in rust/format/tests/store_native.py; SHA-256 8d4d3317482236223a558f885bd6cf31ff090f4b77cb85d5bba58d909ee11e4b	AGPL-3.0-or-later
+zupt-5.2.11/rust/format/tests/fixtures/ctx-literals.bin	Synthetic VaptVupt context-ANS literal regression vector	Recorded producer: src/vv_ans.c vva_encode_ctx; input literals defined in rust/format/tests/store_native.py; SHA-256 8d4d3317482236223a558f885bd6cf31ff090f4b77cb85d5bba58d909ee11e4b	AGPL-3.0-or-later

@@ -112,7 +112,8 @@ bash scripts/install-rust-licenses.sh "%{buildroot}%{_datadir}/licenses/%{name}/
 %changelog
 * Sun Dec 06 2026 Cristian Cezar Moisés <sac@securityops.co> - 5.2.11-1
 - Build the command-line tool entirely from the Rust implementation; the C
-  sources, Jasmin assembly and Python desktop interface are removed.
+  sources and Python desktop interface are removed. Jasmin-checked assembly
+  remains for MAC comparison, AES-CTR, ML-KEM selection and X25519 swaps.
 - Keep archive format 1.6/1.7, command-line behavior and file compatibility
   with 5.2.10, verified against the published 5.2.10 executable.
 

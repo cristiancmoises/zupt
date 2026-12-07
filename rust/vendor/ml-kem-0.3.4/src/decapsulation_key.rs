@@ -15,7 +15,7 @@ use kem::{
 };
 use module_lattice::{
     MaybeBox,
-    ctutils::{Choice, CtEq, CtSelect},
+    ctutils::{Choice, CtEq},
 };
 use rand_core::{TryCryptoRng, TryRng};
 
@@ -191,7 +191,12 @@ where
         let cp = self.ek.ek_pke().encrypt(&mp, &rp);
         let valid = cp.ct_eq(encapsulated_key);
         let shared_key = if P::SDK_LEGACY {
-            let mut selected = (&*self.z).ct_select(&Kp, valid);
+            // ZUPT: constant-time selection by the Jasmin-checked routine.
+            let mut selected = B32::from(zupt_jasmin::select_32(
+                (*self.z).as_slice().try_into().expect("32-byte z"),
+                Kp.as_slice().try_into().expect("32-byte K'"),
+                valid.to_u8(),
+            ));
             let mut h_c = H(encapsulated_key);
             let shared_key = J(&[selected.as_slice(), h_c.as_slice()]);
             #[cfg(feature = "zeroize")]
@@ -202,7 +207,12 @@ where
             shared_key
         } else {
             let mut Kbar = J(&[self.z.as_slice(), encapsulated_key.as_ref()]);
-            let shared_key = Kbar.ct_select(&Kp, valid);
+            // ZUPT: constant-time selection by the Jasmin-checked routine.
+            let shared_key = SharedKey::from(zupt_jasmin::select_32(
+                Kbar.as_slice().try_into().expect("32-byte K-bar"),
+                Kp.as_slice().try_into().expect("32-byte K'"),
+                valid.to_u8(),
+            ));
             #[cfg(feature = "zeroize")]
             Kbar.zeroize();
             shared_key

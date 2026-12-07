@@ -9,8 +9,13 @@ releases are unchanged.
 ### Implementation
 
 - Build the command-line tool, the SDK library and the Qt desktop frontend only
-  from Rust. The C sources, the Jasmin assembly and the Python desktop
-  interface are removed from the source tree and from every package.
+  from Rust. The C sources and the Python desktop interface are removed from
+  the source tree and from every package.
+- Keep the Jasmin sources. On x86-64 Linux the Rust code links their checked
+  assembly for HMAC tag comparison, AES-256-CTR, the ML-KEM implicit-rejection
+  selection and the X25519 ladder swap; a new routine swaps the 5-limb field
+  elements used by curve25519-dalek. Other targets use equivalent portable
+  Rust.
 - Port the archive reader and writer, the VaptVupt, LZH and STORE codecs,
   password and hybrid post-quantum encryption, disk images and deduplication.
   Cryptographic primitives come from vendored RustCrypto and dalek crates;

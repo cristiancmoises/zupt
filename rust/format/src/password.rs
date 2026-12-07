@@ -208,8 +208,14 @@ fn authenticate_envelope(
         .map_err(|_| invalid("invalid MAC key"))?;
     mac.update(&wire.header);
     mac.update(&wire.footer[..24]);
-    mac.verify_slice(&tag)
+    let computed: [u8; 32] = mac.finalize().into_bytes().into();
+    let tag: &[u8; 32] = tag
+        .as_slice()
+        .try_into()
         .map_err(|_| crate::ArchiveError::MetadataAuthentication)?;
+    if !zupt_jasmin::mac_equal(&computed, tag) {
+        return Err(crate::ArchiveError::MetadataAuthentication.into());
+    }
     Ok(PasswordKeyring(blocks))
 }
 

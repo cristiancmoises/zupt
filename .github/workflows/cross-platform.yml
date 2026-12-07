@@ -72,7 +72,9 @@ jobs:
             if ($errors.Count -ne 0) { throw ($errors | Out-String) }
           }
       - name: Rust library and command tests
-        run: cargo test --locked --offline --manifest-path rust/format/Cargo.toml --all-targets
+        run: |
+          cargo test --locked --offline --manifest-path rust/format/Cargo.toml --all-targets
+          cargo test --locked --offline --manifest-path rust/jasmin/Cargo.toml --features std
       - name: Native ML-KEM-1024 key and archive checks
         run: |
           set -euo pipefail

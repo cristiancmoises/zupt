@@ -1,0 +1,63 @@
+/* ZUPT — X25519 Constant-Time Conditional Swap (Jasmin)
+ * Copyright (c) 2026 Cristian Cezar Moisés
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * CT-REQUIRED: the swaps must not leak cond via timing.
+ * The Montgomery ladder's conditional swap is the field operation delegated
+ * to Jasmin; the other field operations stay in Rust. No fixed-latency claim
+ * is made for every compiler, x86-64 CPU, or resulting binary.
+ *
+ * zupt_fe_cswap swaps 4 × u64 limbs (the 5.2.10 radix-2^64 representation);
+ * zupt_fe51_cswap swaps the 5 × u64 limbs of a radix-2^51 field element.
+ * Pure register operations, no intrinsics needed.
+ */
+
+#[ct = "public * public * secret -> ()"]
+export fn zupt_fe_cswap(
+    reg u64 a_ptr,
+    reg u64 b_ptr,
+    reg u64 cond)
+{
+    reg u64 mask ta tb diff;
+    inline int i;
+
+    mask = 0;
+    mask -= cond;
+
+    for i = 0 to 4 {
+        ta = [a_ptr + 8 * i];
+        tb = [b_ptr + 8 * i];
+        diff = ta;
+        diff ^= tb;
+        diff &= mask;
+        ta ^= diff;
+        tb ^= diff;
+        [a_ptr + 8 * i] = ta;
+        [b_ptr + 8 * i] = tb;
+    }
+}
+
+#[ct = "public * public * secret -> ()"]
+export fn zupt_fe51_cswap(
+    reg u64 a_ptr,
+    reg u64 b_ptr,
+    reg u64 cond)
+{
+    reg u64 mask ta tb diff;
+    inline int i;
+
+    mask = 0;
+    mask -= cond;
+
+    for i = 0 to 5 {
+        ta = [a_ptr + 8 * i];
+        tb = [b_ptr + 8 * i];
+        diff = ta;
+        diff ^= tb;
+        diff &= mask;
+        ta ^= diff;
+        tb ^= diff;
+        [a_ptr + 8 * i] = ta;
+        [b_ptr + 8 * i] = tb;
+    }
+}

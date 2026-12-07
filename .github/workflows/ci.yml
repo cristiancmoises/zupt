@@ -147,7 +147,7 @@ jobs:
           make clean
           make -j"$(nproc)" CC=${{ matrix.cc }} V=1 WITH_SDK=0 WITH_PQBOX=0
       - name: Rust formatting and warning checks
-        run: make audit-rust-format audit-rust-sdk audit-rust-varint
+        run: make audit-rust-format audit-rust-sdk audit-rust-varint audit-rust-jasmin
       - name: Distribution checks
         run: make CC=${{ matrix.cc }} V=1 check
       - name: Extended upstream tests
