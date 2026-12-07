@@ -2,8 +2,8 @@
 # Copyright (c) 2026 Cristian Cezar Moisés
 """Bounded, deterministic mutation smoke test of the archive readers.
 
-Valid plain, solid, deduplicated and password-protected archives are mutated
-by bit flips, byte overwrites, truncation and duplication. Every reader run
+Valid plain, stored, solid, deduplicated and password-protected archives are
+mutated by bit flips, byte overwrites, truncation and duplication. Every reader run
 must end with a normal exit status: a signal, a timeout or a Rust panic (exit
 status 101) fails the test. Rejected input must not leave staging files.
 
@@ -79,7 +79,8 @@ def main(argv):
 
         seeds = {
             "plain": ["compress"],
-            "solid": ["compress", "-s"],
+            "store": ["compress", "--store"],
+            "solid": ["compress", "--solid"],
             "dedup": ["compress", "--dedup"],
             "password": ["compress", "--pass-file", str(password)],
         }
