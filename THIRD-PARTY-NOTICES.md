@@ -99,11 +99,12 @@ Regeneration uses the external `jasminc` compiler:
 - Upstream: https://github.com/jasmin-lang/jasmin
 - Compiler license: MIT
 
-The compiler itself is not bundled or redistributed. `test-jasmin-source`
-checks the five exported symbols and relocation-free instruction sections
-against fresh generation. Its safety and constant-time results are conditional
-on the documented caller contracts; source correspondence alone does not prove
-all C callers, complete cryptographic equivalence or a final release binary.
+The compiler itself is not bundled or redistributed, and neither is EasyCrypt,
+which checks the proofs in `jasmin/proofs`. `test-jasmin-source` checks the
+exported symbols and relocation-free instruction sections against fresh
+generation. Its safety, constant-time and functional-correctness results are
+conditional on the documented caller contracts and on the Jasmin library's x86
+model; they do not prove the Rust callers or the rest of the application.
 
 ## Optional system libraries
 

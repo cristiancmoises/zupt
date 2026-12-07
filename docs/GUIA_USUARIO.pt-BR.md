@@ -445,7 +445,8 @@ resultados do build como código-fonte.
 
 A validação de release também executa `make test-jasmin`: as verificações
 Jasmin de segurança e de tempo constante das rotinas que o Rust usa em x86-64
-Linux e a comparação byte a byte com o executável gerado. As versões até a
+Linux, as provas em EasyCrypt (`jasmin/proofs`) de que essas rotinas calculam
+as suas especificações e a comparação byte a byte com o executável gerado. As versões até a
 5.2.10 também passavam pelo Frama-C sobre o C; a 5.2.11 não contém C. Os alvos `check` e `test-all` não substituem a comparação diferencial
 com o executável 5.2.10 nem a validação dos pacotes nativos.
 

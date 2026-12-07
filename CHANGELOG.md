@@ -16,6 +16,11 @@ releases are unchanged.
   selection and the X25519 ladder swap; a new routine swaps the 5-limb field
   elements used by curve25519-dalek. Other targets use equivalent portable
   Rust.
+- Prove in EasyCrypt that every linked Jasmin routine computes its
+  specification (`jasmin/proofs`): MAC comparison, the ML-KEM selection, both
+  X25519 swaps, and the AES-256 block and CTR routines against FIPS 197.
+  `make test-jasmin` extracts the sources with `jasmin2ec` and checks the
+  proofs.
 - Port the archive reader and writer, the VaptVupt, LZH and STORE codecs,
   password and hybrid post-quantum encryption, disk images and deduplication.
   Cryptographic primitives come from vendored RustCrypto and dalek crates;

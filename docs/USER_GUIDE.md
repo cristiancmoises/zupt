@@ -429,7 +429,8 @@ than treating build output as source.
 
 The release gate also runs `make test-jasmin`: the Jasmin safety and
 constant-time checks of the routines that the Rust code links on x86-64 Linux,
-and a byte comparison with the built executable. Releases up to 5.2.10 also
+the EasyCrypt proofs in `jasmin/proofs` that those routines compute their
+specifications, and a byte comparison with the built executable. Releases up to 5.2.10 also
 ran Frama-C over their C sources; 5.2.11 contains no C.
 Distribution-friendly `check` and `test-all` do not replace the differential
 checks against the 5.2.10 executable or native package acceptance.

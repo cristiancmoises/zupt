@@ -95,10 +95,15 @@ and checksum placement as described below.
 The Jasmin safety, constant-time and compiler-output checks cover the routines
 in `jasmin/` that the Rust code links on x86-64 Linux: MAC comparison,
 AES-256-CTR, the ML-KEM implicit-rejection selection and the X25519 ladder
-swap. They do not prove the rest of the Rust ML-KEM implementation,
-this hybrid composition, or the whole application. Whole-algorithm functional
-proofs, composition proofs and correspondence to the deployed Rust artifact
-remain separate obligations; this migration does not discharge them.
+swap. EasyCrypt proofs in `jasmin/proofs` show that each of these routines
+computes its specification: 32-byte equality, conditional selection and swap,
+and AES-256 (FIPS 197) in CTR mode with a 64-bit big-endian counter, for
+identical or disjoint input and output buffers. The proofs rely on the
+Jasmin-to-EasyCrypt extraction and on the Jasmin library's x86 model, in which
+the AES S-box and MixColumns are abstract operators. They do not prove the
+rest of the Rust ML-KEM implementation, this hybrid composition, or the whole
+application; composition proofs and correspondence to the deployed Rust
+artifact remain separate obligations.
 
 ## Baseline considered here
 

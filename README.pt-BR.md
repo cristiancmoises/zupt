@@ -110,8 +110,11 @@ do Rust; a árvore não contém implementação em C. `make reference` baixa o
 executável 5.2.10 publicado, fixado por SHA-256, e `make test-rust-format`
 compara os arquivos com ele. Em x86-64 Linux o Rust usa o assembly verificado
 pelo Jasmin em `jasmin/` para comparar MACs, AES-256-CTR, a seleção da
-rejeição implícita do ML-KEM e a troca condicional do X25519; `make test-jasmin`
-executa o gate formal Jasmin.
+rejeição implícita do ML-KEM e a troca condicional do X25519. `make test-jasmin`
+executa o gate formal Jasmin: verificações de segurança de memória e de tempo
+constante, provas em EasyCrypt de que cada rotina calcula a sua especificação
+(no AES, o AES-256 da FIPS 197 em modo CTR com contador big-endian de 64 bits)
+e a comparação byte a byte com o executável gerado.
 
 Consulte os [requisitos de compilação](INSTALL.md#build-requirements).
 

@@ -354,8 +354,9 @@ For every published artifact:
 The Jasmin gate (`make test-jasmin`, part of `make release-check`) is a
 mandatory release condition. With the pinned Jasmin 2026.09.0 tools it
 regenerates `jasmin/*.s`, runs the safety and constant-time checkers on every
-exported routine, and compares the routines linked into the built `zupt` with
-the checked output. Missing tools or a failed check keep the release
+exported routine, checks the EasyCrypt r2026.09 functional-correctness proofs
+in `jasmin/proofs` against a fresh `jasmin2ec` extraction, and compares the
+routines linked into the built `zupt` with the checked output. Missing tools or a failed check keep the release
 unpublished. Releases up to 5.2.10 also required Frama-C gates over their C
 sources; 5.2.11 contains no C. The rest of the Rust implementation is not
 formally verified; its release gates are the native CI jobs, the differential

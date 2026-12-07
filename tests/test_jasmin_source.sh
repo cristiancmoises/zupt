@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (c) 2026 Cristian Cezar Moisés
 # Jasmin gate: regenerate the checked-in assembly, run the Jasmin safety and
-# constant-time checkers, and compare the instructions linked into ZUPT.
+# constant-time checkers, check the EasyCrypt functional-correctness proofs
+# and compare the instructions linked into ZUPT.
 # usage: test_jasmin_source.sh [ZUPT_EXECUTABLE]
 set -eu
 repo_root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
@@ -149,6 +150,63 @@ for unit in zupt_aes_ctr zupt_aes_ctr4; do
         "$test_tmp/$unit.s"
 done
 
+# Functional correctness: extract every source to EasyCrypt with jasmin2ec and
+# check the proofs in jasmin/proofs against the extracted programs. The eclib
+# files give the x86 instruction semantics, so their digest is pinned.
+jasmin2ec=${JASMIN2EC:-jasmin2ec}
+easycrypt=${EASYCRYPT:-easycrypt}
+eclib=${JASMIN_ECLIB:-}
+check_version "$jasmin2ec" --version
+# EasyCrypt prints its configuration on standard error.
+easycrypt_version=$("$easycrypt" config 2>&1 | tr -d '\r' | sed -n 's/^git-hash: //p')
+if [ "$easycrypt_version" != r2026.09 ]; then
+    printf 'FAIL: the proofs require EasyCrypt r2026.09, got %s\n' "${easycrypt_version:-nothing}" >&2
+    exit 1
+fi
+if [ -z "$eclib" ] || [ ! -f "$eclib/JModel_x86.ec" ]; then
+    printf 'FAIL: set JASMIN_ECLIB to the eclib directory of Jasmin 2026.09.0\n' >&2
+    exit 1
+fi
+eclib_digest=$(cd "$eclib" && find . -maxdepth 1 -name '*.ec' -type f | LC_ALL=C sort |
+    xargs sha256sum | sha256sum | cut -d ' ' -f 1)
+if [ "$eclib_digest" != 1a17cb28a194fcbcfdfbd33c805628c6221e9f54f52da6a34a7232fd89f7a39f ]; then
+    printf 'FAIL: %s is not the Jasmin 2026.09.0 eclib (digest %s)\n' "$eclib" "$eclib_digest" >&2
+    exit 1
+fi
+if grep -nEw 'admit|admitted|axiom|declare' "$repo_root"/jasmin/proofs/*.ec; then
+    printf 'FAIL: the proofs must not admit goals or add axioms\n' >&2
+    exit 1
+fi
+proof_dir="$test_tmp/proofs"
+mkdir "$proof_dir"
+for unit in zupt_aes_ctr zupt_aes_ctr4 zupt_mac_verify zupt_mlkem_select zupt_x25519_fe; do
+    run_check "$unit-extract" "$jasmin2ec" --arch=x86-64 \
+        -o "$proof_dir/$unit.ec" "$repo_root/jasmin/$unit.jazz"
+done
+cp "$repo_root"/jasmin/proofs/*.ec "$proof_dir/"
+for proof in ZuptMem ZuptAES Zupt_mac_verify_proof Zupt_mlkem_select_proof \
+        Zupt_x25519_fe_proof Zupt_aes_ctr_proof Zupt_aes_ctr4_proof; do
+    printf 'Running: %s\n' "$proof"
+    proof_status=0
+    (cd "$proof_dir" && "$easycrypt" compile -I "Jasmin:$eclib" -I . -timeout 30 \
+        "$proof.ec") >"$test_tmp/$proof.raw" 2>&1 || proof_status=$?
+    # Drop the progress display; keep messages.
+    tr '\r' '\n' <"$test_tmp/$proof.raw" | grep -Ev '^\[[-\\|/]\] \[[0-9]+\]' \
+        >"$test_tmp/$proof.log" || true
+    cat "$test_tmp/$proof.log"
+    if [ "$proof_status" -ne 0 ]; then
+        printf 'FAIL: %s exited %s\n' "$proof" "$proof_status" >&2
+        exit "$proof_status"
+    fi
+    # OCaml 5.0-5.3 runtimes print a memory notice that does not concern the proof.
+    if grep -Ei 'warning|critical|admit' "$test_tmp/$proof.log" |
+            grep -Fv 'garbage-collector regression (OCaml issue #13643)' | grep -q .; then
+        printf 'FAIL: %s emitted a warning\n' "$proof" >&2
+        exit 1
+    fi
+    printf 'PASS: %s\n' "$proof"
+done
+
 # Known-answer and differential AES tests run the same routines from Rust:
 # the FIPS 197 vector in zupt-jasmin and RustCrypto comparisons in zupt-format.
 if [ "${JASMIN_SKIP_CARGO:-0}" != 1 ]; then
@@ -162,5 +220,5 @@ if [ $# -ge 1 ]; then
         "$repo_root/tests/jasmin_binary_check.py" "$1" \
         "$test_tmp"/zupt_*-generated.o
 fi
-printf 'PASS: five Jasmin sources, their safety and constant-time checks, and the linked instructions\n'
-printf 'LIMIT: caller preconditions apply; functional correctness is tested, not proved\n'
+printf 'PASS: five Jasmin sources, their safety and constant-time checks, functional-correctness proofs and the linked instructions\n'
+printf 'LIMIT: the proofs trust jasmin2ec and the eclib x86 model, where the AES S-box and MixColumns are abstract; caller preconditions apply\n'

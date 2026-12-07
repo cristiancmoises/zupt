@@ -181,8 +181,11 @@ resists ordinary dead-store elimination but is not a formal claim about every
 compiler binary.
 
 Since 5.2.11 the source tree contains no C or Python GUI code. The Jasmin sources in `jasmin/` remain: on x86-64 Linux the Rust implementation links their checked assembly for MAC verification, AES-256-CTR, the ML-KEM implicit-rejection selection and the X25519 ladder swap (see `rust/jasmin`). Sections that name `src/`, `include/`, Frama-C, sanitizer or C-reference targets record the checks of releases up to 5.2.10. The Jasmin gate
-machine-checks memory safety and constant-time execution of those routines;
-the rest of the Rust implementation is not formally verified.
+machine-checks memory safety and constant-time execution of those routines,
+and EasyCrypt proofs in `jasmin/proofs` show that they compute their
+specifications (AES-256-CTR against FIPS 197, relative to the Jasmin
+library's x86 model); the rest of the Rust implementation is not formally
+verified.
 
 ## Security boundary and limitations
 

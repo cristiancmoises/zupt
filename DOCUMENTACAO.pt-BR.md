@@ -223,7 +223,8 @@ pré-requisitos disponíveis. Registre comandos, versões, diagnósticos e statu
 Desde a 5.2.11 a árvore não contém C nem a GUI em Python. As fontes Jasmin
 continuam em `jasmin/`: em x86-64 Linux, o Rust usa o assembly verificado para
 comparar MACs, AES-256-CTR, a seleção da rejeição implícita do ML-KEM e a troca
-condicional do X25519. `make test-jasmin` executa o gate formal; as análises
+condicional do X25519. `make test-jasmin` executa o gate formal, que inclui as
+provas de correção funcional em EasyCrypt (`jasmin/proofs`); as análises
 Frama-C valiam para o C das versões até a 5.2.10. `check` e `test-all` não substituem a comparação
 diferencial nem a validação dos pacotes nativos.
 
