@@ -196,3 +196,25 @@ pub unsafe extern "system" fn Java_co_securityops_zupt_core_archive_DesktopNativ
         Ok(entry.size as jni::jlong)
     })
 }
+
+/// DesktopNative.stage(fd, password, outFd): every member written to outFd in
+/// archive order, after which the encoded listing is returned. The output is
+/// only valid when the call returns without an exception.
+#[no_mangle]
+pub unsafe extern "system" fn Java_co_securityops_zupt_core_archive_DesktopNative_stage(
+    env: *mut jni::JNIEnv,
+    _receiver: jni::jobject,
+    fd: jni::jint,
+    secret: jni::jbyteArray,
+    output: jni::jint,
+) -> jni::jbyteArray {
+    guarded(env, ptr::null_mut(), || {
+        let secret = password(env, secret)?;
+        let mut out = BufWriter::new(file(output)?);
+        let entries = crate::stage(&mut file(fd)?, secret.as_deref().map(|s| &s[..]), &mut out)?;
+        out.into_inner()
+            .map_err(|error| error.into_error())?
+            .sync_all()?;
+        byte_array(env, &crate::encode_listing(&entries)?)
+    })
+}

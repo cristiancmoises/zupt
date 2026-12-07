@@ -8,6 +8,7 @@
 //! any name or content is exposed. Every operation reads the whole archive and
 //! checks every entry, so a listing or an extraction never returns data from
 //! an archive that fails verification.
+use std::cell::RefCell;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use zeroize::Zeroizing;
 use zupt_format::password::{authenticate_with_limits, EncryptedBlocks, KdfLimits};
@@ -26,6 +27,7 @@ pub struct EntryInfo {
     pub size: u64,
     pub modified: u64,
     pub attributes: u32,
+    pub blocks: u32,
 }
 
 fn invalid(message: &'static str) -> io::Error {
@@ -78,22 +80,32 @@ impl Write for Discard {
     }
 }
 
+/// Members the restore writes to the caller's output.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Selection {
+    None,
+    One(usize),
+    All,
+}
+
+/// The restore opens one writer per member, one after another on this
+/// thread, so every selected member shares the caller's output.
 enum Output<'a, W> {
     Discard(Discard),
-    Target(&'a mut W),
+    Target(&'a RefCell<&'a mut W>),
 }
 
 impl<W: Write> Write for Output<'_, W> {
     fn write(&mut self, data: &[u8]) -> io::Result<usize> {
         match self {
             Self::Discard(sink) => sink.write(data),
-            Self::Target(target) => target.write(data),
+            Self::Target(target) => target.borrow_mut().write(data),
         }
     }
     fn flush(&mut self) -> io::Result<()> {
         match self {
             Self::Discard(sink) => sink.flush(),
-            Self::Target(target) => target.flush(),
+            Self::Target(target) => target.borrow_mut().flush(),
         }
     }
 }
@@ -102,17 +114,17 @@ fn threads() -> usize {
     std::thread::available_parallelism().map_or(1, |n| n.get().min(4))
 }
 
-/// Restore every member, writing member `selected` to `target` and checking
-/// all others. Returns the metadata of every member.
+/// Restore every member, writing the selected ones to `target` in archive
+/// order and checking all others. Returns the metadata of every member.
 fn restore<W: Write>(
     input: &mut (impl Read + Seek),
     password: Option<&[u8]>,
-    selected: Option<usize>,
+    selected: Selection,
     target: &mut W,
 ) -> io::Result<Vec<EntryInfo>> {
     let keys = open_keys(input, password)?;
     let mut entries = Vec::new();
-    let mut target = Some(target);
+    let target = RefCell::new(target);
     let open = |entry: &zupt_format::index::Entry| {
         if entries.len() >= MAX_FILES {
             return Err(unsupported("Desktop archive exceeds the device file limit"));
@@ -123,20 +135,19 @@ fn restore<W: Write>(
             size: entry.original_size,
             modified: entry.modified,
             attributes: entry.attributes,
+            blocks: entry.blocks,
         });
-        Ok(match (selected == Some(index), target.take()) {
-            (true, Some(target)) => Output::Target(target),
-            (_, unused) => {
-                target = unused;
-                Output::Discard(Discard)
-            }
+        Ok(match selected {
+            Selection::All => Output::Target(&target),
+            Selection::One(chosen) if chosen == index => Output::Target(&target),
+            _ => Output::Discard(Discard),
         })
     };
     match &keys {
         Some(keys) => zupt_format::store::restore_with_blocks(input, open, keys)?,
         None => zupt_format::store::restore_with_policy(input, open, threads(), false)?,
     };
-    if let Some(index) = selected {
+    if let Selection::One(index) = selected {
         if index >= entries.len() {
             return Err(invalid("File index is out of bounds"));
         }
@@ -146,7 +157,7 @@ fn restore<W: Write>(
 
 /// List the members after checking the whole archive.
 pub fn list(input: &mut (impl Read + Seek), password: Option<&[u8]>) -> io::Result<Vec<EntryInfo>> {
-    restore(input, password, None, &mut Discard)
+    restore(input, password, Selection::None, &mut Discard)
 }
 
 /// Check every member and the archive integrity data.
@@ -179,9 +190,22 @@ pub fn extract(
     index: usize,
     output: &mut impl Write,
 ) -> io::Result<EntryInfo> {
-    let entries = restore(input, password, Some(index), output)?;
+    let entries = restore(input, password, Selection::One(index), output)?;
     output.flush()?;
     Ok(entries[index].clone())
+}
+
+/// Write every member to `output`, concatenated in archive order, and return
+/// their metadata; member `i` starts at the sum of the earlier sizes. As with
+/// [`extract`], the output is only trustworthy if this returns Ok.
+pub fn stage(
+    input: &mut (impl Read + Seek),
+    password: Option<&[u8]>,
+    output: &mut impl Write,
+) -> io::Result<Vec<EntryInfo>> {
+    let entries = restore(input, password, Selection::All, output)?;
+    output.flush()?;
+    Ok(entries)
 }
 
 /// Header flags without a password: bit 0 encrypted, bit 1 recipient-encrypted.
@@ -196,7 +220,7 @@ pub fn probe(input: &mut (impl Read + Seek)) -> io::Result<u32> {
 
 /// Serialize a listing for Java's DataInputStream: a 32-bit count, then per
 /// member a 32-bit UTF-8 path length, the path, 64-bit size and modification
-/// time in nanoseconds, and 32-bit attributes, all big-endian.
+/// time in nanoseconds, 32-bit attributes and 32-bit block count, all big-endian.
 pub fn encode_listing(entries: &[EntryInfo]) -> io::Result<Zeroizing<Vec<u8>>> {
     let mut out = Zeroizing::new(Vec::new());
     let count = u32::try_from(entries.len()).map_err(|_| invalid("too many members"))?;
@@ -209,6 +233,7 @@ pub fn encode_listing(entries: &[EntryInfo]) -> io::Result<Zeroizing<Vec<u8>>> {
         out.extend_from_slice(&entry.size.to_be_bytes());
         out.extend_from_slice(&entry.modified.to_be_bytes());
         out.extend_from_slice(&entry.attributes.to_be_bytes());
+        out.extend_from_slice(&entry.blocks.to_be_bytes());
     }
     Ok(out)
 }
@@ -220,7 +245,8 @@ mod tests {
     use zupt_format::password::PasswordKdf;
     use zupt_format::pq::{Mode, RecipientKey};
     use zupt_format::writer::{
-        write_single_reader, Compression, DiskEncryption, Layout, WriteOptions,
+        write_single_reader, write_with_options, Compression, DiskEncryption, Layout, StoreInput,
+        WriteOptions,
     };
 
     const NAME: &str = "ação/日本.bin";
@@ -308,6 +334,61 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn stage_writes_every_member_in_order_and_listing_encodes_them() {
+        let dir = std::env::temp_dir().join(format!("zupt-android-stage-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let members: [(&str, Vec<u8>); 3] = [
+            ("a/first.bin", sample()),
+            ("empty", Vec::new()),
+            ("último.txt", b"third member".to_vec()),
+        ];
+        let inputs: Vec<_> = members
+            .iter()
+            .enumerate()
+            .map(|(i, (name, data))| {
+                let path = dir.join(format!("{i}"));
+                std::fs::write(&path, data).unwrap();
+                StoreInput {
+                    path,
+                    name: name.to_string(),
+                }
+            })
+            .collect();
+        let mut out = Cursor::new(Vec::new());
+        let options = WriteOptions {
+            compression: Compression::VaptVupt,
+            block_size: 65536,
+            layout: Layout::Flat,
+            index_level: 7,
+            comment: Default::default(),
+        };
+        write_with_options(&mut out, &inputs, None, options).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        let bytes = out.into_inner();
+        let mut staged = Vec::new();
+        let entries = stage(&mut Cursor::new(&bytes), None, &mut staged).unwrap();
+        let names: Vec<_> = entries.iter().map(|e| e.path.as_str()).collect();
+        assert_eq!(names, ["a/first.bin", "empty", "último.txt"]);
+        let expected: Vec<u8> = members
+            .iter()
+            .flat_map(|(_, d)| d.iter().copied())
+            .collect();
+        assert_eq!(staged, expected);
+        assert_eq!(entries[0].blocks, 4);
+        assert_eq!(entries[1].size, 0);
+        let mut one = Vec::new();
+        extract(&mut Cursor::new(&bytes), None, 2, &mut one).unwrap();
+        assert_eq!(one, b"third member");
+        let listing = encode_listing(&entries).unwrap();
+        assert_eq!(&listing[..4], &3u32.to_be_bytes());
+        let first = 4 + 4 + "a/first.bin".len();
+        assert_eq!(
+            &listing[first..first + 8],
+            &(sample().len() as u64).to_be_bytes()
+        );
     }
 
     #[test]
