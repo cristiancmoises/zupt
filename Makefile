@@ -95,7 +95,7 @@ ZUPT_REFERENCE ?=
         gui install-gui audit-rust-gui test-rust-gui-install reference \
         rust-sdk rust-sdk-shared test-rust-sdk audit-rust-sdk \
         test-rust-units test-rust-format test-rust-varint audit-rust-varint \
-        test-rust-jasmin audit-rust-jasmin test-jasmin \
+        test-rust-jasmin audit-rust-jasmin test-jasmin test-rust-android audit-rust-android \
         check-cli test-threaded-harness test-ci-credentials test-installed-docs \
         test-installed-smoke-harness test-portable-gui test-mutation-smoke
 
@@ -486,6 +486,17 @@ audit-rust-jasmin:
 	$(CARGO) clippy --locked --offline --jobs $(RUST_BUILD_JOBS) \
 		--manifest-path rust/jasmin/Cargo.toml --target-dir "$(RUST_TARGET_DIR)" --features std --all-targets -- -D warnings
 
+# Desktop archive reader for the Android app (rust/android). Its JNI layer
+# needs bindgen output for the target's jni.h and is built by the Android project.
+test-rust-android:
+	$(CARGO) test --locked --offline $(RUST_TARGET_FLAG) --jobs $(RUST_BUILD_JOBS) \
+		--manifest-path rust/android/Cargo.toml --target-dir "$(RUST_TARGET_DIR)"
+
+audit-rust-android:
+	$(CARGO) fmt --manifest-path rust/android/Cargo.toml --check
+	$(CARGO) clippy --locked --offline --jobs $(RUST_BUILD_JOBS) \
+		--manifest-path rust/android/Cargo.toml --target-dir "$(RUST_TARGET_DIR)" --all-targets -- -D warnings
+
 # Formal gate: needs Jasmin 2026.09.0 (JASMINC, JASMIN_CT, JASMIN_SAFETY) and
 # EasyCrypt with the Jasmin library for the functional-correctness proofs.
 test-jasmin: $(TARGET)
@@ -536,7 +547,7 @@ test-mutation-smoke: $(TARGET)
 # Release-only gates need a committed Git checkout and packaging metadata.
 # Keep them out of downstream %check, which intentionally has no dist rebuild.
 release-check: test-all audit-licenses audit-rust-format audit-rust-sdk audit-rust-varint \
-		audit-rust-jasmin test-jasmin test-dist-source-state test-quick-harness \
+		audit-rust-jasmin audit-rust-android test-jasmin test-dist-source-state test-quick-harness \
 		test-packaging-failures test-portable-gui
 	$(Q)bash tests/test_packaging_syntax.sh
 	$(Q)bash scripts/test-installed-zupt.sh ./$(TARGET)
@@ -562,7 +573,7 @@ release-check: test-all audit-licenses audit-rust-format audit-rust-sdk audit-ru
 #
 # This is the recommended target for OBS %check sections.
 
-check: check-cli test-rust-units test-rust-varint test-rust-jasmin test-rust-sdk test-threaded-harness \
+check: check-cli test-rust-units test-rust-varint test-rust-jasmin test-rust-android test-rust-sdk test-threaded-harness \
 		test-ci-credentials test-installed-docs test-installed-smoke-harness
 	@echo ""
 	@echo "  ═════════════════════════════════════════"
