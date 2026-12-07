@@ -241,7 +241,8 @@ pub unsafe extern "C" fn zuptsdk_archive_info_read(
             if !data.starts_with(b"ZUPT\x1a\0") {
                 return Err(Error::new(-4, "bad archive magic"));
             }
-            let info = zupt_format::info::read_info(&mut io::Cursor::new(data))?;
+            // The C SDK reported no blocks for an unsupported footer version.
+            let info = zupt_format::info::read_info_strict(&mut io::Cursor::new(data))?;
             let h = &info.header;
             let mut uuid = [0; 37];
             {
@@ -302,6 +303,54 @@ flag!(zuptsdk_archive_info_is_disk_image, 64);
 #[no_mangle]
 pub unsafe extern "C" fn zuptsdk_archive_info_uuid(p: *const Info) -> *const c_char {
     p.as_ref().map_or(c"".as_ptr(), |i| i.uuid.as_ptr().cast())
+}
+
+#[cfg(test)]
+mod info_tests {
+    use super::*;
+
+    unsafe fn block_count(ctx: *mut Ctx, archive: &[u8]) -> (i32, u32) {
+        let mut info = ptr::null_mut();
+        let rc = zuptsdk_archive_info_read(ctx, archive.as_ptr(), archive.len(), &mut info);
+        let blocks = zuptsdk_archive_info_block_count(info);
+        zuptsdk_archive_info_destroy(info);
+        (rc, blocks)
+    }
+
+    #[test]
+    fn archive_info_reports_no_blocks_for_an_unsupported_footer_version() {
+        unsafe {
+            let (mut ctx, mut opts) = (ptr::null_mut(), ptr::null_mut());
+            assert_eq!(zuptsdk_ctx_create(&mut ctx), 0);
+            assert_eq!(zuptsdk_options_create(&mut opts), 0);
+            let input = [b'z'; 4096];
+            let (mut out, mut size) = (ptr::null_mut(), 0usize);
+            assert_eq!(
+                archive::zuptsdk_compress_buffer(
+                    ctx,
+                    opts,
+                    c"payload.bin".as_ptr(),
+                    input.as_ptr(),
+                    input.len(),
+                    ptr::null_mut(),
+                    ptr::null(),
+                    &mut out,
+                    &mut size,
+                ),
+                0
+            );
+            let mut archive = std::slice::from_raw_parts(out, size).to_vec();
+            memory::zuptsdk_free(out.cast());
+            assert_eq!(block_count(ctx, &archive), (0, 1));
+            // The footer version is the last field before the 32-byte trailer.
+            let version = archive.len() - 4 - if archive[7] >= 5 { 32 } else { 0 };
+            assert_eq!(archive[version], 1);
+            archive[version] = 2;
+            assert_eq!(block_count(ctx, &archive), (0, 0));
+            zuptsdk_options_destroy(opts);
+            zuptsdk_ctx_destroy(ctx);
+        }
+    }
 }
 
 #[cfg(all(test, feature = "full-sdk-fields", not(feature = "libvuptsdk-base")))]
