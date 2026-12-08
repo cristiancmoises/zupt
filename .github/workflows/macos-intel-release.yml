@@ -1,0 +1,88 @@
+name: Zupt 5.2.11 Intel DMG
+on:
+  push:
+    branches:
+      - release-build/zupt-5.2.11-macos-intel
+permissions:
+  contents: read
+env:
+  SOURCE: a24aa335ab7ef6d35024a894615a40b8a6c0149c
+  MACOSX_DEPLOYMENT_TARGET: '12.0'
+  RUSTUP_TOOLCHAIN: 1.93.0
+  CARGO_BUILD_JOBS: 2
+jobs:
+  build:
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: a24aa335ab7ef6d35024a894615a40b8a6c0149c
+      - name: Build from the signed release commit
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          test "$(uname -m)" = x86_64
+          [[ $(sw_vers -productVersion) == 15.* ]]
+          rustup toolchain install 1.93.0 --profile minimal --component rustfmt --component clippy
+          DIST_DIR="$PWD/out" RUN_CHECKS=1 JOBS=2 bash packaging/build-dmg.sh
+          test -s out/ZUPT-5.2.11-macOS-x86_64.dmg
+          (cd out && shasum -a 256 ZUPT-5.2.11-macOS-x86_64.dmg > SHA256SUMS-macos-intel)
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: zupt-5.2.11-intel-dmg
+          path: out/
+          if-no-files-found: error
+  test:
+    needs: build
+    name: Test the exact DMG on macOS ${{ matrix.major }} Intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - major: '15'
+            runner: macos-15-intel
+          - major: '26'
+            runner: macos-26-intel
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: a24aa335ab7ef6d35024a894615a40b8a6c0149c
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: zupt-5.2.11-intel-dmg
+          path: out
+      - name: Verify, mount, install and test the downloaded image
+        env:
+          EXPECTED_MAJOR: ${{ matrix.major }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          test "$(uname -m)" = x86_64
+          os=$(sw_vers -productVersion)
+          [[ $os == "$EXPECTED_MAJOR".* ]]
+          (cd out && shasum -a 256 -c SHA256SUMS-macos-intel)
+          dmg=out/ZUPT-5.2.11-macOS-x86_64.dmg
+          hdiutil verify "$dmg"
+          mount_point=$(mktemp -d)
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount_point" "$dmg" >/dev/null
+          trap 'hdiutil detach "$mount_point" >/dev/null' EXIT
+          python3 scripts/check-installed-docs.py "$PWD" "$mount_point" macos
+          binary="$mount_point/ZUPT.app/Contents/MacOS/zupt"
+          test "$(lipo -archs "$binary")" = x86_64
+          xcrun vtool -show-build "$binary" | tee build-version.txt
+          grep -Eq 'minos[[:space:]]+12\.0([[:space:]]|$)' build-version.txt
+          test ! -e /usr/local/bin/zupt
+          export XDG_BIN_HOME="$(mktemp -d)"
+          bash "$mount_point/Install ZUPT.command"
+          installed="$XDG_BIN_HOME/zupt"
+          if [[ ! -x $installed ]]; then installed=/usr/local/bin/zupt; fi
+          cmp "$binary" "$installed"
+          v=$("$installed" --version)
+          grep -Fq 'zupt 5.2.11 (Rust)' <<< "$v"
+          bash packaging/build-dmg.sh --test-binary "$installed"
+          printf 'Verified macOS %s x86_64, using artifact from %s\n' "$os" "$SOURCE"
