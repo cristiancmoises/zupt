@@ -3,6 +3,7 @@
 
 import argparse
 import ctypes as c
+import sys
 from pathlib import Path
 
 Pointer = c.c_void_p
@@ -65,18 +66,26 @@ def check(library: Path, preview: bool) -> None:
     incomplete = Allocator(hooks.malloc_fn, hooks.free_fn, Realloc(), None)
     assert install(c.byref(incomplete)) == -1
     source = (c.c_ubyte * 37)(*range(1, 38))
-    # Reject the storage allocation, then the handle allocation after the
-    # copy, then allow both. Every path must return the entire backing store
-    # zeroed, including any bytes left unused for page alignment.
-    for deny in (1, 2, 0):
+    failed_output = 1 if preview else None
+    oversized = (c.c_ubyte * 65537)()
+    for length in (0, len(oversized)):
+        handle = Pointer(1)
+        assert copy(oversized, length, c.byref(handle)) == -1
+        assert handle.value == failed_output
+        assert attempts == 0 and not released and not unexpected
+
+    def exercise(deny_at: int = 0, *, lock_denied: bool = False) -> None:
+        nonlocal attempts, deny
+        deny = deny_at
         attempts = 0
         blocks.clear()
         released.clear()
         handle = Pointer(1)
         rc = copy(source, len(source), c.byref(handle))
-        if deny:
-            assert rc == -2 and attempts == deny
-            assert handle.value == (1 if preview else None)
+        if deny or lock_denied:
+            assert rc == -2 and attempts == (1 if lock_denied else deny)
+            assert len(blocks) == (0 if deny == 1 else 1)
+            assert handle.value == failed_output
         else:
             assert rc == 0 and attempts == 2 and handle.value in blocks
             destroy(handle)
@@ -86,6 +95,31 @@ def check(library: Path, preview: bool) -> None:
             storage = next(iter(blocks))
             assert (storage, True) in released
         assert bytes(source) == bytes(range(1, 38))
+
+    exercise(1)  # Storage allocation fails.
+    exercise(2)  # Handle allocation fails after the copy.
+    if sys.platform == "linux":
+        check_lock_denial(exercise)
+    exercise()  # A fresh copy must still succeed after all failures.
+
+
+def check_lock_denial(exercise) -> None:
+    import resource
+
+    # CAP_IPC_LOCK lets a privileged process bypass RLIMIT_MEMLOCK.
+    status = Path("/proc/self/status")
+    if status.is_file():
+        for line in status.read_bytes().splitlines():
+            if line.startswith(b"CapEff:") and int(line.split()[1], 16) & (1 << 14):
+                print("SKIP: run without CAP_IPC_LOCK to exercise page-lock denial")
+                return
+    limits = resource.getrlimit(resource.RLIMIT_MEMLOCK)
+    try:
+        resource.setrlimit(resource.RLIMIT_MEMLOCK, (0, limits[1]))
+        exercise(lock_denied=True)
+    finally:
+        resource.setrlimit(resource.RLIMIT_MEMLOCK, limits)
+    print("PASS: denied page lock wiped storage without allocating a handle")
 
 
 if __name__ == "__main__":

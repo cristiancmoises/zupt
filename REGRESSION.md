@@ -69,7 +69,14 @@ preview preserves the caller's handle slot on a failed creation.
 The isolated `tests/test_sdk_secure_storage.py` process installs an allocator
 before the first SDK call. Deny the backing allocation and then the handle
 allocation. Require balanced frees and zeroed backing storage, including
-alignment padding, on rollback and normal destruction.
+alignment padding, on rollback and normal destruction. Reject zero and
+65,537 bytes before calling the allocator.
+
+On Linux, run `make test-rust-sdk` without `CAP_IPC_LOCK`. Each isolated
+storage test temporarily sets its own soft `RLIMIT_MEMLOCK` to zero.
+Require a failed copy, no handle allocation, one wiped allocation returned
+and the correct output slot for each ABI. Restore the limit and require
+a successful retry. A privileged skip leaves this check outstanding.
 
 **SDK-ABI-02** checks the detached and file APIs, error codes and untouched
 outputs. A truncated header, short tag or modified tag must leave no output
