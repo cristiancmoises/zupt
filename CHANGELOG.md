@@ -2,6 +2,9 @@
 
 ## [5.2.12] — Release candidate
 
+- Check every bundled Rust source and patch notice against its inventory
+  in CI and before release. Correct the file hashes for the existing
+  Jasmin integrations in curve25519-dalek and ml-kem.
 - Validate secure buffer lengths before accessing the source. Wipe the
   complete allocation in one pass before unlocking secret-bearing pages.
 - Preserve the base SDK's failure convention when all features are enabled.

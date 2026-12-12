@@ -90,7 +90,7 @@ ZUPT_REFERENCE ?=
 
 .DELETE_ON_ERROR:
 .PHONY: all clean install uninstall test test-all release-check check check-gui \
-        help audit-licenses source-audit dist test-dist-source-state test-quick-harness \
+        help audit-licenses audit-vendor source-audit dist test-dist-source-state test-quick-harness \
         test-packaging-failures rust rust-platform force-selection audit-rust-format \
         gui install-gui audit-rust-gui test-rust-gui-install reference \
         rust-sdk rust-sdk-shared test-rust-sdk audit-rust-sdk \
@@ -549,9 +549,12 @@ test-all: check test-mutation-smoke
 test-mutation-smoke: $(TARGET)
 	$(Q)$(PYTHON) -B tests/test_mutation_smoke.py ./$(TARGET)
 
+audit-vendor: tests/test_vendor_sources.py
+	$(Q)$(PYTHON) -B tests/test_vendor_sources.py
+
 # Release-only gates need a committed Git checkout and packaging metadata.
 # Keep them out of downstream %check, which intentionally has no dist rebuild.
-release-check: test-all audit-licenses audit-rust-format audit-rust-sdk audit-rust-varint \
+release-check: audit-vendor test-all audit-licenses audit-rust-format audit-rust-sdk audit-rust-varint \
 		audit-rust-jasmin audit-rust-android test-jasmin test-dist-source-state test-quick-harness \
 		test-packaging-failures test-portable-gui
 	$(Q)bash tests/test_packaging_syntax.sh
@@ -631,6 +634,7 @@ help:
 	@echo "  make reference    Fetch the pinned ZUPT 5.2.10 executable (network)"
 	@echo "  make test-rust-format Differential archive checks against that reference"
 	@echo "  make audit-rust-format Rust formatting and Clippy checks"
+	@echo "  make audit-vendor Verify all bundled Rust source hashes and inventory coverage"
 	@echo "  make rust-sdk     Build the Rust static C-ABI SDK (offline)"
 	@echo "  make rust-sdk-shared Build the versioned Rust SDK shared library"
 	@echo "  make test-rust-sdk Check the Rust SDK and its exported ABI"

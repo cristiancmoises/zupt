@@ -51,6 +51,9 @@ jobs:
       - name: Audit tracked files, worktree and HEAD archive
         run: bash scripts/check-source-only.sh
 
+      - name: Verify bundled Rust sources and local patches
+        run: make audit-vendor
+
       - name: Exercise positive and negative scanner fixtures
         run: bash tests/test_source_only.sh
 

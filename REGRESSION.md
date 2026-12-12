@@ -360,6 +360,15 @@ retain 16 KiB page alignment checks. JVM bounds tests do not qualify JNI decodin
 
 ## Propagation and release
 
+Run `make audit-vendor` on a complete checkout before building release
+artifacts. CI and `make release-check` require an exact inventory of the
+regular files under `rust/vendor` and `rust/gui/vendor`. Each tree has its
+own `SOURCE-SHA256SUMS` covering all other files, including patch notes
+and `UPSTREAM-SHA256SUMS`. The upstream hashes identify the original
+packages. Review each local change against its source before updating the
+corresponding file hashes. A passing inventory check alone cannot establish
+the origin or safety of a dependency.
+
 An externally visible engine, format, ABI or CLI change requires the affected
 consumer commands above. An internal change may omit a consumer only with
 documented dependency evidence showing that its contract is unaffected.
