@@ -20,7 +20,7 @@
 # installed smoke test.
 
 Name:           zupt
-Version:        5.2.11
+Version:        5.2.12
 Release:        1%{?dist}
 Summary:        Backup compression with authenticated and post-quantum encryption
 
@@ -110,6 +110,10 @@ bash scripts/install-rust-licenses.sh "%{buildroot}%{_datadir}/licenses/%{name}/
 %endif
 
 %changelog
+* Sat Dec 12 2026 Cristian Cezar Moisés <sac@securityops.co> - 5.2.12-1
+- Validate secure buffer sizes before reading input and wipe before unlocking.
+- Expand SDK tests and include the Android archive reader in the source.
+
 * Sun Dec 06 2026 Cristian Cezar Moisés <sac@securityops.co> - 5.2.11-1
 - Build the command-line tool entirely from the Rust implementation; the C
   sources and Python desktop interface are removed. Jasmin-checked assembly

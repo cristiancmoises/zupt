@@ -1,3 +1,10 @@
+zupt (5.2.12-1) UNRELEASED; urgency=medium
+
+  * Check secure buffer sizes before reading and wipe storage before unlock.
+  * Exercise the SDK feature combinations and Android archive reader.
+
+ -- Cristian Cezar Moisés <sac@securityops.co>  Sat, 12 Dec 2026 00:00:00 -0300
+
 zupt (5.2.11-1) UNRELEASED; urgency=medium
 
   * Build the command-line tool entirely from the Rust implementation; the C

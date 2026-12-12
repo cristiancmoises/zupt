@@ -243,7 +243,8 @@ typedef void (*zuptsdk_log_fn)(void *userdata, zuptsdk_log_level_t level, const 
 
 /**
  * Custom allocator hooks. Set globally via zuptsdk_set_allocator().
- * If any function is NULL, libc malloc/free/realloc is used.
+ * A non-NULL table must supply all three functions. An incomplete table
+ * is rejected without changing the installed allocator.
  * realloc_fn must accept (NULL, n) as malloc(n) and (p, 0) as free(p).
  */
 typedef struct {
@@ -341,8 +342,9 @@ int zuptsdk_options_set_max_decompressed(zuptsdk_options_t *opts,
  * ════════════════════════════════════════════════════════════════════════ */
 
 /**
- * Allocate a secure buffer: backing memory is mlock()ed (locked into RAM,
- * never swapped to disk) and explicit_bzero()ed on destroy.
+ * Allocate zero-filled storage. Creation fails if the operating system
+ * cannot lock the pages. Destruction wipes the backing allocation before
+ * unlocking the pages and returning the allocation to the allocator.
  *
  * @param size      requested size in bytes (1..65536)
  * @param buf_out   [out,transfers] receives buffer handle
@@ -369,8 +371,10 @@ int zuptsdk_secure_buf_get(zuptsdk_secure_buf_t *buf,
                            uint8_t **data_out, size_t *size_out);
 
 /**
- * Convenience: copy data into a new secure buffer.
- * Useful when migrating an existing plain buffer to secure storage.
+ * Copy 1..65536 bytes into an independent secure buffer. Invalid sizes are
+ * rejected before reading data. For a valid size, data must point to that
+ * many readable bytes. The caller still owns and must wipe the original.
+ * A valid buf_out receives NULL on failure in the in-tree SDK.
  */
 int zuptsdk_secure_buf_from_data(const uint8_t *data, size_t size,
                                  zuptsdk_secure_buf_t **buf_out);

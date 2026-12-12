@@ -49,6 +49,7 @@ Regression acceptance commands:
 
 ```sh
 make test-rust-sdk
+cargo test --locked --offline --manifest-path rust/sdk/Cargo.toml --all-features --lib
 make sdk-verify-symbols
 python3 -m unittest discover -s sdk/tests -p test_python_loader.py -v
 ZUPTSDK_LIBRARY="${RUST_SDK_LIBRARY:?select the built Rust SDK}" python3 -B sdk/tests/test_python.py
@@ -59,6 +60,23 @@ Run native Linux, macOS and Windows jobs for a changed ABI or platform adapter.
 Check original symbol versions and Windows ordinals, allocator ownership,
 error handling, actual Qt signals and installed CLI/GUI identity. A Rust GUI
 with a selected C backend does not satisfy the migration contract.
+
+**SDK-MEM-01** covers rejected sizes, the 1 and 65,536 byte boundaries,
+embedded zero bytes and independent storage. Run the Rust memory tests in
+the default, base, preview and combined configurations. The base profile
+takes precedence when Cargo unifies both features. Only the standalone
+preview preserves the caller's handle slot on a failed creation.
+The isolated `tests/test_sdk_secure_storage.py` process installs an allocator
+before the first SDK call. Deny the backing allocation and then the handle
+allocation. Require balanced frees and zeroed backing storage, including
+alignment padding, on rollback and normal destruction.
+
+**SDK-ABI-02** checks the detached and file APIs, error codes and untouched
+outputs. A truncated header, short tag or modified tag must leave no output
+or staging file. A valid retry must restore the original bytes. On Linux,
+`make test-rust-sdk-fields` runs the native preview
+through `tests/test_native_sdk_preview.py`. Run the same script against
+the native macOS and Windows builds with Python assertions enabled.
 
 ## Independent libvuptsdk
 

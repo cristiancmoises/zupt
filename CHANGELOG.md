@@ -1,5 +1,19 @@
 # ZUPT Changelog
 
+## [5.2.12] — Release candidate
+
+- Validate secure buffer lengths before accessing the source. Wipe the
+  complete allocation in one pass before unlocking secret-bearing pages.
+- Preserve the base SDK's failure convention when all features are enabled.
+  Exercise invalid lengths, independent copies and the supported feature
+  combinations. The native ABI tests now use complete function signatures
+  and keep password parameters alive through the last file operation.
+- Include the Android reader for plain and password-protected desktop
+  archives. It verifies every member before returning a listing or publishing
+  extracted files. Recipient archives still require a desktop reader.
+- Keep the desktop archive formats at 1.6 for plain data and 1.7 for new
+  encrypted archives. The SDK changes require no key or archive migration.
+
 ## [5.2.11] — Rust implementation
 
 ZUPT 5.2.11 is implemented entirely in Rust. Archive formats 1.6 and 1.7, the

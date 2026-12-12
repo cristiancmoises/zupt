@@ -7,6 +7,11 @@ authenticated encryption. It archives files and directories in `.zupt`
 containers, supports multithreaded operation and provides a Rust/Qt desktop
 interface.
 
+**5.2.12 is a release candidate.** It tightens secure buffer handling in the
+Rust SDK and includes the Android desktop archive reader. Existing archives
+and keys need no conversion. See the [changes](CHANGELOG.md) and
+[validation requirements](REGRESSION.md) before testing this branch.
+
 **Published release: ZUPT 5.2.11.** The command-line tool, SDK with a C ABI,
 and Qt desktop application are implemented in Rust. The release tag and
 this maintenance branch can differ; use the signed tag to reproduce the

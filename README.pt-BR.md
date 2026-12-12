@@ -8,6 +8,11 @@ criptografia autenticada opcional. Reúne arquivos e diretórios em contêineres
 `.zupt`, oferece processamento com múltiplas threads e conta com uma interface
 de desktop em Rust/Qt.
 
+**A versão 5.2.12 está em testes.** Ela reforça o tratamento de segredos
+no SDK Rust e inclui o leitor de arquivos de desktop para Android. Os arquivos
+e as chaves existentes dispensam conversão. Consulte as [mudanças](CHANGELOG.md)
+e os [critérios de validação](REGRESSION.md) antes de testar esta versão.
+
 **Versão publicada: ZUPT 5.2.11.** A ferramenta de linha de comando, o SDK
 com ABI C e a interface de desktop em Qt são implementados em Rust. A tag
 de lançamento e esta branch de manutenção podem diferir; use a tag assinada

@@ -367,7 +367,7 @@ version = "1.9.0"
 
 [[package]]
 name = "zupt-format"
-version = "5.2.11"
+version = "5.2.12"
 dependencies = [
  "aes",
  "argon2",
@@ -394,15 +394,15 @@ dependencies = [
 
 [[package]]
 name = "zupt-jasmin"
-version = "5.2.11"
+version = "5.2.12"
 
 [[package]]
 name = "zupt-linux-io"
-version = "5.2.11"
+version = "5.2.12"
 dependencies = [
  "libc",
 ]
 
 [[package]]
 name = "zupt-varint"
-version = "5.2.11"
+version = "5.2.12"

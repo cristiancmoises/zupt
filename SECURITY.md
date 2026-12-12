@@ -1,4 +1,4 @@
-# Security Policy — ZUPT 5.2.11
+# Security Policy — ZUPT 5.2.12
 
 ## Reporting vulnerabilities
 
@@ -52,6 +52,20 @@ passed in the full local Linux gate for commit `ff99770`.
 On Windows, the prompt requires a real console input handle before entering
 `_getch`; redirected input and console EOF fail instead of blocking a native
 release gate.
+
+## SDK secret storage
+
+The C ABI accepts 1 through 65,536 bytes per secure buffer. The SDK rejects
+invalid lengths before reading the source and locks the destination pages
+before copying. If locking fails, the operation fails. Destroying the handle
+wipes the backing allocation, including alignment padding, before unlocking
+and freeing the memory.
+
+Use a live, readable source for the entire call. Wipe caller-owned copies
+separately. A pointer from `zuptsdk_secure_buf_get` is borrowed and expires
+when the buffer is destroyed. Serialize access with destruction. Locking
+these pages does not protect other copies, process dumps or a compromised
+process. See [the public header](sdk/include/zuptsdk.h) for ownership rules.
 
 ## Bundled codec boundary
 
@@ -331,7 +345,8 @@ release assets. Trust an artifact only when its exact format has recorded
 content/metadata inspection, extracted or installed smoke tests and applicable
 archive round trips. Never treat an unexecuted platform as passing.
 
-AppImage is not promoted for 5.2.10. Bare executables, unbuilt GUI installers
+AppImage is excluded until the exact runtime, redistribution evidence and
+installed smoke test are verified. Bare executables, unbuilt GUI installers
 and untested Windows/macOS binaries are outside this release claim. Existing
 packaging recipes and historical platform results do not establish new builds.
 

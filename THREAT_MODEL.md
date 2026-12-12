@@ -1,4 +1,4 @@
-# ZUPT 5.2.11 threat model
+# ZUPT 5.2.12 threat model
 
 This document defines the security boundary of the ZUPT archive tool. It is
 not a certification, a guarantee against every hostile input, or a substitute
@@ -14,6 +14,15 @@ remain secret.
 It is not a network protocol, a full-disk encryption system, a multi-party or
 threshold scheme, a password manager, or a way to make an archive's existence
 plausibly deniable.
+
+## SDK caller boundary
+
+The SDK checks sizes and null pointers. It cannot establish the lifetime
+or capacity of a non-null pointer supplied by native code. Callers must
+provide valid, disjoint storage and keep handles live until calls finish.
+The secure buffer owns a separate locked copy. Its destruction cannot
+erase the original input or other copies made by the calling language.
+The regression cases are listed in [REGRESSION.md](REGRESSION.md).
 
 ## Current Rust native PQ profile
 

@@ -159,6 +159,7 @@ endif
 # Rust API tests; the exported ABI is also exercised by the Python callers
 # (sdk/tests/test_python.py, which needs cffi) and the ctypes checks below.
 test-rust-sdk: rust-sdk-shared
+	$(PYTHON) -B tests/test_sdk_secure_storage.py "$(RUST_RELEASE_DIR)/$(SDK_SHARED_NAME)"
 	$(CARGO) test --locked --offline $(RUST_TARGET_FLAG) --jobs $(RUST_BUILD_JOBS) \
 		--manifest-path rust/sdk/Cargo.toml --target-dir "$(RUST_TARGET_DIR)" --all-targets
 	$(CARGO) test --locked --offline $(RUST_TARGET_FLAG) --jobs $(RUST_BUILD_JOBS) \
@@ -183,7 +184,10 @@ test-rust-sdk-fields: rust-sdk-fields
 		--features full-sdk-fields --lib --target-dir "$(RUST_FIELDS_DIR)" -- sdk_fields:: pq::sdk::
 	$(CARGO) test --locked --offline $(RUST_TARGET_FLAG) --jobs $(RUST_BUILD_JOBS) --manifest-path rust/sdk/Cargo.toml \
 		--features full-sdk-fields --lib --target-dir "$(RUST_FIELDS_DIR)"
+	$(CARGO) test --locked --offline $(RUST_TARGET_FLAG) --jobs $(RUST_BUILD_JOBS) --manifest-path rust/sdk/Cargo.toml \
+		--all-features --lib --target-dir "$(RUST_FIELDS_DIR)"
 	$(PYTHON) -B tests/test_rust_base_sdk.py --fields "$(RUST_FIELDS_LIB)"
+	$(PYTHON) -B tests/test_sdk_secure_storage.py --preview "$(RUST_FIELDS_LIB)"
 	$(PYTHON) -B tests/test_native_sdk_preview.py --library "$(RUST_FIELDS_LIB)"
 else
 rust-sdk-fields test-rust-sdk-fields:
@@ -204,6 +208,7 @@ test-rust-sdk-base: rust-platform
 		"$(RUST_BASE_RELEASE_DIR)/libzuptsdk.a" -Wl,--no-whole-archive \
 		$(SDK_RUST_SYSTEM_LIBS) $(LDLIBS) -o "$(RUST_BASE_RELEASE_DIR)/libvuptsdk-base.so.2"
 	$(PYTHON) -B tests/test_rust_base_sdk.py "$(RUST_BASE_RELEASE_DIR)/libvuptsdk-base.so.2" rust/sdk/tests/base/zuptsdk.map
+	$(PYTHON) -B tests/test_sdk_secure_storage.py "$(RUST_BASE_RELEASE_DIR)/libvuptsdk-base.so.2"
 else
 test-rust-sdk-base:
 	@echo "The libvuptsdk-base ELF contract requires a native Linux toolchain" >&2; exit 2

@@ -3,10 +3,28 @@
 # Documentação operacional do ZUPT
 
 Este documento reúne instalação, uso seguro, distribuição e validação do
-ZUPT 5.2.11, com formato desktop 1.6. O [guia de usuário em português](docs/GUIA_USUARIO.pt-BR.md)
+ZUPT. O formato desktop é 1.6 para arquivos sem criptografia e 1.7 para
+novos arquivos criptografados. O [guia de usuário em português](docs/GUIA_USUARIO.pt-BR.md)
 detalha os fluxos da CLI e da GUI. [INSTALL.md](INSTALL.md),
 [DISTRIBUTION.md](DISTRIBUTION.md), [SECURITY.md](SECURITY.md) e
 [THREAT_MODEL.md](THREAT_MODEL.md) complementam a referência técnica.
+
+### O que testar na 5.2.12
+
+A versão em validação mantém a compatibilidade dos arquivos. Os exemplos de
+download abaixo usam a versão publicada 5.2.11. Antes de substituir a CLI,
+teste uma restauração em um diretório vazio e compare os arquivos com os
+originais. Preserve a cópia anterior até concluir a conferência.
+
+No SDK, `zuptsdk_secure_buf_from_data` copia de 1 a 65.536 bytes. Informe o
+tamanho em bytes, inclusive se a entrada contiver zeros. Confira o código
+de retorno antes de usar o resultado. Limpe a entrada original assim que
+possível e use `zuptsdk_secure_buf_destroy` para liberar a cópia. O ponteiro
+obtido por `zuptsdk_secure_buf_get` perde a validade com a destruição.
+
+O leitor para Android aceita arquivos de até 512 MiB e 100.000 entradas.
+Ele verifica todos os membros, inclusive ao listar. Para arquivos protegidos
+por chaves de destinatários, use a versão de desktop.
 
 Escolha os pacotes, tags e checksums na
 [página de releases](https://github.com/cristiancmoises/zupt/releases).
