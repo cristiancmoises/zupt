@@ -29,10 +29,21 @@ registra achados, hipóteses de análise e cobertura pendente.
 
 ## Status da versão
 
-Este guia descreve o ZUPT 5.2.11 e o formato de arquivos desktop 1.6. A
-[página de releases](https://github.com/cristiancmoises/zupt/releases) reúne tags
-assinadas, pacotes, notas e checksums. Escolha a release e o asset da sua
-plataforma e siga as [instruções de verificação](../INSTALL.md#5210-bundle-formats-and-verification).
+O ZUPT 5.2.12 está em testes. Os exemplos de download usam os pacotes
+publicados da 5.2.11. Ambas as versões gravam arquivos sem criptografia no
+formato 1.6 e arquivos criptografados no formato 1.7. Guarde um leitor
+compatível e as chaves originais até restaurar uma cópia em um diretório
+novo e comparar o conteúdo com os originais.
+
+O SDK 5.2.12 verifica o tamanho do buffer seguro antes da cópia. O aplicativo
+ainda precisa limpar suas próprias cópias e liberar o buffer após o uso.
+O leitor de arquivos de desktop para Android aceita arquivos sem criptografia
+ou protegidos por senha. Para arquivos criptografados com chaves de
+destinatários, use o aplicativo de desktop.
+
+A [página de releases](https://github.com/cristiancmoises/zupt/releases)
+reúne tags assinadas, pacotes, notas e somas de verificação. Escolha o
+pacote da sua plataforma e siga as [instruções de verificação](../INSTALL.md#5211-bundle-formats-and-verification).
 
 O ZUPT Web está disponível em <https://zupt-web.securityops.co> para exemplos
 descartáveis e sem dados sensíveis. É uma implantação separada, com versão,
@@ -464,7 +475,7 @@ make audit-rust-varint
 
 O alvo executa os testes debug e release com resolução offline e locked. A
 compatibilidade no nível de arquivo é coberta pela comparação diferencial com o
-executável 5.2.10. Consulte o [escopo e os comandos Rust](../AUDIT.md#experimental-rust-varint)
+executável 5.2.10. Consulte o [escopo e os comandos Rust](../AUDIT.md#rust-varint)
 para os requisitos e as verificações que ficam fora desse perfil.
 
 ## Solução de problemas

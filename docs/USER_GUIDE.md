@@ -28,10 +28,19 @@ records findings, analysis assumptions and remaining coverage.
 
 ## Release status
 
-This guide covers ZUPT 5.2.11 and desktop archive format 1.6. The
-[release page](https://github.com/cristiancmoises/zupt/releases) provides signed
+ZUPT 5.2.12 is in testing. The download examples use the published 5.2.11
+packages. Both versions write plain archives in format 1.6 and encrypted
+archives in format 1.7. Keep a compatible reader and the original keys
+until you have restored and compared a backup in a new directory.
+
+The 5.2.12 SDK checks secure buffer sizes before copying. Applications
+must still wipe their own copies and destroy the SDK handle after use.
+The Android desktop archive reader accepts plain and password-protected
+archives. Use the desktop application for recipient-encrypted data.
+
+The [release page](https://github.com/cristiancmoises/zupt/releases) provides signed
 tags, packages, release notes and checksums. Select the release and asset for
-your platform and follow the [verification instructions](../INSTALL.md#5210-bundle-formats-and-verification).
+your platform and follow the [verification instructions](../INSTALL.md#5211-bundle-formats-and-verification).
 
 ZUPT Web is available at <https://zupt-web.securityops.co> for disposable,
 non-sensitive examples. It is a separate deployment with its own version,
@@ -449,7 +458,7 @@ make audit-rust-varint
 
 The test target runs the offline, locked debug and release tests. Archive-level
 compatibility is covered by the differential checks against the 5.2.10
-executable. See the [Rust scope and commands](../AUDIT.md#experimental-rust-varint)
+executable. See the [Rust scope and commands](../AUDIT.md#rust-varint)
 for prerequisites and checks outside that profile.
 
 ## Troubleshooting
