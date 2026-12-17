@@ -1,23 +1,25 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Controls.Basic as Basic
 import QtQuick.Dialogs
 import QtQuick.Layouts
 
 ApplicationWindow {
     id: root
 
-    width: 1120
-    height: 820
-    minimumWidth: 860
-    minimumHeight: 620
+    width: 880
+    height: 640
+    minimumWidth: 720
+    minimumHeight: 500
     visible: true
-    title: "ZUPT — Post-Quantum Backup"
-    color: "#0a1018"
+    title: "ZUPT" + (backendReady ? " " + backend.versionNumber : "")
+    color: "#0a0a0a"
 
     // Rust installs this context property before loading the QML. A test or a
     // designer can provide a compatible mock object when loading the window.
     property var backend: zuptBackend
+    readonly property alias mediaVault: vault
     property bool readyNotified: false
     property bool permitClose: false
     property bool closeAfterCancel: false
@@ -27,15 +29,15 @@ ApplicationWindow {
 
     readonly property bool backendReady: backend !== null && backend !== undefined && backend.ready
 
-    palette.window: "#0a1018"
-    palette.windowText: "#edf5f7"
-    palette.text: "#edf5f7"
-    palette.button: "#1a2933"
-    palette.buttonText: "#edf5f7"
-    palette.base: "#101a23"
+    palette.window: "#0a0a0a"
+    palette.windowText: "#c0dce8"
+    palette.text: "#c0dce8"
+    palette.button: "#0a2028"
+    palette.buttonText: "#00dde0"
+    palette.base: "#0e1820"
     palette.alternateBase: "#17232d"
-    palette.highlight: "#00aeb1"
-    palette.highlightedText: "#071014"
+    palette.highlight: "#004858"
+    palette.highlightedText: "#c0ffff"
     palette.mid: "#3a505d"
     palette.placeholderText: "#91a5af"
 
@@ -187,20 +189,86 @@ ApplicationWindow {
     }
 
     background: Rectangle {
-        color: "#0a1018"
+        color: "#0a0a0a"
+    }
+
+    readonly property url assets: Qt.resolvedUrl("Main.qml").toString().startsWith("qrc:")
+                                           ? "qrc:/zupt/icons/" : Qt.resolvedUrl("../../../gui/assets/")
+
+    component Section: Basic.GroupBox {
+        id: section
+        padding: 0
+        topPadding: heading.implicitHeight + 11
+        label: Label {
+            id: heading
+            text: section.title.toUpperCase()
+            color: "#86aab8"
+            font.pixelSize: 11
+            font.weight: Font.Bold
+            font.letterSpacing: 1.4
+            textFormat: Text.PlainText
+            topPadding: 9
+        }
+        background: Item {
+            Rectangle {
+                width: parent.width
+                height: 1
+                color: "#1a2a30"
+            }
+        }
+    }
+
+    component NavigationTab: Basic.TabButton {
+        id: tab
+        implicitHeight: 41
+        hoverEnabled: true
+        contentItem: Text {
+            text: tab.text
+            font.pixelSize: 13
+            font.weight: Font.DemiBold
+            color: tab.checked ? "#00dde0" : tab.hovered ? "#cee8f1" : "#89a6b2"
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+        }
+        background: Rectangle {
+            color: tab.checked ? "#0c151b" : tab.hovered ? "#0a1018" : "#050a0e"
+            border.color: tab.visualFocus ? "#00dde0" : "transparent"
+            Rectangle {
+                anchors.bottom: parent.bottom
+                width: parent.width
+                height: tab.checked ? 2 : 1
+                color: tab.checked ? "#00dde0" : "#1a2a30"
+            }
+        }
+    }
+
+    component Choice: Basic.ComboBox {
+        id: choice
+        leftPadding: 11
+        font.pixelSize: 13
+        background: Rectangle {
+            implicitWidth: 120
+            implicitHeight: 36
+            radius: 4
+            color: "#0e1820"
+            border.color: choice.activeFocus ? "#00dde0" : "#253d47"
+        }
     }
 
     component OutputLog: TextArea {
         required property string accessibleLabel
         Layout.fillWidth: true
-        Layout.preferredHeight: 138
+        Layout.preferredHeight: 112
+        color: "#83aabb"
+        font.family: "monospace"
+        font.pixelSize: 12
         readOnly: true
         selectByMouse: true
         textFormat: TextEdit.PlainText
         wrapMode: TextEdit.Wrap
         Accessible.name: accessibleLabel
         background: Rectangle {
-            color: "#0d151c"
+            color: "#060c10"
             border.color: "#263943"
             radius: 5
         }
@@ -231,79 +299,92 @@ ApplicationWindow {
         onAccepted: root.addSourcePaths([root.localPath(selectedFolder)])
     }
 
-    ColumnLayout {
-        anchors.fill: parent
-        anchors.margins: 20
-        spacing: 14
-
+    footer: Rectangle {
+        objectName: "statusBar"
+        implicitHeight: 30
+        color: "#050a0e"
+        Rectangle { width: parent.width; height: 1; color: "#1a2a30" }
         RowLayout {
-            Layout.fillWidth: true
-            spacing: 14
-
+            anchors.fill: parent
+            anchors.leftMargin: 20
+            anchors.rightMargin: 20
+            spacing: 9
             Rectangle {
-                Layout.preferredWidth: 48
-                Layout.preferredHeight: 48
-                radius: 8
-                color: "#10282e"
-                border.color: "#00aeb1"
-                Label {
-                    anchors.centerIn: parent
-                    text: "Z"
-                    color: "#49f0e7"
-                    font.pixelSize: 25
-                    font.weight: Font.Bold
-                    Accessible.ignored: true
-                }
+                implicitWidth: 7
+                implicitHeight: 7
+                radius: 4
+                color: root.backendReady ? "#48d69a" : "#f0bb59"
             }
-
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 1
-                Label {
-                    text: "ZUPT"
-                    color: "#49f0e7"
-                    font.pixelSize: 22
-                    font.weight: Font.Bold
-                    Accessible.name: "ZUPT"
-                }
-                Label {
-                    text: "Post-quantum backup compression"
-                    color: "#a6bbc4"
-                    font.pixelSize: 13
-                }
-            }
-
             Label {
-                text: backend ? "v" + backend.versionNumber : ""
-                color: "#dbe9ed"
-                font.family: "monospace"
-                font.pixelSize: 14
-                Accessible.name: "Version " + text
+                Layout.fillWidth: true
+                text: !root.backendReady ? "CLI unavailable" : backend.busy ? "Working…" : "CLI ready"
+                color: "#98b5c1"
+                font.pixelSize: 12
+                Accessible.name: text
             }
-
-            Rectangle {
-                Layout.preferredWidth: 118
-                Layout.preferredHeight: 32
-                radius: 16
-                color: backend && backend.ready ? "#123326" : "#3a2023"
-                border.color: backend && backend.ready ? "#2b805c" : "#a44b50"
-                Label {
-                    anchors.centerIn: parent
-                    text: backend && backend.ready ? "READY" : "NOT READY"
-                    color: backend && backend.ready ? "#a6f2ce" : "#ffd0d0"
-                    font.pixelSize: 11
-                    font.weight: Font.Bold
-                    Accessible.name: text
-                }
+            Label {
+                text: "ZUPT  " + (backend ? backend.versionNumber : "")
+                color: "#82a0af"
+                font.family: "monospace"
+                font.pixelSize: 11
+                textFormat: Text.PlainText
             }
         }
+    }
 
-        Label {
+    ColumnLayout {
+        anchors.fill: parent
+        spacing: 0
+
+        Rectangle {
             Layout.fillWidth: true
-            text: "Create encrypted archives, inspect and verify them, or manage disk images."
-            color: "#a6bbc4"
-            wrapMode: Text.WordWrap
-            Accessible.name: text
+            implicitHeight: 98
+            color: "#050a0e"
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 20
+                anchors.rightMargin: 20
+                spacing: 12
+                Image {
+                    objectName: "brandWordmark"
+                    Layout.preferredWidth: 210
+                    Layout.preferredHeight: 88
+                    source: root.assets + "zupt-wordmark.png"
+                    sourceSize: Qt.size(630, 264)
+                    fillMode: Image.PreserveAspectFit
+                    mipmap: true
+                    Accessible.role: Accessible.Graphic
+                    Accessible.name: "ZUPT — Compress & Protect"
+                }
+                Label {
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 6
+                    text: "Post-Quantum Backup"
+                    font.pixelSize: 12
+                    font.weight: Font.DemiBold
+                    font.letterSpacing: 1
+                    color: "#86a5b4"
+                }
+                Label {
+                    objectName: "versionLabel"
+                    text: backend ? "v" + backend.versionNumber : ""
+                    textFormat: Text.PlainText
+                    color: "#a2bdc8"
+                    font.family: "monospace"
+                    font.pixelSize: 12
+                    topPadding: 4
+                    bottomPadding: 4
+                    leftPadding: 10
+                    rightPadding: 10
+                    Accessible.name: "Version " + text
+                    background: Rectangle {
+                        color: "#0a0a0a"
+                        border.color: "#253d47"
+                        radius: 4
+                    }
+                }
+            }
+            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: "#1a2a30" }
         }
 
         Rectangle {
@@ -328,37 +409,39 @@ ApplicationWindow {
             }
         }
 
-        TabBar {
+        Basic.TabBar {
             id: tabs
             objectName: "mainTabBar"
             Layout.fillWidth: true
+            spacing: 0
+            background: Rectangle { color: "#050a0e" }
             Accessible.name: "Main sections"
-            TabButton {
+            NavigationTab {
                 objectName: "tabKeys"
                 text: "Keys"
                 Accessible.name: "Keys"
             }
-            TabButton {
+            NavigationTab {
                 objectName: "tabCompress"
                 text: "Compress"
                 Accessible.name: "Compress"
             }
-            TabButton {
+            NavigationTab {
                 objectName: "tabExtract"
                 text: "Extract"
                 Accessible.name: "Extract"
             }
-            TabButton {
+            NavigationTab {
                 objectName: "tabVerify"
                 text: "Verify"
                 Accessible.name: "Verify"
             }
-            TabButton {
+            NavigationTab {
                 objectName: "tabDisk"
                 text: "Disk"
                 Accessible.name: "Disk"
             }
-            TabButton {
+            NavigationTab {
                 objectName: "tabAbout"
                 text: "About"
                 Accessible.name: "About"
@@ -370,6 +453,10 @@ ApplicationWindow {
             objectName: "mainPages"
             Layout.fillWidth: true
             Layout.fillHeight: true
+            Layout.leftMargin: 24
+            Layout.rightMargin: 24
+            Layout.topMargin: 16
+            Layout.bottomMargin: 12
             currentIndex: tabs.currentIndex
 
             ScrollView {
@@ -377,22 +464,22 @@ ApplicationWindow {
                 clip: true
                 ScrollBar.vertical.policy: ScrollBar.AsNeeded
                 ColumnLayout {
-                    width: keysScroll.availableWidth
-                    spacing: 14
+                    width: keysScroll.availableWidth - 10
+                    spacing: 11
 
                     Label {
-                        text: "Generate or export post-quantum keys (ML-KEM-768)."
+                        text: "Generate or export post-quantum keys (ML-KEM)."
                         color: "#a6bbc4"
                         wrapMode: Text.WordWrap
                         Accessible.name: text
                     }
 
-                    GroupBox {
+                    Section {
                         title: "Key type"
                         Layout.fillWidth: true
                         ColumnLayout {
                             anchors.fill: parent
-                            ComboBox {
+                            Choice {
                                 id: keyMode
                                 objectName: "keyMode"
                                 Layout.fillWidth: true
@@ -406,7 +493,7 @@ ApplicationWindow {
                         }
                     }
 
-                    GroupBox {
+                    Section {
                         title: "Generate new keypair"
                         Layout.fillWidth: true
                         ColumnLayout {
@@ -436,10 +523,11 @@ ApplicationWindow {
                                 mode: "save"
                                 nameFilters: ["Key files (*.key)", "All files (*)"]
                             }
-                            Button {
+                            ZuptButton {
                                 id: generateKeypairButton
                                 objectName: "generateKeypairButton"
                                 text: "Generate Keypair"
+                                Layout.fillWidth: true
                                 enabled: root.canStartSlot(0)
                                 Accessible.name: text
                                 onClicked: {
@@ -465,7 +553,7 @@ ApplicationWindow {
                         }
                     }
 
-                    GroupBox {
+                    Section {
                         title: "Export public key from private key"
                         Layout.fillWidth: true
                         ColumnLayout {
@@ -495,10 +583,13 @@ ApplicationWindow {
                                 mode: "save"
                                 nameFilters: ["Key files (*.key)", "All files (*)"]
                             }
-                            Button {
+                            ZuptButton {
                                 id: exportPublicKeyButton
                                 objectName: "exportPublicKeyButton"
                                 text: "Export Public Key"
+                                Layout.fillWidth: true
+                                accent: "#49e795"
+                                surface: "#061a10"
                                 enabled: root.canStartSlot(1)
                                 Accessible.name: text
                                 onClicked: {
@@ -528,30 +619,31 @@ ApplicationWindow {
 
             ScrollView {
                 id: compressScroll
+                objectName: "compressScroll"
                 clip: true
                 ScrollBar.vertical.policy: ScrollBar.AsNeeded
                 ColumnLayout {
-                    width: compressScroll.availableWidth
-                    spacing: 14
+                    width: compressScroll.availableWidth - 10
+                    spacing: 11
                     Label {
                         text: "Compress files into an encrypted .zupt archive."
                         color: "#a6bbc4"
                         Accessible.name: text
                     }
 
-                    GroupBox {
+                    Section {
                         title: "Source files / directory"
                         Layout.fillWidth: true
                         ColumnLayout {
                             anchors.fill: parent
                             RowLayout {
-                                Button {
+                                ZuptButton {
                                     text: "Add files…"
                                     enabled: root.backendReady
                                     Accessible.name: "Add source files"
                                     onClicked: sourceFilesDialog.open()
                                 }
-                                Button {
+                                ZuptButton {
                                     text: "Add directory…"
                                     enabled: root.backendReady
                                     Accessible.name: "Add source directory"
@@ -560,7 +652,7 @@ ApplicationWindow {
                                 Item {
                                     Layout.fillWidth: true
                                 }
-                                Button {
+                                ZuptButton {
                                     text: "Clear list"
                                     enabled: sourceModel.count > 0 && !root.jobIsActive(2)
                                     onClicked: sourceModel.clear()
@@ -601,7 +693,7 @@ ApplicationWindow {
                         }
                     }
 
-                    GroupBox {
+                    Section {
                         title: "Output archive"
                         Layout.fillWidth: true
                         ColumnLayout {
@@ -620,7 +712,7 @@ ApplicationWindow {
                         }
                     }
 
-                    GroupBox {
+                    Section {
                         title: "Compression options"
                         Layout.fillWidth: true
                         ColumnLayout {
@@ -633,7 +725,7 @@ ApplicationWindow {
                                         text: "Codec"
                                         Accessible.name: "Codec"
                                     }
-                                    ComboBox {
+                                    Choice {
                                         id: compressionCodec
                                         objectName: "compressionCodec"
                                         Layout.fillWidth: true
@@ -701,12 +793,12 @@ ApplicationWindow {
                         }
                     }
 
-                    GroupBox {
+                    Section {
                         title: "Encryption"
                         Layout.fillWidth: true
                         ColumnLayout {
                             anchors.fill: parent
-                            TextField {
+                            ZuptField {
                                 id: compressPassword
                                 objectName: "compressPassword"
                                 Layout.fillWidth: true
@@ -725,7 +817,7 @@ ApplicationWindow {
                                 mode: "open"
                                 nameFilters: ["Key files (*.key *.pub)", "All files (*)"]
                             }
-                            ComboBox {
+                            Choice {
                                 id: compressMode
                                 objectName: "compressMode"
                                 Layout.fillWidth: true
@@ -739,10 +831,11 @@ ApplicationWindow {
                         }
                     }
 
-                    Button {
+                    ZuptButton {
                         id: compressButton
                         objectName: "compressButton"
                         text: "Compress"
+                        Layout.fillWidth: true
                         enabled: root.canStartSlot(2)
                         Accessible.name: text
                         onClicked: {
@@ -776,14 +869,16 @@ ApplicationWindow {
                 clip: true
                 ScrollBar.vertical.policy: ScrollBar.AsNeeded
                 ColumnLayout {
-                    width: extractScroll.availableWidth
-                    spacing: 14
+                    width: extractScroll.availableWidth - 10
+                    spacing: 11
                     Label {
-                        text: "Extract and decrypt a .zupt archive."
+                        text: "Open the vault to view media here. Extract saves files to the output directory."
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
                         color: "#a6bbc4"
                         Accessible.name: text
                     }
-                    GroupBox {
+                    Section {
                         title: "Archive and destination"
                         Layout.fillWidth: true
                         ColumnLayout {
@@ -804,17 +899,17 @@ ApplicationWindow {
                                 Layout.fillWidth: true
                                 backend: root.backend
                                 label: "Output directory"
-                                placeholder: "Same as archive"
+                                placeholder: "Same as archive • only used for extraction"
                                 mode: "folder"
                             }
                         }
                     }
-                    GroupBox {
-                        title: "Credentials"
+                    Section {
+                        title: "Password or private key"
                         Layout.fillWidth: true
                         ColumnLayout {
                             anchors.fill: parent
-                            TextField {
+                            ZuptField {
                                 id: extractPassword
                                 objectName: "extractPassword"
                                 Layout.fillWidth: true
@@ -833,7 +928,7 @@ ApplicationWindow {
                                 mode: "open"
                                 nameFilters: ["Key files (*.key)", "All files (*)"]
                             }
-                            ComboBox {
+                            Choice {
                                 id: extractMode
                                 objectName: "extractMode"
                                 Layout.fillWidth: true
@@ -846,16 +941,36 @@ ApplicationWindow {
                             }
                         }
                     }
-                    Button {
-                        id: extractButton
-                        objectName: "extractButton"
-                        text: "Extract"
-                        enabled: root.canStartSlot(3)
-                        Accessible.name: text
-                        onClicked: {
-                            root.clearJob(3);
-                            if (root.backend)
-                                root.backend.startRead(true, extractArchive.text, extractOutput.text, Number(extractMode.currentValue), extractPrivateKey.text, extractPassword.text);
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 12
+                        ZuptButton {
+                            objectName: "openVaultButton"
+                            text: "Open vault"
+                            Layout.fillWidth: true
+                            enabled: root.canStartSlot(3) && extractArchive.text.length > 0
+                            Accessible.name: text
+                            onClicked: {
+                                vault.open();
+                                root.backend.openVault(extractArchive.text, Number(extractMode.currentValue),
+                                                       extractPrivateKey.text, extractPassword.text);
+                                extractPassword.clear();
+                            }
+                        }
+                        ZuptButton {
+                            id: extractButton
+                            objectName: "extractButton"
+                            text: "Extract"
+                            Layout.fillWidth: true
+                            accent: "#49e795"
+                            surface: "#061a10"
+                            enabled: root.canStartSlot(3)
+                            Accessible.name: text
+                            onClicked: {
+                                root.clearJob(3);
+                                if (root.backend)
+                                    root.backend.startRead(true, extractArchive.text, extractOutput.text, Number(extractMode.currentValue), extractPrivateKey.text, extractPassword.text);
+                            }
                         }
                     }
                     ProgressBar {
@@ -880,14 +995,14 @@ ApplicationWindow {
                 clip: true
                 ScrollBar.vertical.policy: ScrollBar.AsNeeded
                 ColumnLayout {
-                    width: verifyScroll.availableWidth
-                    spacing: 14
+                    width: verifyScroll.availableWidth - 10
+                    spacing: 11
                     Label {
                         text: "Verify checksums or inspect archive metadata."
                         color: "#a6bbc4"
                         Accessible.name: text
                     }
-                    GroupBox {
+                    Section {
                         title: "Verify integrity"
                         Layout.fillWidth: true
                         ColumnLayout {
@@ -902,7 +1017,7 @@ ApplicationWindow {
                                 mode: "open"
                                 nameFilters: ["ZUPT archive (*.zupt)", "All files (*)"]
                             }
-                            TextField {
+                            ZuptField {
                                 id: verifyPassword
                                 objectName: "verifyPassword"
                                 Layout.fillWidth: true
@@ -921,10 +1036,13 @@ ApplicationWindow {
                                 mode: "open"
                                 nameFilters: ["Key files (*.key)", "All files (*)"]
                             }
-                            Button {
+                            ZuptButton {
                                 id: verifyButton
                                 objectName: "verifyButton"
                                 text: "Verify"
+                                Layout.fillWidth: true
+                                accent: "#efb847"
+                                surface: "#211908"
                                 enabled: root.canStartSlot(4)
                                 Accessible.name: text
                                 onClicked: {
@@ -949,7 +1067,7 @@ ApplicationWindow {
                             }
                         }
                     }
-                    GroupBox {
+                    Section {
                         title: "Archive info (no password needed)"
                         Layout.fillWidth: true
                         ColumnLayout {
@@ -964,10 +1082,11 @@ ApplicationWindow {
                                 mode: "open"
                                 nameFilters: ["ZUPT archive (*.zupt)", "All files (*)"]
                             }
-                            Button {
+                            ZuptButton {
                                 id: showInfoButton
                                 objectName: "showInfoButton"
                                 text: "Show Info"
+                                Layout.fillWidth: true
                                 enabled: root.canStartSlot(5)
                                 Accessible.name: text
                                 onClicked: {
@@ -1000,8 +1119,8 @@ ApplicationWindow {
                 clip: true
                 ScrollBar.vertical.policy: ScrollBar.AsNeeded
                 ColumnLayout {
-                    width: diskScroll.availableWidth
-                    spacing: 14
+                    width: diskScroll.availableWidth - 10
+                    spacing: 11
                     Label {
                         text: Qt.platform.os === "windows"
                               ? "Back up a disk or partition, or restore an image file."
@@ -1009,7 +1128,7 @@ ApplicationWindow {
                         color: "#a6bbc4"
                         Accessible.name: text
                     }
-                    GroupBox {
+                    Section {
                         title: "Backup — source device or image"
                         Layout.fillWidth: true
                         ColumnLayout {
@@ -1040,7 +1159,7 @@ ApplicationWindow {
                                 text: "Block deduplication"
                                 Accessible.name: text
                             }
-                            TextField {
+                            ZuptField {
                                 id: backupPassword
                                 objectName: "backupPassword"
                                 Layout.fillWidth: true
@@ -1049,10 +1168,13 @@ ApplicationWindow {
                                 inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
                                 Accessible.name: "Backup password"
                             }
-                            Button {
+                            ZuptButton {
                                 id: startBackupButton
                                 objectName: "startBackupButton"
                                 text: "Start Backup"
+                                Layout.fillWidth: true
+                                accent: "#49e795"
+                                surface: "#061a10"
                                 enabled: root.canStartSlot(6)
                                 Accessible.name: text
                                 onClicked: {
@@ -1077,7 +1199,7 @@ ApplicationWindow {
                             }
                         }
                     }
-                    GroupBox {
+                    Section {
                         title: Qt.platform.os === "windows" ? "Restore — archive to image file" : "Restore — archive to image or device"
                         Layout.fillWidth: true
                         ColumnLayout {
@@ -1101,7 +1223,7 @@ ApplicationWindow {
                                 placeholder: Qt.platform.os === "windows" ? "output.img" : "output.img or a device path"
                                 mode: "save"
                             }
-                            TextField {
+                            ZuptField {
                                 id: restorePassword
                                 objectName: "restorePassword"
                                 Layout.fillWidth: true
@@ -1110,10 +1232,13 @@ ApplicationWindow {
                                 inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
                                 Accessible.name: "Restore password"
                             }
-                            Button {
+                            ZuptButton {
                                 id: startRestoreButton
                                 objectName: "startRestoreButton"
                                 text: "Start Restore"
+                                Layout.fillWidth: true
+                                accent: "#efb847"
+                                surface: "#211908"
                                 enabled: root.canStartSlot(7)
                                 Accessible.name: text
                                 onClicked: {
@@ -1145,7 +1270,7 @@ ApplicationWindow {
                 clip: true
                 ScrollBar.vertical.policy: ScrollBar.AsNeeded
                 ColumnLayout {
-                    width: aboutScroll.availableWidth
+                    width: aboutScroll.availableWidth - 10
                     spacing: 16
                     Label {
                         text: "ZUPT"
@@ -1174,17 +1299,17 @@ ApplicationWindow {
                     }
                     Label {
                         Layout.fillWidth: true
-                        text: "Post-quantum backup compression with ML-KEM-768 hybrid encryption, authenticated archives, and disk-image support."
+                        text: "Post-quantum backup compression with ML-KEM hybrid encryption, authenticated archives, and disk-image support."
                         color: "#a6bbc4"
                         wrapMode: Text.WordWrap
                     }
-                    GroupBox {
+                    Section {
                         title: "Cryptographic and archive features"
                         Layout.fillWidth: true
                         ColumnLayout {
                             anchors.fill: parent
                             Label {
-                                text: "ML-KEM-768 — post-quantum key encapsulation"
+                                text: "ML-KEM — post-quantum key encapsulation"
                             }
                             Label {
                                 text: "X25519 — hybrid classical key agreement"
@@ -1205,7 +1330,7 @@ ApplicationWindow {
                             }
                         }
                     }
-                    GroupBox {
+                    Section {
                         title: "Available capabilities"
                         Layout.fillWidth: true
                         ColumnLayout {
@@ -1224,7 +1349,7 @@ ApplicationWindow {
                             }
                         }
                     }
-                    GroupBox {
+                    Section {
                         title: "Credits and license"
                         Layout.fillWidth: true
                         ColumnLayout {
@@ -1255,7 +1380,7 @@ ApplicationWindow {
                             }
                         }
                     }
-                    GroupBox {
+                    Section {
                         title: "Project and contact"
                         Layout.fillWidth: true
                         ColumnLayout {
@@ -1325,7 +1450,7 @@ ApplicationWindow {
             Item {
                 Layout.fillWidth: true
             }
-            Button {
+            ZuptButton {
                 id: cancelRestore
                 objectName: "cancelRestoreButton"
                 text: "Cancel"
@@ -1333,7 +1458,7 @@ ApplicationWindow {
                 Accessible.name: text
                 onClicked: restoreConfirm.close()
             }
-            Button {
+            ZuptButton {
                 id: confirmRestoreButton
                 objectName: "confirmRestoreButton"
                 text: "Confirm Restore"
@@ -1373,7 +1498,7 @@ ApplicationWindow {
             Item {
                 Layout.fillWidth: true
             }
-            Button {
+            ZuptButton {
                 id: keepWorking
                 objectName: "keepWorkingButton"
                 text: "Keep working"
@@ -1381,7 +1506,7 @@ ApplicationWindow {
                 Accessible.name: text
                 onClicked: closeConfirm.close()
             }
-            Button {
+            ZuptButton {
                 text: "Cancel jobs and close"
                 Accessible.name: text
                 onClicked: {
@@ -1449,7 +1574,19 @@ ApplicationWindow {
 
     onFrameSwapped: root.startWindow()
 
+    Vault {
+        id: vault
+        backend: root.backend
+    }
+
+    onVisibilityChanged: {
+        if (root.visibility === Window.Minimized && vault.visible)
+            vault.close();
+    }
+
     onClosing: function (closeEvent) {
+        if (vault.visible)
+            vault.close();
         if (!permitClose && backend && backend.busy) {
             closeEvent.accepted = false;
             closeConfirm.open();
@@ -1459,6 +1596,7 @@ ApplicationWindow {
     DropArea {
         anchors.fill: parent
         z: 10
+        enabled: !vault.visible
         keys: ["text/uri-list"]
         onDropped: function (drop) {
             if (!drop.hasUrls)

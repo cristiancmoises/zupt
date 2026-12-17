@@ -175,6 +175,8 @@ done
 mkdir -p "$contents/Resources/docs"
 install -m 0644 docs/USER_GUIDE.md docs/GUIA_USUARIO.pt-BR.md \
     "$contents/Resources/docs/"
+install -d "$contents/Resources/docs/images"
+install -m 0644 docs/images/vault-{gallery,gif,webp,mp4,webm}.png "$contents/Resources/docs/images/"
 
 if otool -l "$contents/MacOS/zupt" | grep -q 'cmd LC_RPATH'; then
     otool -l "$contents/MacOS/zupt" >&2
@@ -229,6 +231,8 @@ for document in README.md README.pt-BR.md DOCUMENTACAO.pt-BR.md CHANGELOG.md AUD
 done
 mkdir -p "$dmg_root/docs"
 install -m 0644 docs/USER_GUIDE.md docs/GUIA_USUARIO.pt-BR.md "$dmg_root/docs/"
+install -d "$dmg_root/docs/images"
+install -m 0644 docs/images/vault-{gallery,gif,webp,mp4,webm}.png "$dmg_root/docs/images/"
 python3 scripts/check-installed-docs.py "$repo_root" "$dmg_root" macos
 
 hdiutil create -fs HFS+ -srcfolder "$dmg_root" -volname "ZUPT $version" \

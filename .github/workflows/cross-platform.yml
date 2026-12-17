@@ -442,6 +442,8 @@ jobs:
             LICENSE-BSD-2-Clause LICENSE-BSD-3-Clause LICENSE-CC0-1.0 \
             NOTICE THIRD-PARTY-NOTICES.md "$bundle/"
           install -m 0644 docs/USER_GUIDE.md docs/GUIA_USUARIO.pt-BR.md "$bundle/docs/"
+          install -d "$bundle/docs/images"
+          install -m 0644 docs/images/vault-{gallery,gif,webp,mp4,webm}.png "$bundle/docs/images/"
           bash scripts/install-rust-licenses.sh "$bundle/licenses/rust"
           toolchain_prefix=${MINGW_PREFIX:-/ucrt64}
           install -m 0644 \
@@ -674,6 +676,7 @@ jobs:
           dir: ${{ runner.temp }}/zupt-qt
           version: ${{ matrix.qt-version }}
           target: desktop
+          modules: 'qtmultimedia qtimageformats'
           arch: ${{ matrix.qt-arch }}
           aqtversion: '==3.3.0'
           py7zrversion: '==1.1.0'

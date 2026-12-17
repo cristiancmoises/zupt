@@ -2,6 +2,17 @@
 
 ## [5.2.12] — Release candidate
 
+- Restore the compact desktop layout and tab highlights from 5.2.10.
+  Display the complete ZUPT “Compress & Protect” logo in the header
+  and CLI readiness in the bottom bar. Keep file and directory labels
+  visible after selection.
+- Open a read-only media vault from the desktop Extract tab with a password
+  or private key. The matching CLI authenticates the catalog and verifies
+  each requested member before sending its bytes through a private pipe.
+  The gallery displays images, animated GIF/WebP and video via Qt Multimedia.
+- Add `make check-vault` for native playback and `make bench-gui` for repeated
+  measurements of unlock, gallery, playback, lock and peak memory. Check
+  credential rejection, diagnostic privacy and temporary files on each run.
 - Check every bundled Rust source and patch notice against its inventory
   in CI and before release. Correct the file hashes for the existing
   Jasmin integrations in curve25519-dalek and ml-kem.

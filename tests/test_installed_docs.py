@@ -24,6 +24,11 @@ DOCUMENTS = {
     "THREAT_MODEL.md": b"Threat model\n",
 }
 
+GUI_DOCUMENTS = {
+    **DOCUMENTS,
+    **{f"docs/images/vault-{name}.png": name.encode() for name in ("gallery", "gif", "webp", "mp4", "webm")},
+}
+
 
 class InstalledDocsFixture(unittest.TestCase):
     def setUp(self):
@@ -39,13 +44,13 @@ class InstalledDocsFixture(unittest.TestCase):
         self.header.write_text('[package]\nversion = "5.2.10"\n')
         self.doc = self.extracted / "usr/share/doc/zupt"
         self.populate(self.doc)
-        for name, content in DOCUMENTS.items():
+        for name, content in GUI_DOCUMENTS.items():
             path = self.source / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(content)
 
     def populate(self, directory):
-        for name, content in DOCUMENTS.items():
+        for name, content in GUI_DOCUMENTS.items():
             path = directory / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(content)
@@ -137,7 +142,7 @@ class InstalledDocsTests(InstalledDocsFixture):
         result = self.gui_installer(self.extracted)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         destination = self.extracted / "usr/share/doc/zupt-gui"
-        for name, content in DOCUMENTS.items():
+        for name, content in GUI_DOCUMENTS.items():
             with self.subTest(document=name):
                 target = destination / name
                 self.assertTrue(target.is_file(), name)
@@ -146,7 +151,7 @@ class InstalledDocsTests(InstalledDocsFixture):
         self.run_checker(package="zupt-gui")
 
     def test_gui_installer_rejects_missing_navigation_source_before_output(self):
-        for index, (name, content) in enumerate(DOCUMENTS.items()):
+        for index, (name, content) in enumerate(GUI_DOCUMENTS.items()):
             with self.subTest(document=name):
                 source = self.source / name
                 source.unlink()
@@ -161,6 +166,17 @@ class InstalledDocsTests(InstalledDocsFixture):
                 finally:
                     source.write_bytes(content)
                     source.chmod(0o644)
+
+    def test_gui_images_must_match_the_source(self):
+        directory = self.doc.with_name("zupt-gui")
+        self.doc.rename(directory)
+        for name in GUI_DOCUMENTS.keys() - DOCUMENTS.keys():
+            with self.subTest(document=name):
+                path = directory / name
+                path.write_bytes(b"changed")
+                self.run_checker(package="zupt-gui", expected=1)
+                path.write_bytes(GUI_DOCUMENTS[name])
+        self.run_checker(package="zupt-gui")
 
     def test_current_layout(self):
         self.run_checker()

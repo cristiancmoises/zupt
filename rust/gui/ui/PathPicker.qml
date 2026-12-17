@@ -4,7 +4,7 @@ import QtQuick.Controls
 import QtQuick.Dialogs
 import QtQuick.Layouts
 
-RowLayout {
+ColumnLayout {
     id: control
 
     required property var backend
@@ -21,27 +21,36 @@ RowLayout {
         return url.toLocalFile();
     }
 
-    spacing: 8
-
-    TextField {
-        id: pathInput
-        objectName: control.objectName.length > 0 ? control.objectName + "Input" : "pathPickerInput"
-        Layout.fillWidth: true
-        placeholderText: control.placeholder
-        selectByMouse: true
-        Accessible.name: control.label
-        Accessible.description: control.mode === "folder" ? "Enter or choose a directory path" : "Enter or choose a file path"
+    spacing: 5
+    Label {
+        text: control.label
+        font.pixelSize: 12
+        font.weight: Font.DemiBold
+        color: "#a5c1cc"
     }
+    RowLayout {
+        Layout.fillWidth: true
+        spacing: 8
+        ZuptField {
+            id: pathInput
+            objectName: control.objectName.length > 0 ? control.objectName + "Input" : "pathPickerInput"
+            Layout.fillWidth: true
+            placeholderText: control.placeholder
+            selectByMouse: true
+            Accessible.name: control.label
+            Accessible.description: control.mode === "folder" ? "Enter or choose a directory path" : "Enter or choose a file path"
+        }
 
-    Button {
-        objectName: control.objectName.length > 0 ? control.objectName + "BrowseButton" : "pathPickerBrowseButton"
-        text: control.mode === "folder" ? "Choose folder…" : "Browse…"
-        Accessible.name: text + " for " + control.label
-        onClicked: {
-            if (control.mode === "folder")
-                folderDialog.open();
-            else
-                fileDialog.open();
+        ZuptButton {
+            objectName: control.objectName.length > 0 ? control.objectName + "BrowseButton" : "pathPickerBrowseButton"
+            text: control.mode === "folder" ? "Choose folder…" : "Browse…"
+            Accessible.name: text + " for " + control.label
+            onClicked: {
+                if (control.mode === "folder")
+                    folderDialog.open();
+                else
+                    fileDialog.open();
+            }
         }
     }
 

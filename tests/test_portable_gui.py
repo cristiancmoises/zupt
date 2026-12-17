@@ -123,6 +123,11 @@ PAYLOAD = {
     "DOCUMENTACAO.pt-BR.md": "DOCUMENTACAO.pt-BR.md",
     "docs/USER_GUIDE.md": "docs/USER_GUIDE.md",
     "docs/GUIA_USUARIO.pt-BR.md": "docs/GUIA_USUARIO.pt-BR.md",
+    "docs/images/vault-gallery.png": "docs/images/vault-gallery.png",
+    "docs/images/vault-gif.png": "docs/images/vault-gif.png",
+    "docs/images/vault-webp.png": "docs/images/vault-webp.png",
+    "docs/images/vault-mp4.png": "docs/images/vault-mp4.png",
+    "docs/images/vault-webm.png": "docs/images/vault-webm.png",
     "SECURITY.md": "SECURITY.md",
     "DISTRIBUTION.md": "DISTRIBUTION.md",
     "AUDIT.md": "AUDIT.md",
@@ -136,7 +141,13 @@ def fixture_gui_inputs(stage):
     application = runpy.run_path(str(ROOT / "scripts/gui-source-files.py"))[
         "APPLICATION"
     ]
-    payload = {"gui/assets/zupt-icon.png": "gui/assets/zupt-icon.png"}
+    payload = {}
+    for name in ("zupt-icon.png", "zupt.png", "zupt-wordmark.png"):
+        path = f"gui/assets/{name}"
+        target = stage / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / path, target)
+        payload[path] = path
     for name in application:
         path = Path("rust/gui") / name
         target = stage / path

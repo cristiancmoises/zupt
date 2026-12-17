@@ -77,6 +77,12 @@ propriedade dos caminhos.
 
 ### Interface gráfica
 
+Na candidata 5.2.12, use **Extract → Open vault** para abrir a galeria
+com senha ou chave privada. Compile a CLI e a interface da mesma revisão.
+Instale Qt Image Formats para WebP e Qt Multimedia com os cabeçalhos,
+o módulo QML e o backend de reprodução para vídeos.
+[Guia do cofre](docs/GUIA_USUARIO.pt-BR.md#cofre-de-mídia)
+
 A GUI Rust/Qt executa a CLI local para compactar, verificar e restaurar
 arquivos. Use Rust 1.93 ou posterior, um compilador C++, Qt 6 com os módulos
 Quick Controls, Dialogs e Layouts e uma sessão gráfica:
@@ -201,10 +207,9 @@ unidades de rede/mapeadas e namespaces de dispositivo ou caminho estendido não
 são declarados suportados nesta release. Resultado de compilação cruzada ou
 Wine não substitui o teste nativo obrigatório.
 
-O log da GUI oculta os valores de `-p` e `--password`, mas a CLI ainda recebe
-esses valores nos argumentos do processo. Essa ocultação não protege contra
-inspeção local. Fora da GUI, prefira `--pass-file`, `--pass-fd` ou
-`--password-prompt` para evitar essa exposição.
+A GUI envia a senha por um canal anônimo com `--pass-fd 0`. Ao usar a
+CLI diretamente, prefira `--pass-file`, `--pass-fd` ou `--password-prompt`
+para manter a senha fora dos argumentos do processo.
 
 ## 5. Codec VaptVupt incluído
 

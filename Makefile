@@ -89,7 +89,7 @@ REFERENCE  ?= build/reference/zupt-5.2.10
 ZUPT_REFERENCE ?=
 
 .DELETE_ON_ERROR:
-.PHONY: all clean install uninstall test test-all release-check check check-gui \
+.PHONY: all clean install uninstall test test-all release-check check check-gui check-vault bench-gui \
         help audit-licenses audit-vendor source-audit dist test-dist-source-state test-quick-harness \
         test-packaging-failures rust rust-platform force-selection audit-rust-format \
         gui install-gui audit-rust-gui test-rust-gui-install reference \
@@ -537,6 +537,33 @@ check-gui: gui
 	$(Q)QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QT_QPA_PLATFORMTHEME= \
 		ZUPT_BIN="$(CURDIR)/$(TARGET)" "$(RUST_GUI_BINARY)" --selftest
 
+# Reuse one encrypted fixture across fresh processes and report distributions.
+GUI_BENCH_RUNS ?= 5
+bench-gui: gui
+	$(Q)$(PYTHON) -B rust/gui/tests/test_bench_gui.py
+	$(CARGO) build --locked --offline --release $(RUST_TARGET_FLAG) --jobs $(RUST_BUILD_JOBS) \
+		--manifest-path rust/gui/Cargo.toml --target-dir "$(RUST_TARGET_DIR)" --example vault_playback
+	$(Q)set -eu; work=$$(mktemp -d "$${TMPDIR:-/tmp}/zupt-gui-bench.XXXXXXXX"); \
+		printf 'GUI benchmark workspace %s\n' "$$work"; \
+		export ZUPT_BIN="$(CURDIR)/$(TARGET)"; \
+		sh rust/gui/tests/media-fixture.sh "$$work/demo"; \
+		set --; if [ -n "$${ZUPT_GUI_LIMITS:-}" ]; then set -- --limits "$$ZUPT_GUI_LIMITS"; fi; \
+		$(PYTHON) -B rust/gui/tests/bench_gui.py \
+			--runner "$(RUST_RELEASE_DIR)/examples/vault_playback" --runs "$(GUI_BENCH_RUNS)" \
+			--archive "$$work/demo/demo.zupt" --output "$$work/measurements" "$$@"
+
+# Exercise real decoders in a separate process. Keep the captures for review.
+check-vault: gui
+	$(Q)set -eu; work=$$(mktemp -d "$${TMPDIR:-/tmp}/zupt-vault.XXXXXXXX"); \
+		printf 'Vault playback workspace %s\n' "$$work"; \
+		export ZUPT_BIN="$(CURDIR)/$(TARGET)"; \
+		sh rust/gui/tests/media-fixture.sh "$$work/demo"; \
+		QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QT_QPA_PLATFORMTHEME= \
+		ZUPT_DEMO_ARCHIVE="$$work/demo/demo.zupt" ZUPT_DEMO_OUTPUT="$$work/captures" \
+		$(CARGO) run --locked --offline --release $(RUST_TARGET_FLAG) --jobs $(RUST_BUILD_JOBS) \
+		--manifest-path rust/gui/Cargo.toml --target-dir "$(RUST_TARGET_DIR)" --features desktop \
+		--example vault_playback
+
 test-all: check test-mutation-smoke
 	$(Q)bash tests/regression.sh ./$(TARGET)
 	$(Q)sh tests/test_threaded.sh ./$(TARGET)
@@ -644,6 +671,8 @@ help:
 	@echo "  make gui               Build the native Rust Qt GUI"
 	@echo "  make install-gui       Install the GUI and dependency notices"
 	@echo "  make check-gui         Qt interaction and real CLI workflow tests"
+	@echo "  make check-vault       Qt vault playback and captures with synthetic media"
+	@echo "  make bench-gui         Native Qt latency, memory and vault regression checks"
 	@echo "  make test-portable-gui  Portable GUI .zupt packaging regressions (no Qt)"
 	@echo "  make test-packaging-failures  DEB/RPM tool-failure regressions (no native build)"
 	@echo "  make test-all     Complete runtime suite; unavailable integrations SKIP"

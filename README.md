@@ -1,5 +1,7 @@
 # ZUPT
 
+<img src="gui/assets/zupt-wordmark.png" alt="ZUPT — Compress &amp; Protect" width="320">
+
 [English](README.md) | [Português do Brasil](README.pt-BR.md)
 
 ZUPT is a backup archiver with VaptVupt compression and optional
@@ -11,6 +13,26 @@ interface.
 Rust SDK and includes the Android desktop archive reader. Existing archives
 and keys need no conversion. See the [changes](CHANGELOG.md) and
 [validation requirements](REGRESSION.md) before testing this branch.
+
+The desktop window brings back the dark tabs and cyan underline from
+5.2.10. The header displays the complete ZUPT “Compress & Protect” logo.
+The status bar shows CLI availability.
+
+**Media vault in 5.2.12.** In **Extract**, select an encrypted `.zupt`, enter
+the password or choose the matching private key, then select **Open vault**.
+Browse photos, animated GIF and WebP files, and videos inside the desktop
+app. **Lock vault** closes the reader. [Formats, memory limits and Qt requirements](docs/USER_GUIDE.md#media-vault)
+
+![ZUPT-GUI encrypted vault with ten image thumbnails and two video tiles](docs/images/vault-gallery.png)
+
+See the [GIF](docs/images/vault-gif.png), [animated WebP](docs/images/vault-webp.png),
+[MP4](docs/images/vault-mp4.png) and [WebM](docs/images/vault-webm.png)
+previews. The screenshots use synthetic media and show the vault before
+the desktop theme was restored.
+
+Run `make check-vault` for native playback with synthetic media and
+`make bench-gui` for repeated latency, memory and privacy checks.
+See the [GUI benchmark protocol](gui/README.md#benchmark-the-gui-and-check-vault-privacy).
 
 **Published release: ZUPT 5.2.11.** The command-line tool, SDK with a C ABI,
 and Qt desktop application are implemented in Rust. The release tag and

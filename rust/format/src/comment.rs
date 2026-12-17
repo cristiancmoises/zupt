@@ -9,6 +9,13 @@ use std::io::{self, Read};
 #[derive(Default)]
 pub struct ArchiveComment(Vec<u8>);
 
+impl Drop for ArchiveComment {
+    fn drop(&mut self) {
+        use zeroize::Zeroize;
+        self.0.zeroize();
+    }
+}
+
 impl ArchiveComment {
     /// The CLI reserves the last byte of C's 4096-byte comment buffer for NUL.
     pub const MAX_BYTES: usize = 4095;

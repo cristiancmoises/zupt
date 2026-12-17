@@ -75,6 +75,7 @@ for source_file in \
     "$script_dir/assets/README.md" \
     "$repo_root/docs/USER_GUIDE.md" \
     "$repo_root/docs/GUIA_USUARIO.pt-BR.md" \
+    "$repo_root"/docs/images/vault-{gallery,gif,webp,mp4,webm}.png \
     "$repo_root/SECURITY.md" \
     "$repo_root/DISTRIBUTION.md" \
     "$repo_root/AUDIT.md" \
@@ -113,6 +114,8 @@ install -m 0644 -- "$script_dir/assets/README.md" \
     "$stage_datadir/licenses/zupt-gui/ASSET-PROVENANCE.md"
 install -m 0644 -- "$repo_root/docs/USER_GUIDE.md" \
     "$repo_root/docs/GUIA_USUARIO.pt-BR.md" "$stage_docdir/docs/"
+install -d "$stage_docdir/docs/images"
+install -m 0644 "$repo_root"/docs/images/vault-{gallery,gif,webp,mp4,webm}.png "$stage_docdir/docs/images/"
 install -m 0644 -- "$repo_root/SECURITY.md" "$repo_root/DISTRIBUTION.md" \
     "$repo_root/AUDIT.md" "$repo_root/INSTALL.md" "$repo_root/THREAT_MODEL.md" \
     "$stage_docdir/"

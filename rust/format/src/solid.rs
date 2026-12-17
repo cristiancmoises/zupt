@@ -7,9 +7,26 @@ use crate::{
     invalid, UnverifiedMetadata,
 };
 use std::io::{self, Read, Seek, SeekFrom, Write};
+use zeroize::Zeroizing;
 
 const MAX_BLOCK: usize = 256 * 1024 * 1024;
 pub(super) const MAX_SOLID_SIZE: u64 = 4 * 1024 * 1024 * 1024;
+
+pub(super) fn checked_size(entries: &[Entry]) -> io::Result<u64> {
+    let mut total_size = 0u64;
+    for entry in entries {
+        if entry.first_block != total_size {
+            return Err(invalid("solid member logical offset mismatch"));
+        }
+        total_size = total_size
+            .checked_add(entry.original_size)
+            .ok_or_else(|| invalid("solid stream size overflow"))?;
+    }
+    if total_size > MAX_SOLID_SIZE {
+        return Err(invalid("solid stream exceeds C verifier size limit"));
+    }
+    Ok(total_size)
+}
 
 /// Verify the concatenated DATA stream and report each member's content hash.
 /// The index is expected to have already passed structural validation.
@@ -59,18 +76,7 @@ pub(super) fn stream_with_key<W: Write>(
         ));
     }
 
-    let mut total_size = 0u64;
-    for entry in entries {
-        if entry.first_block != total_size {
-            return Err(invalid("solid member logical offset mismatch"));
-        }
-        total_size = total_size
-            .checked_add(entry.original_size)
-            .ok_or_else(|| invalid("solid stream size overflow"))?;
-    }
-    if total_size > MAX_SOLID_SIZE {
-        return Err(invalid("solid stream exceeds C verifier size limit"));
-    }
+    let total_size = checked_size(entries)?;
 
     let data_end = if meta.comment_offset != 0 {
         meta.comment_offset
@@ -82,7 +88,7 @@ pub(super) fn stream_with_key<W: Write>(
         return Err(invalid("invalid solid stream metadata boundaries"));
     }
 
-    let mut block = Vec::new();
+    let mut block = Zeroizing::new(Vec::new());
     let mut consumed = 0;
     let mut remaining_size = total_size;
     let mut data_blocks = 0u64;
@@ -107,8 +113,10 @@ pub(super) fn stream_with_key<W: Write>(
                             (raw_limit, MAX_BLOCK + key.package_overhead()),
                             (1 << 32) | data_blocks,
                         )?
-                        .decode()?,
-                    None => read_block(input, position, data_end, frame, raw_limit, MAX_BLOCK)?.0,
+                        .decode_private()?,
+                    None => Zeroizing::new(
+                        read_block(input, position, data_end, frame, raw_limit, MAX_BLOCK)?.0,
+                    ),
                 };
                 position = input.stream_position()?;
                 data_blocks += 1;

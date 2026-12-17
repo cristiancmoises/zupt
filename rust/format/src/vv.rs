@@ -105,7 +105,7 @@ fn decode_literal_block(
         return Err(invalid("VaptVupt literal count exceeds block size"));
     }
     let section = payload(&mut body, encoded)?;
-    let literals = decode_literals(section, count)?;
+    let literals = Zeroizing::new(decode_literals(section, count)?);
     lz::decode_tokens(body, Some(&literals), output, end, frame_start, window, 4)
 }
 

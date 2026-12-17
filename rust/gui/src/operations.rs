@@ -187,6 +187,7 @@ pub struct Credentials<'a> {
 pub enum ReadAction<'a> {
     Extract(Option<&'a Path>),
     Verify,
+    Vault,
 }
 
 impl ReadAction<'_> {
@@ -213,6 +214,12 @@ impl ReadAction<'_> {
                     args.extend(["-o".into(), path_arg(output)?]);
                 }
                 args
+            }
+            Self::Vault => {
+                if !matches!(protection, Protection::Password | Protection::Recipient(_)) {
+                    return Err("Select an encrypted archive for the vault.");
+                }
+                vec!["vault".into()]
             }
             Self::Verify => {
                 if matches!(protection, Protection::Plain | Protection::Password) {

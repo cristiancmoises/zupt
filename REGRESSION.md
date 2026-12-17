@@ -39,6 +39,29 @@ all framing to 1.6, even with a recomputed legacy AIT, must fail frame
 authentication. The password writer test independently checks HKDF, AIT,
 frame HMAC, AES-CTR and decoded checksums with Python/OpenSSL.
 
+## Media vault acceptance
+
+Run the CLI vault integration and unit tests with the locked, offline
+`rust/format` manifest, then `make check-gui` with the matching CLI. Verify
+that a wrong credential or a modified catalog yields no listing and that
+a corrupt requested member yields no frame. Check flat, deduplicated and
+solid layouts with password and recipient credentials.
+
+Run `make check-vault` with Qt Multimedia and FFmpeg. Inspect the header, gallery,
+GIF, animated WebP, MP4 and WebM captures in the printed workspace.
+Require ten thumbnails, frame changes for both animations and advancing
+video playback. Check pause and seeking on each target. Close the gallery during
+a read, reopen a different archive, and verify lock on minimize, Esc and
+window close. Check that the output directory stays empty. Capture only
+synthetic material from the running desktop on the target platform.
+
+Run `make bench-gui` for the [desktop performance and privacy checks](gui/README.md#benchmark-the-gui-and-check-vault-privacy).
+Retain the measurement report, build identifiers and platform details.
+Use approved p95 limits for comparable hosts. Fail on missing samples,
+credentials or synthetic filenames in captured diagnostics, blank preview
+frames, failed controls, unexpected output files or a changed archive.
+A skipped platform or missing formal proof remains a release blocker.
+
 ## In-tree SDK and GUI
 
 Downstream consumers: C ABI callers, Python CFFI users and packaged applications.

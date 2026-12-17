@@ -1,5 +1,20 @@
 # Security Policy — ZUPT 5.2.12
 
+## Desktop media vault
+
+The vault accepts encrypted file archives. The CLI verifies the index before
+returning names. It verifies a requested member completely before releasing
+its bytes to Qt. Previewing one item does not verify every other member.
+Run `zupt test` with the matching credentials to check the whole archive.
+
+The viewer passes bytes to in-memory Qt devices and uses numeric image URLs.
+The application writes no preview files and launches no external viewer.
+Keep local media codecs up to date. Decrypted frames, names and credentials
+can exist in process memory, Qt buffers and graphics memory. OS swap, crash
+dumps and screen capture are outside the archive's protection. Locking
+closes the reader and releases the gallery. The application cannot guarantee
+erasure of every Qt or platform copy.
+
 ## Reporting vulnerabilities
 
 Report suspected vulnerabilities privately to **sac@securityops.co** with

@@ -7,3 +7,4 @@ pub mod discovery;
 pub mod job;
 pub mod launch;
 pub mod operations;
+pub mod vault;

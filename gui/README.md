@@ -16,6 +16,48 @@ runtime. For Apple Silicon with Apple Clang 21, use Qt 6.11.1 or a later
 version containing the [ARM intrinsic fix](https://github.com/qt/qtbase/blob/v6.11.1/src/corelib/thread/qyieldcpu.h).
 Select the Qt 6 executable with `QMAKE` when several qmake versions are installed.
 
+### Desktop layout in 5.2.12
+
+The complete ZUPT “Compress & Protect” logo appears in the header.
+Its shield, name and slogan keep their original proportions. Six tabs
+share a compact navigation bar. A cyan line identifies the selected tab.
+Path labels remain visible after a file is selected. The bottom bar shows
+CLI readiness. The default window is 880 × 640 and the minimum is 720 × 500.
+
+Run `make check-vault` to capture the desktop as `captures/desktop.png`.
+Set `ZUPT_DEMO_COMPACT=1` to repeat the native playback and captures with
+a 720 × 500 window. Use a fresh output directory for every run.
+
+The test driver requests redraws and waits for successive `frameSwapped`
+notifications with stable lock-button geometry before capturing media views.
+The existing deadline still fails runs that cannot complete.
+Set `ZUPT_DEMO_CAPTURE_DELAY=1` to inject a 180 ms GUI-thread pause in each
+media capture sequence. This exercises controlled scheduling delays with
+synthetic media. Keep these runs separate from performance comparisons.
+
+### Media vault in 5.2.12
+
+Install Qt Multimedia headers before building, its QML module and multimedia
+backend for video playback, and Qt Image Formats for WebP. When Qt modules
+are installed in separate prefixes, set `ZUPT_QT_MULTIMEDIA_INCLUDE` to the
+directory containing `QtMultimedia/QMediaPlayer` and add the corresponding
+library, QML and plugin directories to the Qt search paths. Builds without
+Multimedia headers support image previews only.
+
+With the matching CLI, use **Extract → Open vault**. [Media formats and limits](../docs/USER_GUIDE.md#media-vault)
+
+Screenshots from the running Rust/Qt application on Linux, captured with
+synthetic images and videos in a password-protected archive. These views
+predate the restored desktop theme.
+
+[![The vault gallery](../docs/images/vault-gallery.png)](../docs/images/vault-gallery.png)
+
+| GIF | Animated WebP |
+| --- | --- |
+| ![Coral animation](../docs/images/vault-gif.png) | ![Eclipse animation](../docs/images/vault-webp.png) |
+| MP4 | WebM |
+| ![Solstice playback with position slider](../docs/images/vault-mp4.png) | ![Arctic playback with position slider](../docs/images/vault-webm.png) |
+
 ## Run from the source tree
 
 ```sh
@@ -53,13 +95,80 @@ The GUI honors explicit CLI capabilities, including fixed VaptVupt levels.
 When level selection is unavailable for AUTO/VaptVupt, select LZHP to choose
 a compression level. Older C banners retain their existing level controls.
 
+### Reproduce the vault playback test
+
+Use a qualified native Qt 6 test environment with FFmpeg, animated WebP,
+GIF and working MP4/WebM decoders. Run `make check-vault` to build the GUI,
+create synthetic samples and capture the desktop, gallery and four previews.
+The printed workspace contains `demo/` and `captures/`. To run the same
+check directly with an existing matching CLI, use the repository root.
+
+```sh
+export ZUPT_BIN="$PWD/zupt"
+work=$(mktemp -d)
+sh rust/gui/tests/media-fixture.sh "$work/demo"
+export ZUPT_DEMO_ARCHIVE="$work/demo/demo.zupt" ZUPT_DEMO_OUTPUT="$work/captures"
+QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software cargo run --release --locked --offline \
+  --manifest-path rust/gui/Cargo.toml --example vault_playback
+```
+
+### Benchmark the GUI and check vault privacy
+
+Use a Linux desktop test environment with Python 3.11 or later and the media
+dependencies above. Run `make bench-gui GUI_BENCH_RUNS=5`. The command creates
+a private workspace and prints its location. Review `measurements/metrics.json`
+and the six screenshots under each `measurements/run-*/`. Only run this
+driver against synthetic media. Each run starts a fresh native Qt process,
+opens the same encrypted sample and uses the matching CLI. The normal desktop
+executable contains no benchmark mode.
+
+| Metric | Measurement |
+| --- | --- |
+| `ready_us` | From GUI setup and CLI discovery to the first ready observation |
+| `denied_us`, `unlock_us` | Wrong password rejection and successful authentication in separate attempts |
+| `gallery_us` | From observing unlock to ten loaded thumbnails and two video tiles |
+| `gif_us`, `webp_us` | Selection to an observed change of frame |
+| `mp4_us`, `webm_us` | Selection until a video track reports playback beyond one second |
+| `lock_us` | Synchronous close, clearing the catalog and checking that further preview requests fail |
+| `tick_p95_us`, `tick_max_us` | Intervals of a 16 ms Qt timer, including rendering and capture overhead |
+| `gui_peak_kib` | Linux peak resident memory of the GUI process, excluding the CLI and GPU |
+
+The driver samples presentation every 40 ms. Timing includes event scheduling.
+The lock time does not measure OS memory erasure or the child process exit.
+Each video must pause, mute, seek and resume. The five media screenshots must contain
+varying pixels in the central image area. The driver checks that the encrypted
+input remains unchanged and rejects extra files beside the input, in the
+capture directory or in the benchmark working directory. Each process gets
+a private temporary path under the workspace. After exit, only empty directory
+trees may remain there. On lock the driver checks that thumbnails, playback
+and selection have cleared and the backend refuses new reads. It checks both
+output streams for the fixture names and passwords before reporting numeric
+results. These checks cannot rule out unrelated OS or decoder caches.
+
+The report records the CLI, driver and archive SHA-256 digests. For repeatable
+comparisons use the same machine, software renderer, Qt build, codecs, fixture
+and CPU allocation. Use 20 or more samples to estimate the 95th percentile.
+For fewer than 20, nearest-rank p95 is the largest sample. Establish a reviewed
+baseline before supplying a JSON object of positive integer p95 limits through
+`ZUPT_GUI_LIMITS`. For example, a file containing `{"lock_us": 100000}`
+checks a 100 ms ceiling. Calibrate that value for the target machine.
+Without limits the run enforces functional and privacy checks and reports
+timings without a performance verdict. Provide an existing synthetic archive to
+the driver for direct comparisons between builds.
+
+```sh
+ZUPT_BIN="$PWD/zupt" python3 -B rust/gui/tests/bench_gui.py \
+  --runner build/rust/release/examples/vault_playback \
+  --archive "$work/demo/demo.zupt" --output "$work/comparison" --runs 20
+```
+
 ## Functions
 
 | Area | Function |
 |---|---|
 | Keys | Generate keys supported by the selected CLI build |
 | Compress | Select input, compression settings, and an available encryption mode |
-| Extract | Detect archive encryption, request the needed credential, and extract |
+| Extract | Unlock an encrypted media gallery or extract files to a destination |
 | Verify | Inspect archive metadata or run the CLI integrity check |
 | About | Display the selected CLI version and capabilities |
 | Disk | Front end for the CLI disk backup and restore commands |

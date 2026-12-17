@@ -255,6 +255,46 @@ A comparação verifica conteúdos, não permissões executáveis. Restaure some
 modos conhecidos e verificados da fonte antes de executar helpers de build.
 ## Interface gráfica
 
+### Cofre de mídia
+
+Use a CLI e a GUI da mesma versão 5.2.12. Arraste o arquivo `.zupt`
+criptografado para a janela ou escolha-o na aba **Extract**. Informe a senha
+ou escolha a chave privada correspondente e deixe **PQ mode** em
+**Auto-detect**. Clique em **Open vault**. A pasta de destino serve apenas
+para a extração.
+
+A CLI autentica o catálogo antes de mostrar nomes. Clique em uma miniatura
+para abrir o arquivo verificado. Use **Previous** e **Next** para navegar e
+**Gallery** para voltar. **Lock vault**, Esc, minimizar ou fechar a janela
+encerra a sessão. O limite da sessão é de duas horas. Para conferir o
+arquivo inteiro, inclusive itens que você não abriu, use a aba **Verify**.
+
+As capturas mostram o cofre com mídia sintética antes da restauração do tema clássico.
+
+[![Galeria aberta no ZUPT-GUI com arquivos sintéticos](images/vault-gallery.png)](images/vault-gallery.png)
+
+[![Vídeo MP4 em reprodução na interface do cofre](images/vault-mp4.png)](images/vault-mp4.png)
+
+| Mídia | Suporte |
+| --- | --- |
+| Imagens | JPEG, PNG, BMP, GIF e WebP. As animações GIF e WebP dependem dos plugins de imagem do Qt. |
+| Vídeos | MP4, MOV, M4V, WebM, MKV, AVI, OGV e MPEG com assinaturas de contêiner compatíveis e codecs instalados. Use Play, Pause, Mute e a barra de posição quando o vídeo permitir. |
+| Demais arquivos | Nome e tamanho. Para usar outro aplicativo, faça a extração normal. |
+
+Cada página exibe até 12 itens. Imagens acima de 16 MiB aparecem sem
+miniatura automática. A visualização individual aceita até 512 MiB por
+arquivo. Os itens maiores continuam listados. As imagens podem ter até
+32 milhões de pixels e 16.384 pixels por lado. O cofre aceita até 50 mil
+itens. O modo sólido exige a leitura de todo o fluxo a cada solicitação
+e admite até 4 GiB de dados descompactados. Para galerias, prefira a
+compactação comum com o modo sólido desativado. Use os fluxos normais
+de restauração e extração para imagens de disco e arquivos sem criptografia.
+
+Os dados ficam em memória durante a visualização. Use um computador de
+confiança e bloqueie o cofre ao se afastar. [Limites de privacidade](../SECURITY.md#desktop-media-vault)
+
+### Instalação da interface
+
 A interface gráfica Rust/Qt executa a CLI local. Instale Rust 1.93 ou
 posterior, um compilador C++ e os arquivos de desenvolvimento do Qt 6 com
 Quick Controls, Dialogs e Layouts. No checkout:

@@ -12,6 +12,9 @@ use crate::{
 use std::io::{self, Read, Seek, SeekFrom, Write};
 
 mod parallel;
+mod vault;
+#[doc(hidden)]
+pub use vault::serve_vault;
 
 const MAX_BLOCK: usize = 256 * 1024 * 1024;
 const MIN_FRAME_BYTES: u64 = 7 + 2 + 8 + 1;
@@ -421,6 +424,21 @@ fn check_restore_index(
     allow_compression: bool,
     authenticated: bool,
 ) -> io::Result<()> {
+    check_file_index(meta, entries, allow_compression, authenticated)?;
+    for entry in entries {
+        if entry.path.contains('\\') {
+            entry.path = entry.path.replace('\\', "/");
+        }
+    }
+    Ok(())
+}
+
+fn check_file_index(
+    meta: &UnverifiedMetadata,
+    entries: &[Entry],
+    allow_compression: bool,
+    authenticated: bool,
+) -> io::Result<()> {
     // Flat plaintext files may carry the informational MULTITHREADED and FORMAT_STABLE flags.
     let mut allowed_flags = if allow_compression {
         2 | 4 | 16 | 128
@@ -460,11 +478,6 @@ fn check_restore_index(
     }
     if meta.flags & 2 == 0 && blocks != meta.total_blocks {
         return Err(invalid("archive block count mismatch"));
-    }
-    for entry in entries {
-        if entry.path.contains('\\') {
-            entry.path = entry.path.replace('\\', "/");
-        }
     }
     Ok(())
 }
@@ -588,6 +601,7 @@ pub(super) fn visit_authenticated(
     end: u64,
     key: &crate::password::EncryptedBlocks,
     prefix: u64,
+    consume: impl FnMut(&[u8]) -> io::Result<()>,
 ) -> io::Result<()> {
     visit_with_pool_hash(
         input,
@@ -605,7 +619,7 @@ pub(super) fn visit_authenticated(
             key: Some((key, prefix)),
             verify_hash: true,
         },
-        |_| Ok(()),
+        consume,
     )
 }
 
@@ -713,6 +727,7 @@ fn visit_with_pool_hash(
                     bytes = 0;
                 }
             }
+            None if key.is_some() => consume_checked(&block.decode_private()?)?,
             None => consume_checked(&block.decode()?)?,
         }
     }

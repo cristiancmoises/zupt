@@ -230,7 +230,10 @@ fn options_before_literal_inputs(args: &[OsString]) -> &[OsString] {
     args
 }
 
-fn prepare_args(mut args: Vec<OsString>, with_password: bool) -> io::Result<Vec<OsString>> {
+pub(crate) fn prepare_args(
+    mut args: Vec<OsString>,
+    with_password: bool,
+) -> io::Result<Vec<OsString>> {
     for arg in options_before_literal_inputs(&args) {
         let text = arg.to_string_lossy();
         let flag = text.split_once('=').map_or(text.as_ref(), |(flag, _)| flag);
@@ -262,7 +265,7 @@ fn prepare_args(mut args: Vec<OsString>, with_password: bool) -> io::Result<Vec<
     Ok(args)
 }
 
-fn validate_password(password: &str) -> io::Result<()> {
+pub(crate) fn validate_password(password: &str) -> io::Result<()> {
     let bytes = password.as_bytes();
     if bytes.is_empty()
         || bytes.len() > 255

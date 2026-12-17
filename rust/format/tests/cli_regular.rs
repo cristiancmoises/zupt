@@ -280,3 +280,6 @@ fn archive_replaces_only_unrelated_links_and_restore_requires_a_single_link() ->
     assert_eq!(fs::read(root.join("unrelated"))?, b"untouched");
     Ok(())
 }
+
+#[path = "vault/mod.rs"]
+mod vault;

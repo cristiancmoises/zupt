@@ -281,9 +281,15 @@ try {
         }
         foreach ($required in @(
             'Qt6Core.dll', 'Qt6Gui.dll', 'Qt6Qml.dll', 'Qt6Quick.dll', 'Qt6Widgets.dll',
+            'Qt6Multimedia.dll', 'qml/QtMultimedia/qmldir',
+            'imageformats/qgif.dll', 'imageformats/qjpeg.dll', 'imageformats/qwebp.dll',
             'platforms/qwindows.dll'
         )) {
             Assert-NonemptyFile (Join-Path $qtRuntime $required) "Deployed Qt runtime component $required"
+        }
+        $mediaPlugins = Join-Path $qtRuntime 'multimedia'
+        if (@(Get-ChildItem -LiteralPath $mediaPlugins -File -Filter '*.dll' -ErrorAction Stop).Count -eq 0) {
+            throw 'The Qt Multimedia playback backend is missing'
         }
         $offscreenSource = Join-Path $qtPlugins 'platforms/qoffscreen.dll'
         Assert-NonemptyFile $offscreenSource 'Qt offscreen platform plugin required by the GUI self-test'

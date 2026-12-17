@@ -84,6 +84,7 @@ for path in \
     scripts/install-rust-licenses.sh LICENSE LICENSE-AGPL-3.0 \
     README.pt-BR.md DOCUMENTACAO.pt-BR.md docs/USER_GUIDE.md \
     docs/GUIA_USUARIO.pt-BR.md SECURITY.md DISTRIBUTION.md AUDIT.md \
+    docs/images/vault-{gallery,gif,webp,mp4,webm}.png \
     INSTALL.md THREAT_MODEL.md; do
     [[ -f $path ]] || die "required GUI packaging source is missing: $path"
     cp -a --parents -- "$path" "$tree/"
@@ -114,10 +115,14 @@ BuildRequires:  rust >= 1.93
 BuildRequires:  cargo >= 1.93
 BuildRequires:  qt6-qtbase-devel
 BuildRequires:  qt6-qtdeclarative-devel
+BuildRequires:  qt6-qtmultimedia-devel
+BuildRequires:  qt6-qtimageformats
 BuildRequires:  qt6qml(QtQuick.Controls)
 BuildRequires:  make
 Requires:       qt6-qtbase-gui
 Requires:       qt6-qtdeclarative
+Requires:       qt6-qtmultimedia
+Requires:       qt6-qtimageformats
 Requires:       qt6qml(QtQuick.Controls)
 Requires:       zupt = %{version}
 
@@ -171,6 +176,9 @@ install -m0644 README.pt-BR.md DOCUMENTACAO.pt-BR.md SECURITY.md \
     %{buildroot}%{_datadir}/doc/zupt-gui/
 install -m0644 docs/USER_GUIDE.md docs/GUIA_USUARIO.pt-BR.md \
     %{buildroot}%{_datadir}/doc/zupt-gui/docs/
+install -d %{buildroot}%{_datadir}/doc/zupt-gui/docs/images
+install -m0644 docs/images/vault-gallery.png docs/images/vault-gif.png docs/images/vault-webp.png docs/images/vault-mp4.png docs/images/vault-webm.png \
+    %{buildroot}%{_datadir}/doc/zupt-gui/docs/images/
 
 %files
 %license %{_datadir}/licenses/zupt-gui/LICENSE

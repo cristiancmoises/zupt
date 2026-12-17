@@ -37,6 +37,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential binutils dpkg-dev file git libarchive-tools openssl python3 unzip \
             qt6-base-dev qt6-declarative-dev qt6-qpa-plugins \
+            qt6-multimedia-dev qml6-module-qtmultimedia qt6-image-formats-plugins \
             qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-dialogs \
             qml6-module-qtquick-layouts qml6-module-qtquick-templates qml6-module-qtquick-window \
             qml6-module-qtqml qml6-module-qtqml-models qml6-module-qtqml-workerscript qml6-module-qttest
@@ -111,7 +112,8 @@ jobs:
         run: |
           dnf install -y \
             binutils cargo cpio file findutils gcc gcc-c++ git-core gzip libarchive libubsan make openssl \
-            python3 rpm-build rpmdevtools rust tar unzip qt6-qtbase-devel qt6-qtdeclarative-devel
+            python3 rpm-build rpmdevtools rust tar unzip qt6-qtbase-devel qt6-qtdeclarative-devel \
+            qt6-qtmultimedia-devel qt6-qtimageformats
       - name: Audit source before building
         run: bash scripts/check-source-only.sh
       - name: Build and content-test the GUI RPM and source RPM

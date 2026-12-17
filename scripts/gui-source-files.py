@@ -23,11 +23,23 @@ APPLICATION = (
     "src/operations.rs",
     "src/qt_adapter.rs",
     "src/qt_platform.rs",
+    "src/ui.rs",
+    "src/vault.rs",
+    "src/vault_media.h",
+    "examples/vault_playback.rs",
     "tests/actions.rs",
     "tests/cli_workflows.rs",
     "tests/qml/tst_workflows.qml",
+    "tests/VaultPlayback.qml",
+    "tests/media-fixture.sh",
+    "tests/bench_gui.py",
+    "tests/test_bench_gui.py",
     "ui/Main.qml",
     "ui/PathPicker.qml",
+    "ui/ZuptButton.qml",
+    "ui/ZuptField.qml",
+    "ui/Vault.qml",
+    "ui/VaultVideo.qml",
 )
 
 
@@ -41,7 +53,7 @@ def regular(root, name):
 def gui_sources(root):
     gui = Path("rust/gui")
     sources = {str(gui / name) for name in APPLICATION}
-    sources.add("gui/assets/zupt-icon.png")
+    sources.update(("gui/assets/zupt-icon.png", "gui/assets/zupt.png", "gui/assets/zupt-wordmark.png"))
     lock = tomllib.loads(regular(root, gui / "Cargo.lock").read_text(encoding="utf-8"))
     dependencies = set()
     for package in lock["package"]:

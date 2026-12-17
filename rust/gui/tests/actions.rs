@@ -125,6 +125,43 @@ fn selected_key_mode_is_validated_and_detected_mode_takes_precedence() {
 }
 
 #[test]
+fn vault_requires_one_credential_matching_an_encrypted_archive() {
+    let caps = full();
+    let archive = Path::new("sample.zupt");
+    for protection in [
+        Protection::Plain,
+        Protection::Unknown,
+        Protection::Password,
+        Protection::Recipient(Recipient::Hybrid),
+    ] {
+        for (password, key) in [(false, false), (true, true), (true, false), (false, true)] {
+            let credentials = Credentials {
+                password: password.then(|| "fixture".to_owned().into()),
+                key: key.then_some(Path::new("private.key")),
+                mode: None,
+            };
+            let request = ReadAction::Vault.command(archive, protection, credentials, &caps);
+            match (protection, password, key) {
+                (Protection::Password, true, false) => {
+                    let cmd = request.unwrap();
+                    assert_eq!(cmd.args, words(&["vault", "sample.zupt"]));
+                    assert_eq!(cmd.password.as_deref().map(String::as_str), Some("fixture"));
+                }
+                (Protection::Recipient(_), false, true) => {
+                    let cmd = request.unwrap();
+                    assert_eq!(
+                        cmd.args,
+                        words(&["vault", "--pq", "private.key", "sample.zupt"])
+                    );
+                    assert!(cmd.password.is_none());
+                }
+                _ => assert!(request.is_err(), "invalid credentials for {protection:?}"),
+            }
+        }
+    }
+}
+
+#[test]
 fn plain_verify_ignores_credentials_and_known_missing_credentials_prevent_launch() {
     let arc = Path::new("backup.zupt");
     let cmds = ReadAction::Verify

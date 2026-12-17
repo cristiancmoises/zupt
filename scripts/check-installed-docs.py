@@ -104,8 +104,16 @@ def main() -> int:
                 raise ValueError(
                     f"expected one package documentation directory, found {len(matches)}"
                 )
+        images = () if args.package == "zupt" else (
+            "docs/images/vault-gallery.png",
+            "docs/images/vault-gif.png",
+            "docs/images/vault-webp.png",
+            "docs/images/vault-mp4.png",
+            "docs/images/vault-webm.png",
+        )
         for location in matches:
             for relative in (
+                *images,
                 "docs/USER_GUIDE.md",
                 "docs/GUIA_USUARIO.pt-BR.md",
                 "SECURITY.md",

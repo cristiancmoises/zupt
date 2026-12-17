@@ -1,6 +1,8 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # ZUPT
 
+<img src="gui/assets/zupt-wordmark.png" alt="ZUPT — Compress &amp; Protect" width="320">
+
 [English](README.md) | [Português do Brasil](README.pt-BR.md)
 
 O ZUPT é um arquivador de backups com compressão VaptVupt e
@@ -12,6 +14,28 @@ de desktop em Rust/Qt.
 no SDK Rust e inclui o leitor de arquivos de desktop para Android. Os arquivos
 e as chaves existentes dispensam conversão. Consulte as [mudanças](CHANGELOG.md)
 e os [critérios de validação](REGRESSION.md) antes de testar esta versão.
+
+A janela do ZUPT-GUI recupera as abas escuras e o sublinhado ciano da
+5.2.10. O cabeçalho usa a logo completa ZUPT “Compress & Protect”.
+A barra inferior indica se a CLI está disponível.
+
+**Cofre de mídia na 5.2.12.** Em **Extract**, escolha um `.zupt` criptografado,
+informe a senha ou selecione a chave privada correspondente e clique em
+**Open vault**. Navegue por fotos, GIFs e WebPs animados e assista a vídeos
+na própria janela. **Lock vault** encerra a sessão.
+[Formatos, limites de memória e requisitos do Qt](docs/GUIA_USUARIO.pt-BR.md#cofre-de-mídia)
+
+![Galeria do cofre do ZUPT-GUI com dez miniaturas de imagens e dois vídeos](docs/images/vault-gallery.png)
+
+Veja as capturas de [GIF](docs/images/vault-gif.png),
+[WebP animado](docs/images/vault-webp.png), [MP4](docs/images/vault-mp4.png)
+e [WebM](docs/images/vault-webm.png). As capturas usam mídia sintética e mostram
+o cofre antes da restauração do tema clássico.
+
+Para validar o cofre com mídia sintética, execute `make check-vault`. O
+comando `make bench-gui` mede a resposta da janela, a abertura da galeria,
+a reprodução e o bloqueio. Também verifica se aparecem nomes ou senhas de
+teste nos diagnósticos. Consulte o [protocolo de medição](gui/README.md#benchmark-the-gui-and-check-vault-privacy).
 
 **Versão publicada: ZUPT 5.2.11.** A ferramenta de linha de comando, o SDK
 com ABI C e a interface de desktop em Qt são implementados em Rust. A tag

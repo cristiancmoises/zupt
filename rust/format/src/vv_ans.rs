@@ -158,15 +158,15 @@ pub(super) fn literals(mut encoded: &[u8], count: usize, four: bool) -> io::Resu
     if count > MAX_LITERALS {
         return Err(invalid("VaptVupt literal count exceeds block size"));
     }
-    let mut output = Vec::new();
+    let mut output = zeroize::Zeroizing::new(Vec::new());
     if count == 0 {
-        return Ok(output);
+        return Ok(std::mem::take(&mut *output));
     }
     let freq = frequencies(&mut encoded, SYMBOLS)?;
     if let Some(single) = freq.iter().position(|&f| f == TABLE_SIZE as u16) {
         output.try_reserve_exact(count)?;
         output.resize(count, single as u8);
-        return Ok(output);
+        return Ok(std::mem::take(&mut *output));
     }
 
     let lanes = if four { 4 } else { 1 };
@@ -202,7 +202,7 @@ pub(super) fn literals(mut encoded: &[u8], count: usize, four: bool) -> io::Resu
         let lane = i % lanes;
         output.push(table.symbol(&mut states[lane], &mut bits[lane])? as u8);
     }
-    Ok(output)
+    Ok(std::mem::take(&mut *output))
 }
 
 fn context_header<'a>(input: &mut &'a [u8]) -> io::Result<&'a [u8]> {
@@ -251,7 +251,7 @@ pub(super) fn context_literals(mut encoded: &[u8], count: usize) -> io::Result<V
         ..Bits::new(encoded)
     };
     let mut context = 0;
-    let mut output = Vec::new();
+    let mut output = zeroize::Zeroizing::new(Vec::new());
     output.try_reserve_exact(count)?;
     for _ in 0..count {
         let table = tables[context].as_ref().unwrap_or(&global);
@@ -259,7 +259,7 @@ pub(super) fn context_literals(mut encoded: &[u8], count: usize) -> io::Result<V
         output.push(symbol as u8);
         context = symbol;
     }
-    Ok(output)
+    Ok(std::mem::take(&mut *output))
 }
 
 #[cfg(test)]

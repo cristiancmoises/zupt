@@ -299,6 +299,11 @@ that earlier releases wrote with them are read by the Rust implementation.
 
 ## GUI
 
+For the media vault in 5.2.12, install Qt Image Formats and Qt Multimedia
+alongside Qt Quick. On Debian, add `qt6-image-formats-plugins`,
+`qt6-multimedia-dev` and `qml6-module-qtmultimedia`. Build the CLI and GUI
+from the same revision. [Vault requirements](gui/README.md#media-vault-in-5212)
+
 This checkout builds a Rust/Qt desktop frontend and the matching Rust CLI.
 Use Rust 1.93 or newer, a C++ compiler, qmake and Qt 6 with Qt Quick Controls,
 Dialogs, Layouts and the platform plugin for your desktop. On Apple Silicon

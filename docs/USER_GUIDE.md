@@ -242,6 +242,44 @@ The comparison checks contents, not executable permissions. Restore only known,
 verified source modes before running build helpers.
 ## GUI workflow
 
+### Media vault
+
+Use the matching 5.2.12 CLI and GUI. Drop an encrypted file archive onto
+the window or select it in **Extract**. Enter its password or select its
+corresponding private key and leave **PQ mode** on **Auto-detect**.
+Choose **Open vault**. The output directory is used only for extraction.
+
+The CLI authenticates the catalog first. Click a tile to open a verified
+file, **Previous** or **Next** to browse, and **Gallery** to return.
+**Lock vault**, Esc, minimizing the window or closing it ends the session.
+The session also expires after two hours. Select **Verify** separately to
+check every member, including files you did not open.
+
+These vault screenshots use synthetic media and predate the restored desktop theme.
+
+[![ZUPT-GUI vault gallery with synthetic media](images/vault-gallery.png)](images/vault-gallery.png)
+
+[![MP4 playback in the vault](images/vault-mp4.png)](images/vault-mp4.png)
+
+| Media | Support |
+| --- | --- |
+| Images | JPEG, PNG, BMP, GIF and WebP. Animated GIF and WebP require the appropriate Qt plugins. |
+| Video | MP4, MOV, M4V, WebM, MKV, AVI, OGV and MPEG with compatible container signatures and installed codecs. Use Play, Pause, Mute and the position slider when seeking is available. |
+| Other files | Name and size. Use normal extraction for applications outside ZUPT. |
+
+Each gallery page holds up to 12 items. Images above 16 MiB skip automatic
+thumbnails. Open individual media up to 512 MiB. Larger entries stay listed.
+Image previews are limited to 32 million pixels and 16,384 pixels per side.
+The vault accepts up to 50,000 entries. Solid archives require a full
+stream pass for each request and are limited to 4 GiB of uncompressed data.
+For galleries, prefer ordinary compression with solid mode off.
+Disk images and plain archives use the usual restore and extraction workflows.
+
+The viewer holds decoded content in memory. Use a trusted computer and lock
+the vault before leaving the screen. [Privacy limits](../SECURITY.md#desktop-media-vault)
+
+### Desktop setup
+
 The Rust desktop frontend runs the local `zupt` executable. Install Rust
 1.93 or later, a C++ compiler and Qt 6 development files with Quick Controls,
 Dialogs and Layouts. From a source checkout:

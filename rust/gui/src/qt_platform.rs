@@ -17,6 +17,7 @@ cpp! {{
     #include <QtQml/QQmlApplicationEngine>
     #include <QtQml/QQmlContext>
     #include <QtCore/QString>
+    #include "vault_media.h"
 
     class ZuptExposeLatch final : public QObject {
     public:
@@ -173,6 +174,59 @@ pub fn quit_after_frame() {
         cpp!([] {
             QTimer::singleShot(0, QCoreApplication::instance(), [] { QCoreApplication::quit(); });
         });
+    }
+}
+
+// The engine owns the provider. These calls run on the GUI thread with a
+// live engine. Media bytes are copied before the Rust slice is released.
+pub fn install_vault(engine: &QmlEngine) {
+    let ptr = engine.cpp_ptr();
+    unsafe {
+        cpp!([ptr as "QQmlApplicationEngine *"] {
+            ptr->addImageProvider(QStringLiteral("vault"), new VaultMedia);
+        })
+    }
+}
+
+pub fn vault_clear(engine: &QmlEngine, all: bool) {
+    let ptr = engine.cpp_ptr();
+    unsafe {
+        cpp!([ptr as "QQmlApplicationEngine *", all as "bool"] {
+            vaultMedia(ptr)->clear(all);
+        })
+    }
+}
+
+pub fn vault_load(engine: &QmlEngine, index: i32, thumb: bool, kind: &str, data: &[u8]) -> bool {
+    let ptr = engine.cpp_ptr();
+    let format = QString::from(kind);
+    let bytes = data.as_ptr();
+    let Ok(length) = i32::try_from(data.len()) else {
+        return false;
+    };
+    unsafe {
+        cpp!([ptr as "QQmlApplicationEngine *", index as "int", thumb as "bool",
+              format as "QString", bytes as "const char *", length as "int"] -> bool as "bool" {
+            return vaultMedia(ptr)->load(index, thumb, format.toLatin1(), bytes, length);
+        })
+    }
+}
+
+pub fn vault_frame(engine: &QmlEngine) -> i32 {
+    let ptr = engine.cpp_ptr();
+    unsafe {
+        cpp!([ptr as "QQmlApplicationEngine *"] -> i32 as "int" {
+            return vaultMedia(ptr)->frame();
+        })
+    }
+}
+
+pub fn vault_video(engine: &QmlEngine, player: qmetaobject::QVariant) -> bool {
+    let ptr = engine.cpp_ptr();
+    unsafe {
+        cpp!([ptr as "QQmlApplicationEngine *", player as "QVariant"] -> bool as "bool" {
+            return vaultMedia(ptr)->attach(player);
+        })
     }
 }
 

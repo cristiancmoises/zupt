@@ -21,7 +21,8 @@ cmp -- "$binary" "$installed"
 "$installed" --extract 'two words.zupt' >"$work/args"
 printf '%s\n' --extract 'two words.zupt' >"$work/expected"
 cmp -- "$work/expected" "$work/args"
-for file in docs/USER_GUIDE.md docs/GUIA_USUARIO.pt-BR.md SECURITY.md INSTALL.md; do
+for file in docs/USER_GUIDE.md docs/GUIA_USUARIO.pt-BR.md SECURITY.md INSTALL.md \
+    docs/images/vault-{gallery,gif,webp,mp4,webm}.png; do
     cmp -- "$root/$file" "$stage$prefix/share/doc/zupt-gui/$file"
 done
 cmp -- "$root/rust/gui/vendor/qmetaobject-0.2.10/LICENSE" \

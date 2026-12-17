@@ -18,6 +18,7 @@ for name in rust/format/Cargo.toml packaging/build-rpm.sh packaging/build-gui-rp
     doc/zupt-gui.1 gui/README.md README.pt-BR.md DOCUMENTACAO.pt-BR.md \
     LICENSE LICENSE-AGPL-3.0 gui/LICENSE-GUI gui/assets/README.md \
     docs/USER_GUIDE.md docs/GUIA_USUARIO.pt-BR.md SECURITY.md DISTRIBUTION.md \
+    docs/images/vault-{gallery,gif,webp,mp4,webm}.png \
     AUDIT.md INSTALL.md THREAT_MODEL.md; do
     mkdir -p -- "$source/$(dirname -- "$name")"
     cp -- "$root/$name" "$source/$name"
@@ -176,7 +177,8 @@ case $name in
             install -Dm0755 "$RPM_TEST_CLI" usr/bin/zupt
         fi
         doc=usr/share/doc/$RPM_TEST_PACKAGE
-        mkdir -p "$doc/docs"
+        mkdir -p "$doc/docs/images"
+        install -m0644 -- "$RPM_TEST_SOURCE"/docs/images/vault-*.png "$doc/docs/images/"
         install -m0644 -- "$RPM_TEST_SOURCE/SECURITY.md" "$RPM_TEST_SOURCE/DISTRIBUTION.md" \
             "$RPM_TEST_SOURCE/AUDIT.md" "$RPM_TEST_SOURCE/INSTALL.md" \
             "$RPM_TEST_SOURCE/THREAT_MODEL.md" "$doc/"

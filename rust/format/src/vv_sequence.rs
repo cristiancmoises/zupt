@@ -7,7 +7,8 @@ use crate::{
     vv_ans::{self, Bits, Table},
     vv_huffman,
 };
-use std::{borrow::Cow, io};
+use std::io;
+use zeroize::Zeroizing;
 
 const LL_BASE: [usize; 36] = [
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 20, 24, 28, 32, 48, 64, 128, 256,
@@ -88,13 +89,19 @@ pub(super) fn decode(
     } else {
         None
     };
-    let literals: Cow<'_, [u8]> = match format {
-        0 if encoded.len() == count => Cow::Borrowed(encoded),
-        1 | 2 => Cow::Owned(vv_ans::literals(encoded, count, format == 1)?),
-        3 | 4 => Cow::Owned(vv_huffman::literals(encoded, count, format == 4)?),
+    let decoded;
+    let mut remaining = match format {
+        0 if encoded.len() == count => encoded,
+        1..=4 => {
+            decoded = Zeroizing::new(if format <= 2 {
+                vv_ans::literals(encoded, count, format == 1)?
+            } else {
+                vv_huffman::literals(encoded, count, format == 4)?
+            });
+            decoded.as_slice()
+        }
         _ => return Err(invalid("invalid VaptVupt sequence literal format or size")),
     };
-    let mut remaining = literals.as_ref();
     let mut history = [0; 3];
     let mut matches_left = matches;
     let distance_limit = (1usize << window).min(if window <= 16 { 0xffff } else { 0xffffff });

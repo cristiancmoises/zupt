@@ -28,6 +28,32 @@ TestCase {
         property var initialSources: []
         property string initialArchive: ""
         property var calls: []
+        property int vaultCount: 0
+        property bool vaultReady: false
+        property string vaultError: ""
+        signal vaultMedia(int index, bool thumbnail, bool success)
+
+        function openVault(archive, mode, key, password) {
+            record("openVault", [archive, mode, key, password.length]);
+            vaultCount = 13;
+            vaultReady = true;
+        }
+
+        function lockVault() {
+            vaultReady = false;
+            vaultCount = 0;
+            record("lockVault", []);
+        }
+
+        property string previewName: ""
+        function vaultName(index) { return previewName || "<b>fixture</b>-" + index + ".jpg"; }
+        function vaultKind(index) { return "jpeg"; }
+        function vaultSize(index) { return 18000000; }
+        function clearMedia(all) {}
+        function requestMedia(index, thumb) {
+            record("requestMedia", [index, thumb]);
+            return true;
+        }
         property int frameReadyCount: 0
         property int frameReadyTabs: 0
 
@@ -143,6 +169,35 @@ TestCase {
             sources.model.clear();
     }
 
+    function test_classic_header_and_navigation_fit_the_compact_window() {
+        const wordmark = control("brandWordmark");
+        tryCompare(wordmark, "status", Image.Ready);
+        compare(wordmark.Accessible.name, "ZUPT — Compress & Protect");
+        compare(wordmark.sourceClipRect.width, 0);
+        compare(wordmark.sourceClipRect.height, 0);
+        compare(control("versionLabel").text, "v" + fakeBackend.versionNumber);
+        const oldWidth = appWindow.width;
+        const oldHeight = appWindow.height;
+        try {
+            appWindow.width = 720;
+            appWindow.height = 500;
+            wait(50);
+            verify(wordmark.width > 0 && wordmark.height > 0);
+            verify(wordmark.paintedWidth > 0 && wordmark.paintedHeight > 0);
+            verify(wordmark.x + wordmark.width <= control("versionLabel").x);
+            const tabs = control("mainTabBar");
+            compare(tabs.count, 6);
+            for (let i = 0; i < tabs.count; ++i) {
+                const tab = tabs.itemAt(i);
+                verify(tab.visible && tab.width >= tab.contentItem.implicitWidth);
+            }
+            verify(control("statusBar").visible);
+        } finally {
+            appWindow.width = oldWidth;
+            appWindow.height = oldHeight;
+        }
+    }
+
     function test_tabs_are_constructed_accessible_and_synchronized() {
         var tabBar = control("mainTabBar");
         var firstTab = control("tabKeys");
@@ -195,7 +250,20 @@ TestCase {
         password.text = "fixture password";
         compare(password.echoMode, TextInput.Password);
 
-        mouseClick(control("compressButton"));
+        const button = control("compressButton");
+        const scroll = control("compressScroll");
+        wait(0);
+        const before = button.mapToItem(scroll, 0, 0);
+        verify(before.y >= scroll.height, "fixture should require scrolling to Compress");
+        const flickable = scroll.contentItem;
+        const position = button.mapToItem(flickable.contentItem, 0, 0);
+        flickable.contentY = Math.max(0, Math.min(position.y,
+                    flickable.contentHeight - flickable.height));
+        tryVerify(function() {
+            const point = button.mapToItem(scroll, 0, 0);
+            return point.y >= 0 && point.y + button.height <= scroll.height;
+        });
+        mouseClick(button);
         var call = called("startCompress");
         verify(call !== null);
         compare(call.args[0], ["/tmp/first.txt", "/tmp/second.txt"]);
@@ -275,6 +343,139 @@ TestCase {
         control("infoArchivePath").text = "/tmp/info.zupt";
         control("showInfoButton").clicked();
         compare(called("startInfo").args, ["/tmp/info.zupt"]);
+    }
+
+    function test_vault_lock_button_fits_minimum_window() {
+        const oldWidth = appWindow.width;
+        const oldHeight = appWindow.height;
+        const vault = control("vaultDialog");
+        try {
+            appWindow.width = 720;
+            appWindow.height = 500;
+            control("mainTabBar").currentIndex = 2;
+            control("extractArchivePath").text = "/tmp/synthetic.zupt";
+            control("extractPassword").text = "fixture";
+            control("openVaultButton").clicked();
+            tryCompare(vault, "opened", true);
+            const lock = findChild(vault.contentItem, "lockVault");
+            for (const name of ["Coral.gif", "Eclipse.webp",
+                    "A very long synthetic filename that must elide without covering the lock button.webp"]) {
+                fakeBackend.previewName = name;
+                vault.choose(0);
+                wait(50);
+                const topLeft = lock.mapToItem(vault.contentItem, 0, 0);
+                verify(topLeft.x >= 0);
+                verify(topLeft.x + lock.width <= vault.contentItem.width + 1,
+                       "Lock button extends past the viewport for " + name);
+                verify(topLeft.y >= 0 && topLeft.y + lock.height <= vault.contentItem.height);
+                verify(lock.width >= lock.implicitWidth);
+            }
+            mouseClick(lock);
+            tryCompare(vault, "visible", false);
+            verify(called("lockVault") !== null);
+        } finally {
+            vault.close();
+            fakeBackend.previewName = "";
+            appWindow.width = oldWidth;
+            appWindow.height = oldHeight;
+        }
+    }
+
+    function test_vault_minimize_discards_pending_preview_and_allows_a_new_session() {
+        control("mainTabBar").currentIndex = 2;
+        control("extractArchivePath").text = "/tmp/first.zupt";
+        control("extractPrivateKey").text = "/tmp/first.key";
+        control("extractPassword").clear();
+        control("openVaultButton").clicked();
+        const vault = control("vaultDialog");
+        const grid = findChild(vault.contentItem, "vaultGrid");
+        try {
+            tryCompare(grid, "count", 12);
+            compare(called("openVault").args, ["/tmp/first.zupt", -1, "/tmp/first.key", 0]);
+            vault.choose(1);
+            tryCompare(vault, "pending", true);
+            vault.choose(2);
+            fakeBackend.vaultMedia(1, false, false);
+            compare(vault.detailError, "");
+            tryCompare(vault, "pending", true);
+            appWindow.showMinimized();
+            tryCompare(appWindow, "visibility", Window.Minimized);
+            tryCompare(vault, "visible", false);
+            wait(0); // Deliver the platform's queued minimize event before restoring.
+            verify(called("lockVault") !== null);
+            compare(grid.count, 0);
+            compare(vault.pending, false);
+            fakeBackend.vaultMedia(2, false, true);
+            compare(findChild(vault.contentItem, "vaultImage").source.toString(), "");
+            appWindow.showNormal();
+            tryCompare(appWindow, "visibility", Window.Windowed);
+            wait(0);
+            control("extractArchivePath").text = "/tmp/second.zupt";
+            control("extractPrivateKey").text = "/tmp/second.key";
+            control("openVaultButton").clicked();
+            tryCompare(vault, "opened", true);
+            tryCompare(vault, "unlocked", true);
+            tryCompare(grid, "count", 12);
+            compare(vault.selected, -1);
+            compare(vault.detailError, "");
+        } finally {
+            vault.close();
+            appWindow.showNormal();
+            control("extractPrivateKey").text = "";
+        }
+    }
+
+    function test_vault_uses_credentials_without_extracting_and_locks_on_close() {
+        control("mainTabBar").currentIndex = 2;
+        control("extractArchivePath").text = "/tmp/archive.zupt";
+        control("extractPrivateKey").text = "";
+        control("extractPassword").text = "fixture";
+        control("openVaultButton").clicked();
+        const vault = control("vaultDialog");
+        tryCompare(vault, "opened", true);
+        compare(called("openVault").args, ["/tmp/archive.zupt", -1, "", 7]);
+        compare(control("extractPassword").text, "");
+        compare(called("startRead"), null);
+        const grid = findChild(vault.contentItem, "vaultGrid");
+        tryCompare(grid, "count", 12);
+        findChild(vault.contentItem, "vaultNext").clicked();
+        tryCompare(grid, "count", 1);
+        vault.choose(12);
+        tryVerify(function() { return called("requestMedia") !== null; });
+        compare(called("requestMedia").args, [12, false]);
+        fakeBackend.vaultMedia(12, false, false);
+        verify(vault.detailError.length > 0);
+        findChild(vault.contentItem, "lockVault").clicked();
+        tryCompare(vault, "visible", false);
+        verify(called("lockVault") !== null);
+        compare(grid.count, 0);
+        compare(vault.selected, -1);
+    }
+
+    function test_vault_locks_on_escape() {
+        control("mainTabBar").currentIndex = 2;
+        control("extractArchivePath").text = "/tmp/archive.zupt";
+        control("extractPrivateKey").text = "";
+        control("extractPassword").text = "fixture";
+        control("openVaultButton").clicked();
+        const vault = control("vaultDialog");
+        const grid = findChild(vault.contentItem, "vaultGrid");
+        try {
+            tryCompare(vault, "opened", true);
+            tryCompare(grid, "count", 12);
+            compare(called("lockVault"), null);
+            // keyClick() targets the focus window, not necessarily appWindow.
+            appWindow.requestActivate();
+            tryCompare(appWindow, "active", true);
+            tryVerify(function() { return vault.activeFocus; });
+            keyClick(Qt.Key_Escape);
+            tryCompare(vault, "visible", false);
+            verify(called("lockVault") !== null);
+            compare(grid.count, 0);
+            compare(vault.selected, -1);
+        } finally {
+            vault.close();
+        }
     }
 
     function test_slot_progress_and_buttons_follow_their_own_job() {

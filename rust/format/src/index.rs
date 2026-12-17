@@ -3,6 +3,7 @@
 //! Read-only listing of plaintext archive entries. Paths are archive labels.
 use crate::{checksum::xxh64, inspect_metadata, invalid, lz, lzh, vv};
 use std::io::{self, Read, Seek, SeekFrom};
+use zeroize::{Zeroize, Zeroizing};
 use zupt_varint::decode_varint;
 
 #[cfg(any(windows, test))]
@@ -20,6 +21,19 @@ pub struct Entry {
     pub first_block: u64,
     pub blocks: u32,
     pub attributes: u32,
+}
+
+impl Zeroize for Entry {
+    fn zeroize(&mut self) {
+        self.path.zeroize();
+        self.original_size.zeroize();
+        self.compressed_size.zeroize();
+        self.modified.zeroize();
+        self.content_hash.zeroize();
+        self.first_block.zeroize();
+        self.blocks.zeroize();
+        self.attributes.zeroize();
+    }
 }
 
 pub(super) fn fixed<const N: usize>(r: &mut impl Read) -> io::Result<[u8; N]> {
@@ -145,7 +159,7 @@ pub(super) struct EncodedBlock {
     pub stored: usize,
     pub(super) codec: u16,
     pub(super) checksum: u64,
-    pub(super) data: Vec<u8>,
+    pub(super) data: Zeroizing<Vec<u8>>,
     pub(super) frame: Frame,
 }
 
@@ -199,7 +213,7 @@ pub(super) fn read_encoded_block(
             stored: 8,
             codec: 0,
             checksum,
-            data,
+            data: Zeroizing::new(data),
             frame,
         });
     }
@@ -248,7 +262,7 @@ pub(super) fn read_encoded_block(
     {
         return Err(invalid("invalid archive block size"));
     }
-    let mut data = Vec::new();
+    let mut data = Zeroizing::new(Vec::new());
     data.try_reserve_exact(stored as usize)?;
     data.resize(stored as usize, 0);
     block.read_exact(&mut data)?;
@@ -264,6 +278,11 @@ pub(super) fn read_encoded_block(
 
 impl EncodedBlock {
     pub fn decode(self) -> io::Result<Vec<u8>> {
+        self.decode_private()
+            .map(|mut bytes| std::mem::take(&mut *bytes))
+    }
+
+    pub(super) fn decode_private(self) -> io::Result<Zeroizing<Vec<u8>>> {
         let Self {
             raw,
             codec,
@@ -273,10 +292,10 @@ impl EncodedBlock {
             ..
         } = self;
         let data = match codec {
-            8 => lz::decode(&data, raw)?,
-            9 => lzh::decode(&data, raw)?,
-            10 => lzh::decode_predicted(&data, raw)?,
-            16 => vv::decode(&data, raw)?,
+            8 => Zeroizing::new(lz::decode(&data, raw)?),
+            9 => Zeroizing::new(lzh::decode(&data, raw)?),
+            10 => Zeroizing::new(lzh::decode_predicted(&data, raw)?),
+            16 => Zeroizing::new(vv::decode(&data, raw)?),
             _ => data,
         };
         if xxh64(&data) != checksum {
@@ -295,7 +314,15 @@ pub(super) fn is_display_control(c: char) -> bool {
         || matches!(c as u32,0x061c|0x200b..=0x200f|0x2028..=0x202e|0x2060..=0x206f|0xfeff|0xfff9..=0xfffb)
 }
 
-pub(super) fn parse(mut data: &[u8], legacy_disk: bool) -> io::Result<Vec<Entry>> {
+pub(super) fn parse(data: &[u8], legacy_disk: bool) -> io::Result<Vec<Entry>> {
+    parse_bounded(data, legacy_disk, usize::MAX)
+}
+
+pub(super) fn parse_bounded(
+    mut data: &[u8],
+    legacy_disk: bool,
+    max_entries: usize,
+) -> io::Result<Vec<Entry>> {
     let count = if legacy_disk {
         if u32::from_le_bytes(fixed(&mut data)?) != 1 {
             return Err(invalid("invalid legacy disk entry count"));
@@ -305,12 +332,12 @@ pub(super) fn parse(mut data: &[u8], legacy_disk: bool) -> io::Result<Vec<Entry>
         varint(&mut data)?
     };
     // Match the reference reader's 256 MiB ceiling for its 4144-byte C entries.
-    if count > (LIMIT / 4144) as u64 || count > (data.len() / 47) as u64 {
+    if count > max_entries.min(LIMIT / 4144) as u64 || count > (data.len() / 47) as u64 {
         return Err(invalid("invalid index entry count"));
     }
-    let mut entries = Vec::new();
+    let mut entries = Zeroizing::new(Vec::new());
     entries.try_reserve_exact(count as usize)?;
-    let mut keys = Vec::new();
+    let mut keys = Zeroizing::new(Vec::new());
     keys.try_reserve_exact(count as usize)?;
     for _ in 0..count {
         let len = varint(&mut data)?;
@@ -327,7 +354,6 @@ pub(super) fn parse(mut data: &[u8], legacy_disk: bool) -> io::Result<Vec<Entry>
         }
         keys.push(path_key(name));
         entries.push(Entry {
-            path: path.to_owned(),
             original_size: u64::from_le_bytes(fixed(&mut data)?),
             compressed_size: u64::from_le_bytes(fixed(&mut data)?),
             modified: u64::from_le_bytes(fixed(&mut data)?),
@@ -340,13 +366,14 @@ pub(super) fn parse(mut data: &[u8], legacy_disk: bool) -> io::Result<Vec<Entry>
                     .map_err(|_| invalid("invalid entry block count"))?
             },
             attributes: u32::from_le_bytes(fixed(&mut data)?),
+            path: path.to_owned(),
         });
     }
     if !data.is_empty() {
         return Err(invalid("unexpected trailing index data"));
     }
-    check_conflicts(keys)?;
-    Ok(entries)
+    check_conflicts(&mut keys)?;
+    Ok(std::mem::take(&mut *entries))
 }
 
 fn path_key(name: &[u8]) -> Vec<u8> {
@@ -364,7 +391,7 @@ fn path_key(name: &[u8]) -> Vec<u8> {
     key
 }
 
-fn check_conflicts(mut keys: Vec<Vec<u8>>) -> io::Result<()> {
+fn check_conflicts(keys: &mut [Vec<u8>]) -> io::Result<()> {
     keys.sort_unstable();
     for pair in keys.windows(2) {
         if pair[1]
@@ -394,7 +421,7 @@ fn check_member_names_with_separators<'a>(
     names: impl Iterator<Item = &'a str>,
     allow_backslash: bool,
 ) -> io::Result<()> {
-    let mut keys = Vec::new();
+    let mut keys = Zeroizing::new(Vec::new());
     for name in names {
         if name.len() >= 4096
             || name.contains(':')
@@ -404,11 +431,13 @@ fn check_member_names_with_separators<'a>(
             return Err(crate::ArchiveError::UnsafeMemberName.into());
         }
         for component in name.split(['/', '\\']) {
-            let stem = component
-                .split('.')
-                .next()
-                .unwrap_or_default()
-                .to_ascii_uppercase();
+            let stem = Zeroizing::new(
+                component
+                    .split('.')
+                    .next()
+                    .unwrap_or_default()
+                    .to_ascii_uppercase(),
+            );
             let reserved = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
                 || matches!(
                     stem.as_bytes(),
@@ -420,7 +449,7 @@ fn check_member_names_with_separators<'a>(
         }
         keys.push(path_key(name.as_bytes()));
     }
-    check_conflicts(keys)
+    check_conflicts(&mut keys)
 }
 
 #[cfg(test)]
