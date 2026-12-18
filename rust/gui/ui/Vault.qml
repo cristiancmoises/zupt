@@ -217,9 +217,18 @@ Popup {
                 color: "#a0bac6"
             }
             ZuptButton {
+                id: lockButton
                 objectName: "lockVault"
-                Layout.minimumWidth: implicitWidth
-                Layout.maximumWidth: implicitWidth
+                // Size once for the wider label. Qt 6.4 layouts can keep the
+                // previous width when the text, and so implicitWidth, changes.
+                readonly property real labelWidth: Math.ceil(Math.max(lockLabel.advanceWidth,
+                                                                      closeLabel.advanceWidth))
+                                                   + leftPadding + rightPadding + 1
+                TextMetrics { id: lockLabel; font: lockButton.font; text: "Lock vault" }
+                TextMetrics { id: closeLabel; font: lockButton.font; text: "Close" }
+                Layout.minimumWidth: labelWidth
+                Layout.preferredWidth: labelWidth
+                Layout.maximumWidth: labelWidth
                 text: vault.unlocked ? "Lock vault" : "Close"
                 highlighted: vault.unlocked
                 onClicked: vault.close()
