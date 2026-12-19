@@ -19,8 +19,10 @@ Main {
     function control(parentItem, name) {
         if (parentItem.objectName === name)
             return parentItem;
-        for (const item of parentItem.children) {
-            const found = control(item, name);
+        // Qt 6.4 cannot iterate a QML list property with for...of.
+        const items = parentItem.children;
+        for (let i = 0; i < items.length; ++i) {
+            const found = control(items[i], name);
             if (found)
                 return found;
         }
