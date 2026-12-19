@@ -112,12 +112,25 @@ Browse photos, animated GIF and WebP files, and videos inside the desktop
 app. **Lock vault**, Esc, minimizing or closing the window ends the session.
 See [formats, memory limits and Qt requirements](docs/USER_GUIDE.md#media-vault).
 
-![ZUPT-GUI encrypted vault with ten image thumbnails and two video tiles](docs/images/vault-gallery.png)
+![ZUPT-GUI encrypted vault gallery with JPEG, PNG, BMP, GIF and WebP thumbnails, video tiles and a plain file](docs/images/vault-gallery.png)
 
-Previews: [GIF](docs/images/vault-gif.png) ·
-[animated WebP](docs/images/vault-webp.png) · [MP4](docs/images/vault-mp4.png) ·
-[WebM](docs/images/vault-webm.png). The screenshots use synthetic media and
-show the vault before the desktop theme was restored.
+Every format the vault can preview, opened from one password-protected
+archive. Videos are shown mid-playback after pause, mute and seek.
+
+| Images | | |
+| --- | --- | --- |
+| [![JPEG](docs/images/formats/vault-jpg.png)](docs/images/formats/vault-jpg.png)<br>JPEG | [![PNG](docs/images/formats/vault-png.png)](docs/images/formats/vault-png.png)<br>PNG | [![BMP](docs/images/formats/vault-bmp.png)](docs/images/formats/vault-bmp.png)<br>BMP |
+| [![Animated GIF](docs/images/vault-gif.png)](docs/images/vault-gif.png)<br>Animated GIF | [![Animated WebP](docs/images/vault-webp.png)](docs/images/vault-webp.png)<br>Animated WebP | |
+
+| Videos | | |
+| --- | --- | --- |
+| [![MP4](docs/images/vault-mp4.png)](docs/images/vault-mp4.png)<br>MP4 | [![MOV](docs/images/formats/vault-mov.png)](docs/images/formats/vault-mov.png)<br>MOV | [![M4V](docs/images/formats/vault-m4v.png)](docs/images/formats/vault-m4v.png)<br>M4V |
+| [![MKV](docs/images/formats/vault-mkv.png)](docs/images/formats/vault-mkv.png)<br>MKV | [![WebM](docs/images/vault-webm.png)](docs/images/vault-webm.png)<br>WebM | [![AVI](docs/images/formats/vault-avi.png)](docs/images/formats/vault-avi.png)<br>AVI |
+| [![OGV](docs/images/formats/vault-ogv.png)](docs/images/formats/vault-ogv.png)<br>OGV | [![MPEG](docs/images/formats/vault-mpeg.png)](docs/images/formats/vault-mpeg.png)<br>MPEG | |
+
+The screenshots show ZUPT-GUI 5.2.12 with Qt 6.12 on GNU Guix, using
+synthetic media. Files without a viewer, such as `Notes.txt`, show their
+name and size. Run `make vault-screenshots` to reproduce them.
 
 `make check-vault` runs native playback with synthetic media, and
 `make bench-gui` repeats latency, memory and privacy checks; see the

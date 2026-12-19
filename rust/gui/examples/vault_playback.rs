@@ -73,11 +73,13 @@ impl Measurements {
         }
     }
 
-    fn report(&mut self) {
+    fn report(&mut self, formats: &[String]) {
         // Emit only an exact list of metric identifiers and integer durations.
-        let expected = [
-            "ready", "denied", "unlock", "gallery", "gif", "webp", "mp4", "webm", "lock",
-        ];
+        let expected: Vec<&str> = ["ready", "denied", "unlock"]
+            .into_iter()
+            .chain(formats.iter().map(String::as_str))
+            .chain(["lock"])
+            .collect();
         assert_eq!(self.events.len(), expected.len());
         for ((name, micros), required) in self.events.iter().zip(expected) {
             assert_eq!(name, required);
@@ -102,7 +104,25 @@ impl Measurements {
     }
 }
 
+/// The default views are the regression set. Documentation captures may
+/// select other supported extensions and the matching thumbnail count.
+fn capture_plan() -> (Vec<String>, i32) {
+    let formats: Vec<String> = std::env::var("ZUPT_DEMO_FORMATS")
+        .unwrap_or_else(|_| "gallery,gif,webp,mp4,webm".into())
+        .split(',')
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(formats[0], "gallery");
+    assert!(formats[1..].iter().all(|f| !f.is_empty()
+        && f.bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())));
+    let thumbnails =
+        std::env::var("ZUPT_DEMO_THUMBNAILS").map_or(10, |n| n.parse().expect("thumbnail count"));
+    (formats, thumbnails)
+}
+
 fn main() {
+    let (formats, thumbnails) = capture_plan();
     let fixture = std::env::var("ZUPT_DEMO_ARCHIVE").expect("media fixture");
     let directory = std::env::var("ZUPT_DEMO_OUTPUT").expect("capture directory");
     let output = std::path::Path::new(&directory);
@@ -133,6 +153,11 @@ fn main() {
         "stressCapture".into(),
         std::env::var_os("ZUPT_DEMO_CAPTURE_DELAY").is_some().into(),
     );
+    engine.set_property(
+        "demoFormats".into(),
+        QString::from(formats.join(",")).into(),
+    );
+    engine.set_property("demoThumbnails".into(), thumbnails.into());
     engine.set_object_property("bench".into(), bench.pinned());
     engine.set_property(
         "demoCli".into(),
@@ -159,13 +184,14 @@ fn main() {
     let engine = Rc::new(engine);
     backend.pinned().borrow_mut().engine = Rc::downgrade(&engine);
     let deadline = Rc::downgrade(&engine);
-    single_shot(Duration::from_secs(90), move || {
+    let limit = (15 * formats.len() as u64).max(90);
+    single_shot(Duration::from_secs(limit), move || {
         if let Some(engine) = deadline.upgrade() {
             engine.quit();
         }
     });
     engine.exec();
-    for name in ["gallery", "gif", "webp", "mp4", "webm"] {
+    for name in &formats {
         let path = output.join(format!("{name}.png"));
         let image = qttypes::QImage::load_from_file(path.to_str().unwrap().into());
         let size = image.size();
@@ -187,10 +213,13 @@ fn main() {
     assert_eq!(backend.pinned().borrow().vaultCount, 0);
     assert_eq!(std::fs::read_dir(&isolated).unwrap().count(), 1);
     assert!(output.join("desktop.png").is_file());
-    assert_eq!(std::fs::read_dir(output).unwrap().count(), 7);
+    assert_eq!(
+        std::fs::read_dir(output).unwrap().count(),
+        formats.len() + 2
+    );
     assert_eq!(
         std::fs::read(archive).unwrap(),
         std::fs::read(fixture).unwrap()
     );
-    bench.pinned().borrow_mut().report();
+    bench.pinned().borrow_mut().report(&formats);
 }

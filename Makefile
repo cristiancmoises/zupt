@@ -89,7 +89,7 @@ REFERENCE  ?= build/reference/zupt-5.2.10
 ZUPT_REFERENCE ?=
 
 .DELETE_ON_ERROR:
-.PHONY: all clean install uninstall test test-all release-check check check-gui check-vault bench-gui \
+.PHONY: all clean install uninstall test test-all release-check check check-gui check-vault vault-screenshots bench-gui \
         help audit-licenses audit-vendor source-audit dist test-dist-source-state test-quick-harness \
         test-packaging-failures rust rust-platform force-selection audit-rust-format \
         gui install-gui audit-rust-gui test-rust-gui-install reference \
@@ -564,6 +564,20 @@ check-vault: gui
 		--manifest-path rust/gui/Cargo.toml --target-dir "$(RUST_TARGET_DIR)" --features desktop \
 		--example vault_playback
 
+# Capture one view of every supported vault format for the documentation.
+VAULT_FORMATS := gallery,jpg,png,bmp,gif,webp,mp4,mov,m4v,mkv,webm,avi,ogv,mpeg
+vault-screenshots: gui
+	$(Q)set -eu; work=$$(mktemp -d "$${TMPDIR:-/tmp}/zupt-vault-shots.XXXXXXXX"); \
+		printf 'Vault screenshot workspace %s\n' "$$work"; \
+		export ZUPT_BIN="$(CURDIR)/$(TARGET)"; \
+		sh rust/gui/tests/media-fixture.sh "$$work/demo" formats; \
+		QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QT_QPA_PLATFORMTHEME= \
+		ZUPT_DEMO_ARCHIVE="$$work/demo/demo.zupt" ZUPT_DEMO_OUTPUT="$$work/captures" \
+		ZUPT_DEMO_FORMATS="$(VAULT_FORMATS)" ZUPT_DEMO_THUMBNAILS=7 \
+		$(CARGO) run --locked --offline --release $(RUST_TARGET_FLAG) --jobs $(RUST_BUILD_JOBS) \
+		--manifest-path rust/gui/Cargo.toml --target-dir "$(RUST_TARGET_DIR)" --features desktop \
+		--example vault_playback
+
 test-all: check test-mutation-smoke
 	$(Q)bash tests/regression.sh ./$(TARGET)
 	$(Q)sh tests/test_threaded.sh ./$(TARGET)
@@ -672,6 +686,7 @@ help:
 	@echo "  make install-gui       Install the GUI and dependency notices"
 	@echo "  make check-gui         Qt interaction and real CLI workflow tests"
 	@echo "  make check-vault       Qt vault playback and captures with synthetic media"
+	@echo "  make vault-screenshots Vault captures of every supported format"
 	@echo "  make bench-gui         Native Qt latency, memory and vault regression checks"
 	@echo "  make test-portable-gui  Portable GUI .zupt packaging regressions (no Qt)"
 	@echo "  make test-packaging-failures  DEB/RPM tool-failure regressions (no native build)"

@@ -33,10 +33,10 @@ The separate historical shield remains the window and launcher icon.
 
 ## Media vault screenshots
 
-The five PNGs in `docs/images/vault-*.png` show the actual ZUPT-GUI 5.2.12
-candidate on Linux before the classic desktop theme was restored. The images
-use the Qt Quick software renderer. The gallery, GIF,
-animated WebP, MP4 and WebM examples use synthetic color gradients from
-`rust/gui/tests/media-fixture.sh`. Run `make check-vault` to reproduce the
-views. Exact frames and font rendering depend on the local Qt environment.
+The PNGs in `docs/images/vault-*.png` and `docs/images/formats/` show the
+actual ZUPT-GUI 5.2.12 with Qt 6.12 on GNU Guix and the Qt Quick software
+renderer. Every view uses synthetic color gradients from the `formats` set of
+`rust/gui/tests/media-fixture.sh`. Run `make vault-screenshots` to reproduce
+them. Packages install only the five files in `docs/images/`. Exact frames
+and font rendering depend on the local Qt environment.
 These documentation captures are distributed under AGPL-3.0-or-later.

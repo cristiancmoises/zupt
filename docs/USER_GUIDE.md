@@ -255,7 +255,8 @@ file, **Previous** or **Next** to browse, and **Gallery** to return.
 The session also expires after two hours. Select **Verify** separately to
 check every member, including files you did not open.
 
-These vault screenshots use synthetic media and predate the restored desktop theme.
+These vault screenshots use synthetic media. The project README shows every
+supported format.
 
 [![ZUPT-GUI vault gallery with synthetic media](images/vault-gallery.png)](images/vault-gallery.png)
 

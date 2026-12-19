@@ -46,9 +46,10 @@ Multimedia headers support image previews only.
 
 With the matching CLI, use **Extract → Open vault**. [Media formats and limits](../docs/USER_GUIDE.md#media-vault)
 
-Screenshots from the running Rust/Qt application on Linux, captured with
-synthetic images and videos in a password-protected archive. These views
-predate the restored desktop theme.
+Screenshots from the running Rust/Qt application with Qt 6.12 on GNU Guix,
+captured with synthetic images and videos in a password-protected archive.
+The [main README](../README.md#desktop-application-and-media-vault) shows
+every supported format; `make vault-screenshots` reproduces them.
 
 [![The vault gallery](../docs/images/vault-gallery.png)](../docs/images/vault-gallery.png)
 

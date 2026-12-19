@@ -269,7 +269,8 @@ para abrir o arquivo verificado. Use **Previous** e **Next** para navegar e
 encerra a sessão. O limite da sessão é de duas horas. Para conferir o
 arquivo inteiro, inclusive itens que você não abriu, use a aba **Verify**.
 
-As capturas mostram o cofre com mídia sintética antes da restauração do tema clássico.
+As capturas mostram o cofre com mídia sintética. O README do projeto mostra
+todos os formatos suportados.
 
 [![Galeria aberta no ZUPT-GUI com arquivos sintéticos](images/vault-gallery.png)](images/vault-gallery.png)
 

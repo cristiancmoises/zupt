@@ -13,6 +13,8 @@
 - Add `make check-vault` for native playback and `make bench-gui` for repeated
   measurements of unlock, gallery, playback, lock and peak memory. Check
   credential rejection, diagnostic privacy and temporary files on each run.
+  `make vault-screenshots` captures every supported vault format; the README
+  shows the gallery and each image and video format.
 - Check every bundled Rust source and patch notice against its inventory
   in CI and before release. Correct the file hashes for the existing
   Jasmin integrations in curve25519-dalek and ml-kem.

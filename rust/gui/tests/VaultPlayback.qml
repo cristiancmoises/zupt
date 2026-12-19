@@ -8,7 +8,8 @@ Main {
     id: demo
     width: compactCapture ? 720 : 1230
     height: compactCapture ? 500 : 860
-    property var formats: ["gallery", "gif", "webp", "mp4", "webm"]
+    property var formats: demoFormats.split(",")
+    readonly property var videoFormats: ["mp4", "mov", "m4v", "webm", "mkv", "avi", "ogv", "mpeg", "mpg"]
     property int stage: -2
     property int firstFrame: -1
     property bool saving: false
@@ -27,6 +28,14 @@ Main {
                 return found;
         }
         return null;
+    }
+
+    function isVideo(stage) {
+        return videoFormats.indexOf(formats[stage]) >= 0;
+    }
+
+    function isAnimated(stage) {
+        return formats[stage] === "gif" || formats[stage] === "webp";
     }
 
     function checkPlayback() {
@@ -87,6 +96,20 @@ Main {
     property int stableFrames: 0
     property bool delayedFrame: false
 
+    // Qt 6.12 refuses to grab items that were created without a QML engine,
+    // such as the window root and the popup frame. Fall back to the QML child.
+    function grab(item, child, callback) {
+        const candidates = [item, child];
+        for (let i = 0; i < child.children.length; ++i)
+            candidates.push(child.children[i]);
+        for (let i = 0; i < candidates.length; ++i) {
+            if (candidates[i].grabToImage(callback))
+                return;
+        }
+        console.error("Capture refused at stage " + stage);
+        Qt.quit();
+    }
+
     function requestCapture() {
         captureGeometry = "";
         stableFrames = 0;
@@ -105,7 +128,7 @@ Main {
                 Qt.quit();
                 return;
             }
-            demo.mediaVault.contentItem.parent.grabToImage(function(result) {
+            demo.grab(demo.mediaVault.contentItem.parent, demo.mediaVault.contentItem, function(result) {
                 const label = demo.formats[demo.stage];
                 if (!result.saveToFile(captureDir + "/" + label + ".png")) {
                     console.error("Capture failed for " + label);
@@ -166,7 +189,7 @@ Main {
                 }
                 bench.stamp("ready");
                 demo.saving = true;
-                demo.contentItem.parent.grabToImage(function(result) {
+                demo.grab(demo.contentItem.parent, demo.contentItem, function(result) {
                     if (!result.saveToFile(captureDir + "/desktop.png")) {
                         console.error("Desktop capture failed");
                         Qt.quit();
@@ -204,14 +227,14 @@ Main {
             }
             if (!demo.mediaVault.unlocked || !demo.mediaVault.thumbnailsDone)
                 return;
-            if (demo.stage === 0 && demo.mediaVault.thumbnailCount() !== 10) {
-                console.error("Expected ten image thumbnails");
+            if (demo.stage === 0 && demo.mediaVault.thumbnailCount() !== demoThumbnails) {
+                console.error("Expected " + demoThumbnails + " image thumbnails");
                 Qt.quit();
                 return;
             }
-            if (demo.stage === 1 || demo.stage === 2) {
-                if (!demo.mediaVault.imageReady)
-                    return;
+            if (demo.stage > 0 && !demo.isVideo(demo.stage) && !demo.mediaVault.imageReady)
+                return;
+            if (demo.isAnimated(demo.stage)) {
                 if (demo.firstFrame < 0) {
                     demo.firstFrame = demo.mediaVault.frame;
                     return;
@@ -219,11 +242,11 @@ Main {
                 if (demo.mediaVault.frame < 0 || demo.mediaVault.frame === demo.firstFrame)
                     return;
             }
-            if (!demo.measured && (demo.stage < 3 || demo.mediaVault.playing)) {
+            if (!demo.measured && (!demo.isVideo(demo.stage) || demo.mediaVault.playing)) {
                 bench.stamp(demo.formats[demo.stage]);
                 demo.measured = true;
             }
-            if (demo.stage >= 3 && !demo.checkPlayback())
+            if (demo.isVideo(demo.stage) && !demo.checkPlayback())
                 return;
             demo.saving = true;
             demo.requestCapture();
