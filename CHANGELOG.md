@@ -10,6 +10,13 @@
   or private key. The matching CLI authenticates the catalog and verifies
   each requested member before sending its bytes through a private pipe.
   The gallery displays images, animated GIF/WebP and video via Qt Multimedia.
+- Take the recipient type from the selected key file. Compressing to a
+  Full PQ, SDK or PQBox key, or exporting its public key, no longer fails
+  with "invalid recipient key header or role" when the menu still shows
+  Hybrid. Paths typed as `~/name` now resolve to the home directory.
+  `make check-gui` drives key generation, export, compression, extraction,
+  verification, information, disk backup and restore, and the vault through
+  the real window, backend and CLI.
 - Add `make check-vault` for native playback and `make bench-gui` for repeated
   measurements of unlock, gallery, playback, lock and peak memory. Check
   credential rejection, diagnostic privacy and temporary files on each run.

@@ -97,6 +97,59 @@ fn compressor_preserves_unicode_and_literal_sources_and_keeps_password_off_argv(
 }
 
 #[test]
+fn key_headers_select_the_recipient_mode_over_the_menu_choice() {
+    let dir = std::env::temp_dir().join(format!("zupt-gui-key-mode-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let cases: [(&str, &[u8], Option<Recipient>); 9] = [
+        ("hybrid.pub", b"ZKEY\x02\0\0\0\x11", Some(Recipient::Hybrid)),
+        (
+            "hybrid.key",
+            b"ZKEY\x02\x01\0\0\x11",
+            Some(Recipient::Hybrid),
+        ),
+        (
+            "legacy.key",
+            b"ZKEY\x01\x01\0\0\x11",
+            Some(Recipient::Hybrid),
+        ),
+        ("full.pub", b"ZPQK\x02\0\0\0\x11", Some(Recipient::Full)),
+        ("sdk.pub", b"ZKEY\x01\x01\x8b\x87\x11", Some(Recipient::Sdk)),
+        ("sdk.key", b"ZKEY\x01\x02\x8b\x87\x11", Some(Recipient::Sdk)),
+        ("box.pub", b"PQVVBOX1P", Some(Recipient::Box)),
+        ("other.pub", b"ZKEY\x07\0\0\0\x11", None),
+        ("short.pub", b"ZPQK", None),
+    ];
+    for (name, header, expected) in cases {
+        let path = dir.join(name);
+        std::fs::write(&path, header).unwrap();
+        assert_eq!(operations::key_mode(&path), expected, "{name}");
+    }
+    let sources = [PathBuf::from("input")];
+    let cmd = Compress {
+        sources: &sources,
+        archive: Some(Path::new("out.zupt")),
+        codec: Codec::Auto,
+        level: 5,
+        dedup: false,
+        solid: false,
+        key: Some((Recipient::Hybrid, &dir.join("full.pub"))),
+    }
+    .command(&full(), None)
+    .unwrap();
+    assert!(cmd.args.contains(&OsString::from("--pq-only")));
+    assert!(!cmd.args.contains(&OsString::from("--pq")));
+    let export = operations::export(
+        Recipient::Hybrid,
+        &dir.join("sdk.key"),
+        Path::new("x.pub"),
+        &full(),
+    )
+    .unwrap();
+    assert!(export.args.contains(&OsString::from("--sdk")));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn selected_key_mode_is_validated_and_detected_mode_takes_precedence() {
     let c = Credentials {
         password: None,

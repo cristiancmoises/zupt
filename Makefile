@@ -536,6 +536,13 @@ check-gui: gui
 		$(QMLTESTRUNNER) -input rust/gui/tests/qml
 	$(Q)QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QT_QPA_PLATFORMTHEME= \
 		ZUPT_BIN="$(CURDIR)/$(TARGET)" "$(RUST_GUI_BINARY)" --selftest
+	$(Q)set -eu; work=$$(mktemp -d "$${TMPDIR:-/tmp}/zupt-gui-workflows.XXXXXXXX"); \
+		QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QT_QPA_PLATFORMTHEME= \
+		ZUPT_BIN="$(CURDIR)/$(TARGET)" ZUPT_WORKFLOW_DIR="$$work/run" \
+		$(CARGO) run --locked --offline $(RUST_TARGET_FLAG) --jobs $(RUST_BUILD_JOBS) \
+		--manifest-path rust/gui/Cargo.toml --target-dir "$(RUST_TARGET_DIR)" --features desktop \
+		--example gui_workflows; \
+		rm -rf -- "$$work"
 
 # Reuse one encrypted fixture across fresh processes and report distributions.
 GUI_BENCH_RUNS ?= 5

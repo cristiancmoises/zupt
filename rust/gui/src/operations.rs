@@ -39,6 +39,29 @@ pub fn public_key_path(private: &Path) -> PathBuf {
     }
 }
 
+/// Identify a key file from its header so a selected mode cannot contradict
+/// the key. Native keys use role 0/1 and zero bytes 6-7; SDK keys use role
+/// 1/2 and start their payload at byte 6.
+pub fn key_mode(path: &Path) -> Option<Recipient> {
+    use std::io::Read;
+    let mut header = [0u8; 9];
+    std::fs::File::open(path)
+        .ok()?
+        .read_exact(&mut header)
+        .ok()?;
+    let native = header[6..8] == [0, 0];
+    match (&header[..4], header[4], header[5]) {
+        (b"PQVV", ..) if &header[4..8] == b"BOX1" && matches!(header[8], b'P' | b'S') => {
+            Some(Recipient::Box)
+        }
+        (b"ZPQK", 1 | 2, 0 | 1) if native => Some(Recipient::Full),
+        (b"ZKEY", 2, 0 | 1) if native => Some(Recipient::Hybrid),
+        (b"ZKEY", 1, 0 | 1) if native => Some(Recipient::Hybrid),
+        (b"ZKEY", 1, 1 | 2) => Some(Recipient::Sdk),
+        _ => None,
+    }
+}
+
 fn require_mode(mode: Recipient, caps: &Capabilities) -> ActionResult<()> {
     if caps.supports(mode) {
         Ok(())
@@ -91,6 +114,7 @@ pub fn export(
     public: &Path,
     caps: &Capabilities,
 ) -> ActionResult<Command> {
+    let mode = key_mode(private).unwrap_or(mode);
     require_mode(mode, caps)?;
     let mut args = vec!["keygen".into(), "--pub".into()];
     args.extend(mode.keygen_flag().map(OsString::from));
@@ -158,6 +182,7 @@ impl Compress<'_> {
             args.push("--solid".into());
         }
         if let Some((mode, key)) = self.key {
+            let mode = key_mode(key).unwrap_or(mode);
             require_mode(mode, caps)?;
             if password.is_some() {
                 return Err("Choose either a password or a recipient key.");
@@ -234,7 +259,7 @@ impl ReadAction<'_> {
         if let Some(key) = supplied.key {
             let mode = match protection {
                 Protection::Recipient(mode) => mode,
-                _ => supplied.mode.unwrap_or(Recipient::Hybrid),
+                _ => key_mode(key).or(supplied.mode).unwrap_or(Recipient::Hybrid),
             };
             require_mode(mode, caps)?;
             if supplied.password.is_some() {

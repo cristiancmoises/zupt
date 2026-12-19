@@ -28,6 +28,10 @@ required-features = ["desktop"]
 name = "vault_playback"
 required-features = ["desktop"]
 
+[[example]]
+name = "gui_workflows"
+required-features = ["desktop"]
+
 [patch.crates-io]
 aho-corasick = { path = "vendor/aho-corasick-1.1.5" }
 byteorder = { path = "vendor/byteorder-1.5.1" }

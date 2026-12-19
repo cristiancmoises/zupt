@@ -129,13 +129,22 @@ pub struct Backend {
 
 fn path(value: &QString) -> PathBuf {
     #[cfg(windows)]
-    {
+    let typed: PathBuf = {
         use std::os::windows::ffi::OsStringExt;
         std::ffi::OsString::from_wide(value.to_slice()).into()
-    }
+    };
     #[cfg(not(windows))]
-    {
-        PathBuf::from(value.to_string())
+    let typed = PathBuf::from(value.to_string());
+    expand_home(typed)
+}
+
+/// Fields suggest "~/name"; no shell expands it before the CLI runs.
+fn expand_home(typed: PathBuf) -> PathBuf {
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
+        .filter(|home| Path::new(home).is_absolute());
+    match (home, typed.strip_prefix("~")) {
+        (Some(home), Ok(rest)) => Path::new(&home).join(rest),
+        _ => typed,
     }
 }
 
