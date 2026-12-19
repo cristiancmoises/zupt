@@ -461,7 +461,7 @@ if grep -Eq '^Name:[[:space:]]+zupt$' "$spec" && \
    grep -Eq '^BuildRequires:[[:space:]]+cargo >= 1\.93$' "$spec" && \
    grep -Fq 'bash scripts/install-rust-licenses.sh' "$spec" && \
    grep -Fq '%license %{_datadir}/licenses/%{name}/rust' "$spec" && \
-   grep -Eq '^Provides:[[:space:]]+bundled\(vaptvupt-codec\) = 2\.65\.13$' "$spec" && \
+   grep -Eq '^Provides:[[:space:]]+bundled\(vaptvupt-codec\) = 2\.65\.14$' "$spec" && \
    grep -Eq '^Provides:[[:space:]]+vaptvupt = %\{version\}-%\{release\}$' "$spec" && \
    grep -Eq '^Obsoletes:[[:space:]]+vaptvupt < %\{version\}$' "$spec" && \
    grep -Fq 'WITH_SDK=0 WITH_PQBOX=0' "$spec" && \

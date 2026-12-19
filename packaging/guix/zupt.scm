@@ -153,7 +153,7 @@ ML-KEM-768 with X25519 (recommended), and
 @code{--pq-only} uses ML-KEM-768 alone for @dfn{PQ-only} compliance postures.
 Payload protection is AES-256-CTR + HMAC-SHA256 Encrypt-then-MAC with a fresh
 random per-block nonce; AES-NI/SHA-NI dispatch at runtime; the bundled
-VaptVupt 2.65.14 LZ+ANS codec has portable fallbacks.  Password mode uses
+VaptVupt 2.65.13 LZ+ANS codec has portable fallbacks.  Password mode uses
 PBKDF2-SHA256.  The tool is
 AGPL-3.0-or-later; the embedded codec is GPL-3.0-or-later; the two
 xxHash-derived XXH64 units additionally carry BSD-2-Clause; and portions of
