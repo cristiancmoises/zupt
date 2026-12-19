@@ -757,8 +757,8 @@ jobs:
             $qmlProcess.Refresh()
             $qmlOutput = [IO.File]::ReadAllText($qmlLog)
             Write-Output $qmlOutput
-            if ($qmlProcess.ExitCode -ne 0 -or $qmlOutput -notmatch 'Totals: 10 passed, 0 failed, 0 skipped') {
-              throw 'QML interaction tests did not pass all eight workflows and their setup/cleanup checks'
+            if ($qmlProcess.ExitCode -ne 0 -or $qmlOutput -notmatch 'Totals: 15 passed, 0 failed, 0 skipped') {
+              throw 'QML interaction tests did not pass all thirteen workflows and their setup/cleanup checks'
             }
           } finally { $qmlProcess.Dispose() }
           & cargo fmt --manifest-path rust/gui/Cargo.toml --check
