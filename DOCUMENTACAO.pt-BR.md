@@ -213,7 +213,7 @@ para manter a senha fora dos argumentos do processo.
 
 ## 5. Codec VaptVupt incluído
 
-A fonte 5.2.11 inclui o porte em Rust do VaptVupt 2.65.13; a versão histórica 5.2.9 inclui
+A fonte 5.2.12 inclui o porte em Rust do VaptVupt 2.65.14; a versão histórica 5.2.9 inclui
 2.65.11. O adaptador mantém:
 
 - quadros independentes e janela automática;

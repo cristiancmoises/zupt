@@ -43,7 +43,7 @@ BuildRequires:  python3-base
 BuildRequires:  rust >= 1.93
 BuildRequires:  sed
 BuildRequires:  tar
-Provides:       bundled(vaptvupt-codec) = 2.65.13
+Provides:       bundled(vaptvupt-codec) = 2.65.14
 Provides:       vaptvupt = %{version}-%{release}
 Obsoletes:      vaptvupt < %{version}
 

@@ -52,7 +52,7 @@ BuildRequires:  tar
 # python3 is needed for regression and extracted-package checks.
 # The shipped CLI binary has no Python dependency.
 
-Provides:       bundled(vaptvupt-codec) = 2.65.13
+Provides:       bundled(vaptvupt-codec) = 2.65.14
 
 %description
 ZUPT is a Rust backup compression utility for Linux featuring:
@@ -113,6 +113,7 @@ bash scripts/install-rust-licenses.sh "%{buildroot}%{_datadir}/licenses/%{name}/
 * Sat Dec 12 2026 Cristian Cezar Moisés <sac@securityops.co> - 5.2.12-1
 - Validate secure buffer sizes before reading input and wipe before unlocking.
 - Expand SDK tests and include the Android archive reader in the source.
+- Follow VaptVupt codec 2.65.14; the frame format is unchanged.
 
 * Sun Dec 06 2026 Cristian Cezar Moisés <sac@securityops.co> - 5.2.11-1
 - Build the command-line tool entirely from the Rust implementation; the C

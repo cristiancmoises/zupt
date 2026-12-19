@@ -188,6 +188,7 @@ outro.
 | 5.2.9 | 2.65.11 |
 | 5.2.10 | 2.65.13 |
 | 5.2.11 | 2.65.13 (porte em Rust) |
+| 5.2.12 | 2.65.14 (porte em Rust) |
 
 Repositórios: [GitHub](https://github.com/cristiancmoises/zupt) ·
 [Security Ops](https://git.securityops.co/cristiancmoises/zupt) ·

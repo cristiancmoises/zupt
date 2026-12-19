@@ -178,6 +178,7 @@ distinct deliverables; tests for one do not validate the other.
 | 5.2.9 | 2.65.11 |
 | 5.2.10 | 2.65.13 |
 | 5.2.11 | 2.65.13 (Rust port) |
+| 5.2.12 | 2.65.14 (Rust port) |
 
 Source mirrors: [GitHub](https://github.com/cristiancmoises/zupt) ·
 [Security Ops](https://git.securityops.co/cristiancmoises/zupt) ·

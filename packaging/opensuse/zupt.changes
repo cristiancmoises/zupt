@@ -5,6 +5,7 @@ Sat Dec 12 03:00:00 UTC 2026 - Cristian Cezar Moisés <sac@securityops.co>
   * Validate secure buffer sizes before reading input and wipe storage
     before unlocking pages.
   * Expand SDK tests and include the Android archive reader in the source.
+  * Follow VaptVupt codec 2.65.14; the frame format is unchanged.
 
 -------------------------------------------------------------------
 Sun Dec  6 18:00:00 UTC 2026 - Cristian Cezar Moisés <sac@securityops.co>

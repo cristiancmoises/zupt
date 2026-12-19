@@ -84,12 +84,13 @@ process. See [the public header](sdk/include/zuptsdk.h) for ownership rules.
 
 ## Bundled codec boundary
 
-ZUPT 5.2.10 bundles VaptVupt codec 2.65.13 from commit
-`e30dc9329be7cf9f233b1ac0b1fc9ed31f530391`. Its decoder hardening and
-capacity/accounting corrections reduce malformed-input and undersized-buffer
-risk at the compression boundary; they do not turn ordinary project tests into
-a security certification. ZUPT retains its fail-closed encode readback check,
-exact destination-length checks, and outer archive authentication behavior.
+ZUPT 5.2.12 bundles a Rust port of VaptVupt codec 2.65.14 (tag `v2.65.14`,
+commit `10a0e30bb9e29dde6d5fe2e83025ee02cb08cc2e`). Its decoder rejects
+truncated frames, size mismatches and bad checksums, which reduces
+malformed-input risk at the compression boundary. These checks and the
+project tests are not a security certification. ZUPT retains its
+fail-closed encode readback check, exact destination-length checks, and
+outer archive authentication behavior.
 
 ## Native key files
 
