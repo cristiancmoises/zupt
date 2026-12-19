@@ -148,7 +148,9 @@ public:
             softwareSink = std::make_unique<QVideoSink>();
             target->setVideoSink(softwareSink.get());
         }
-        target->setSourceDevice(source.get());
+        // Qt 6.4's GStreamer player ignores a device whose URL is empty. The
+        // fixed name has no suffix, so other backends get no format hint.
+        target->setSourceDevice(source.get(), QUrl(QStringLiteral("zupt-vault")));
         return true;
 #else
         Q_UNUSED(object);
