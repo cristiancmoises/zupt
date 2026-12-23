@@ -473,8 +473,11 @@ impl<'a> Zip<'a> {
             if data.get(at..at.checked_add(4)?)? != b"PK\x01\x02" {
                 return None;
             }
-            let (name_len, extra, comment) =
-                (le16(data, at + 28)?, le16(data, at + 30)?, le16(data, at + 32)?);
+            let (name_len, extra, comment) = (
+                le16(data, at + 28)?,
+                le16(data, at + 30)?,
+                le16(data, at + 32)?,
+            );
             let name = data.get(at + 46..at + 46 + name_len)?;
             entries.push(Entry {
                 name: String::from_utf8_lossy(name).into_owned(),
@@ -721,9 +724,10 @@ fn relationships(zip: &Zip, path: &str) -> Vec<(String, String)> {
     };
     Xml::new(xml)
         .filter_map(|tok| match tok {
-            Tok::Open(name, attrs) if local(name) == "Relationship" => {
-                Some((attr(attrs, "Id")?.to_owned(), attr(attrs, "Target")?.to_owned()))
-            }
+            Tok::Open(name, attrs) if local(name) == "Relationship" => Some((
+                attr(attrs, "Id")?.to_owned(),
+                attr(attrs, "Target")?.to_owned(),
+            )),
             _ => None,
         })
         .take(MAX_ENTRIES)
@@ -1158,7 +1162,11 @@ fn odf(zip: &Zip, flavor: Odf) -> Option<Zeroizing<String>> {
                     match name {
                         "p" | "h" => {
                             paragraphs = paragraphs.saturating_sub(1);
-                            out.push(if cells > 0 || paragraphs > 0 { ' ' } else { '\n' });
+                            out.push(if cells > 0 || paragraphs > 0 {
+                                ' '
+                            } else {
+                                '\n'
+                            });
                         }
                         "table-cell" | "covered-table-cell" => {
                             cells = cells.saturating_sub(1);
@@ -1322,9 +1330,8 @@ fn rtf(data: &[u8]) -> Option<Zeroizing<String>> {
                                 "ldblquote" => out.push('“'),
                                 "rdblquote" => out.push('”'),
                                 "uc" => {
-                                    unicode_skip = usize::try_from(number.unwrap_or(1))
-                                        .unwrap_or(1)
-                                        .min(8);
+                                    unicode_skip =
+                                        usize::try_from(number.unwrap_or(1)).unwrap_or(1).min(8);
                                 }
                                 "u" => {
                                     let value = number.unwrap_or(0);

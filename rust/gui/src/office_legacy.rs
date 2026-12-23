@@ -155,7 +155,10 @@ impl<'a> Cfb<'a> {
     }
 
     pub(super) fn stream(&self, name: &str) -> Option<Zeroizing<Vec<u8>>> {
-        let entry = self.entries.iter().find(|e| e.kind == 2 && e.name == name)?;
+        let entry = self
+            .entries
+            .iter()
+            .find(|e| e.kind == 2 && e.name == name)?;
         if entry.size > MAX_STREAM {
             return None;
         }
@@ -194,7 +197,11 @@ pub(super) fn doc(cfb: &Cfb) -> Option<Zeroizing<String>> {
     if flags & 0x0100 != 0 {
         return None; // encrypted
     }
-    let table = cfb.stream(if flags & 0x0200 != 0 { "1Table" } else { "0Table" })?;
+    let table = cfb.stream(if flags & 0x0200 != 0 {
+        "1Table"
+    } else {
+        "0Table"
+    })?;
     let mut at = 34 + usize::from(u16_at(&word, 32)?) * 2;
     let longs = usize::from(u16_at(&word, at)?);
     let lw = at + 2;
@@ -247,7 +254,9 @@ pub(super) fn doc(cfb: &Cfb) -> Option<Zeroizing<String>> {
             bytes.iter().map(|&b| cp1252(b)).collect()
         } else {
             let bytes = word.get(position..position.checked_add(count * 2)?)?;
-            let units = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]]));
+            let units = bytes
+                .chunks_exact(2)
+                .map(|c| u16::from_le_bytes([c[0], c[1]]));
             char::decode_utf16(units)
                 .map(|r| r.unwrap_or('\u{fffd}'))
                 .collect()
@@ -377,7 +386,9 @@ impl Segments<'_> {
             }
             let bytes = &self.parts[self.part][self.pos..self.pos + take * width];
             if wide {
-                let units = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]]));
+                let units = bytes
+                    .chunks_exact(2)
+                    .map(|c| u16::from_le_bytes([c[0], c[1]]));
                 into.extend(char::decode_utf16(units).map(|r| r.unwrap_or('\u{fffd}')));
             } else {
                 into.extend(bytes.iter().map(|&b| cp1252(b)));
@@ -407,7 +418,9 @@ fn biff_string(data: &[u8], at: usize, long: bool, into: &mut String) -> Option<
     let width = if flags & 1 != 0 { 2 } else { 1 };
     let bytes = data.get(at..at.checked_add(count * width)?)?;
     if width == 2 {
-        let units = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]]));
+        let units = bytes
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]));
         into.extend(char::decode_utf16(units).map(|r| r.unwrap_or('\u{fffd}')));
     } else {
         into.extend(bytes.iter().map(|&b| cp1252(b)));
@@ -460,7 +473,9 @@ pub(super) fn xls(cfb: &Cfb) -> Option<Zeroizing<String>> {
         return None;
     }
     let mut shared = Shared {
-        text: Zeroizing::new(String::with_capacity(book.len().saturating_mul(3).min(1 << 28))),
+        text: Zeroizing::new(String::with_capacity(
+            book.len().saturating_mul(3).min(1 << 28),
+        )),
         spans: Vec::new(),
     };
     let mut sheets: Vec<(usize, String)> = Vec::new();
@@ -501,8 +516,16 @@ pub(super) fn xls(cfb: &Cfb) -> Option<Zeroizing<String>> {
                 for _ in 0..unique.min(MAX_ENTRIES * 64) {
                     let count = usize::from(reader.u16()?);
                     let flags = reader.byte()?;
-                    let runs = if flags & 0x08 != 0 { usize::from(reader.u16()?) } else { 0 };
-                    let extra = if flags & 0x04 != 0 { reader.u32()? as usize } else { 0 };
+                    let runs = if flags & 0x08 != 0 {
+                        usize::from(reader.u16()?)
+                    } else {
+                        0
+                    };
+                    let extra = if flags & 0x04 != 0 {
+                        reader.u32()? as usize
+                    } else {
+                        0
+                    };
                     let start = shared.text.len();
                     reader.chars(count, flags & 1 != 0, &mut shared.text)?;
                     reader.skip(runs * 4 + extra)?;
@@ -650,7 +673,13 @@ fn sheet_cells(list: &[Record], shared: &Shared, out: &mut Out) {
                 let cells = d.len().saturating_sub(6) / 6;
                 for k in 0..cells {
                     if let Some(raw) = u32_at(d, 4 + k * 6 + 2) {
-                        place(out, usize::from(r), usize::from(first) + k, &mut row, &mut at);
+                        place(
+                            out,
+                            usize::from(r),
+                            usize::from(first) + k,
+                            &mut row,
+                            &mut at,
+                        );
                         out.str(&number(rk(raw)));
                     }
                 }
@@ -682,7 +711,14 @@ struct Deck {
     nodes: usize,
 }
 
-fn walk(buf: &[u8], from: usize, to: usize, depth: usize, deck: &mut Deck, mode: Mode) -> Option<()> {
+fn walk(
+    buf: &[u8],
+    from: usize,
+    to: usize,
+    depth: usize,
+    deck: &mut Deck,
+    mode: Mode,
+) -> Option<()> {
     if depth > MAX_DEPTH {
         return None;
     }
@@ -753,7 +789,9 @@ enum Mode {
 fn span_text(buf: &[u8], span: Span, out: &mut Out) {
     let bytes = &buf[span.from..span.to];
     let mut chars: Vec<char> = if span.wide {
-        let units = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]]));
+        let units = bytes
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]));
         char::decode_utf16(units)
             .map(|r| r.unwrap_or('\u{fffd}'))
             .collect()
@@ -772,7 +810,10 @@ fn span_text(buf: &[u8], span: Span, out: &mut Out) {
 /// Newest stream offset of every persist object, following the chain of user
 /// edits from the current one. Files saved incrementally keep older copies of
 /// slides in the stream; only the objects this map names are current.
-fn persist_map(stream: &[u8], current: usize) -> Option<(std::collections::HashMap<u32, usize>, u32)> {
+fn persist_map(
+    stream: &[u8],
+    current: usize,
+) -> Option<(std::collections::HashMap<u32, usize>, u32)> {
     let mut map = std::collections::HashMap::new();
     let mut seen = std::collections::HashSet::new();
     let mut document = None;

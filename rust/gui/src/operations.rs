@@ -354,11 +354,36 @@ mod tests {
             default_kdf: "Argon2id",
         };
         let cases = [
-            ("v1_hyb.key", [b'Z', b'K', b'E', b'Y', 1, 1, 0, 0, 0], Recipient::Hybrid, true),
-            ("v2_hyb.key", [b'Z', b'K', b'E', b'Y', 2, 1, 0, 0, 0], Recipient::Hybrid, false),
-            ("v1_pq.key", [b'Z', b'P', b'Q', b'K', 1, 1, 0, 0, 0], Recipient::Full, true),
-            ("v2_pq.key", [b'Z', b'P', b'Q', b'K', 2, 1, 0, 0, 0], Recipient::Full, false),
-            ("sdk.key", [b'Z', b'K', b'E', b'Y', 1, 2, 42, 99, 0], Recipient::Sdk, false),
+            (
+                "v1_hyb.key",
+                [b'Z', b'K', b'E', b'Y', 1, 1, 0, 0, 0],
+                Recipient::Hybrid,
+                true,
+            ),
+            (
+                "v2_hyb.key",
+                [b'Z', b'K', b'E', b'Y', 2, 1, 0, 0, 0],
+                Recipient::Hybrid,
+                false,
+            ),
+            (
+                "v1_pq.key",
+                [b'Z', b'P', b'Q', b'K', 1, 1, 0, 0, 0],
+                Recipient::Full,
+                true,
+            ),
+            (
+                "v2_pq.key",
+                [b'Z', b'P', b'Q', b'K', 2, 1, 0, 0, 0],
+                Recipient::Full,
+                false,
+            ),
+            (
+                "sdk.key",
+                [b'Z', b'K', b'E', b'Y', 1, 2, 42, 99, 0],
+                Recipient::Sdk,
+                false,
+            ),
             ("box.key", *b"PQVVBOX1S", Recipient::Box, false),
         ];
         for (name, header, expected_mode, expect_legacy) in cases {

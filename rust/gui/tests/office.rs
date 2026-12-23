@@ -4,9 +4,9 @@
 mod office_fixtures;
 
 use office_fixtures::*;
+use zeroize::Zeroizing;
 use zupt_gui::office::render;
 use zupt_gui::vault::Member;
-use zeroize::Zeroizing;
 
 fn text(name: &str, data: &[u8]) -> String {
     render(name, data)
@@ -42,10 +42,7 @@ fn pptx_uses_presentation_order_not_file_numbers() {
 
 #[test]
 fn opendocument_text_sheet_and_slides() {
-    assert_eq!(
-        text("a.odt", ODT),
-        "Heading\nOne\ttwo   x\ny\nafter\n"
-    );
+    assert_eq!(text("a.odt", ODT), "Heading\nOne\ttwo   x\ny\nafter\n");
     assert_eq!(
         text("a.ods", ODS),
         "=== Budget ===\nItem \tCost\nPen \t1.50\n"
