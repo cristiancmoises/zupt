@@ -39,6 +39,18 @@
   modes, with BCJ and with threads, and that tool reads ZUPT's frames.
 - Keep the desktop archive formats at 1.6 for plain data and 1.7 for new
   encrypted archives. The SDK changes require no key or archive migration.
+- Preview PDF pages (with Qt PDF), audio, UTF-8 text and Office documents in
+  the vault. DOCX, XLSX, PPTX, OpenDocument, RTF and the binary DOC, XLS and
+  PPT formats are parsed in memory by ZUPT with fixed size limits; no
+  converter runs and no file is written. The format is detected from the
+  content, so RTF or OOXML saved as `.doc` still opens. PDF pages are shown on
+  a white page. `make check-vault-documents` and
+  `make vault-document-screenshots` cover these formats.
+- Keep the vault read-only. It never changes the archive: the CLI cannot edit
+  in place, and rebuilding would decrypt to disk, replace the only copy and
+  lose file dates and permissions.
+- ML-KEM-1024 remains the default for new keys; legacy ML-KEM-768 keys still
+  open archives and export their public key.
 
 ## [5.2.11] — Rust implementation
 

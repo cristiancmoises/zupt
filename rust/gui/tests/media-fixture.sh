@@ -8,6 +8,7 @@ set -eu
 : "${ZUPT_BIN:?Set ZUPT_BIN to the absolute path of the matching CLI}"
 : "${1:?Supply a new fixture directory}"
 set_name=${2:-playback}
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 umask 077
 mkdir "$1"
 cd "$1"
@@ -22,6 +23,19 @@ sample() {
         -an -threads 1 "$@" "$target"
 }
 
+if [ "$set_name" = documents ]; then
+    # Documents, audio and a few images for the document captures.
+    sample Aurora.png "c0=0x073149:c1=0x21d7ab:c2=0xc9fb8b:type=spiral" -frames:v 1
+    sample Coral.gif "c0=0xed3455:c1=0xffbe50:c2=0x39134a:type=circular" \
+        -vf "split[frames][palette];[palette]palettegen[colors];[frames][colors]paletteuse=dither=none" -loop 0
+    sample Solstice.mp4 "c0=0x0e2b51:c1=0xdc6143:c2=0xfecf93:type=spiral" -c:v mpeg4 -q:v 3 -pix_fmt yuv420p
+    "${PYTHON:-python3}" -B "$here/document-samples.py" .
+    printf '%s\n' 'synthetic media' | "$ZUPT_BIN" compress --pass-fd 0 --store demo.zupt \
+        Report.pdf Letter.docx Budget.xlsx Pitch.pptx Aurora.png Notes.txt Theme.wav \
+        Legacy.doc Sales.xls Slides.ppt Coral.gif Solstice.mp4 Proposal.odt Memo.rtf Stock.ods
+    exit 0
+fi
+
 if [ "$set_name" = formats ]; then
     sample Aurora.png "c0=0x073149:c1=0x21d7ab:c2=0xc9fb8b:type=spiral" -frames:v 1
     sample Coral.gif "c0=0xed3455:c1=0xffbe50:c2=0x39134a:type=circular" \
@@ -35,7 +49,7 @@ if [ "$set_name" = formats ]; then
     sample Arctic.webm "c0=0xeafaff:c1=0x0a2860:c2=0x24cccc:type=spiral" -c:v libvpx -deadline realtime -pix_fmt yuv420p
     sample Glacier.mkv "c0=0xdff6ff:c1=0x3a7ca5:c2=0x16425b:type=spiral" -c:v libvpx -deadline realtime -b:v 2M -pix_fmt yuv420p
     sample Canyon.mov "c0=0x5c2a12:c1=0xd9773b:c2=0xf6d6a8:type=spiral" -c:v mpeg4 -q:v 3 -pix_fmt yuv420p
-    printf '%s\n' 'Synthetic note: files without a viewer show their name and size.' > Notes.txt
+    printf '%s\n' 'Synthetic note: text files open in the vault as plain text.' > Notes.txt
     sample Harbor.avi "c0=0x0b3954:c1=0x087e8b:c2=0xbfd7ea:type=spiral" -c:v mpeg4 -q:v 3 -pix_fmt yuv420p
     sample Meadow.ogv "c0=0x1b4332:c1=0x52b788:c2=0xd8f3dc:type=spiral" -c:v libtheora -q:v 7 -pix_fmt yuv420p
     sample Dune.mpeg "c0=0x7f4f24:c1=0xddb892:c2=0x582f0e:type=spiral" -c:v mpeg1video -r 24 -q:v 3 -f mpeg

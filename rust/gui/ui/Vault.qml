@@ -131,6 +131,20 @@ Popup {
         }
     }
 
+    // Short label for a member: documents show their extension (DOCX, XLS…).
+    function badge(kind, path) {
+        if (kind === "video")
+            return "▶   Video";
+        if (kind === "audio")
+            return "♪   Audio";
+        if (kind === "office" || kind === "text" || kind === "pdf") {
+            const dot = path.lastIndexOf(".");
+            if (dot >= 0 && dot < path.length - 1)
+                return path.slice(dot + 1).toUpperCase();
+        }
+        return kind.toUpperCase();
+    }
+
     function backToGallery() {
         let index = selected;
         let page = Math.floor(index / pageSize) * pageSize;
@@ -332,7 +346,7 @@ Popup {
                             Label {
                                 anchors.centerIn: parent
                                 visible: tile.preview === ""
-                                text: tile.kind === "video" ? "▶   Video" : tile.kind.toUpperCase()
+                                text: vault.badge(tile.kind, tile.path)
                                 color: "#00dde0"
                                 font.pixelSize: 17
                             }
@@ -448,7 +462,7 @@ Popup {
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignHCenter
                 color: "#a0bac6"
-                text: vault.selected >= 0 ? vault.currentKind.toUpperCase()
+                text: vault.selected >= 0 ? vault.badge(vault.currentKind, vault.backend.vaultName(vault.selected)).replace(/^[▶♪]\s+/, "").toUpperCase()
                                           : "Page " + (Math.floor(vault.start / vault.pageSize) + 1) + " of " + Math.ceil(vault.total / vault.pageSize)
             }
             ZuptButton {

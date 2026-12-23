@@ -226,4 +226,5 @@ def main():
     target.write_text("".join(out))
 
 
-main()
+if __name__ == "__main__":
+    main()

@@ -45,6 +45,7 @@ APPLICATION = (
     "tests/VaultDocuments.qml",
     "tests/vault_documents.cpp",
     "tests/document-fixture.py",
+    "tests/document-samples.py",
     "tests/media-fixture.sh",
     "tests/bench_gui.py",
     "tests/test_bench_gui.py",

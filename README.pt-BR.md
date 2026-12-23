@@ -103,6 +103,14 @@ pacote comunitário para openSUSE.
 O [perfil PQ versionado](THREAT_MODEL.md#current-rust-native-pq-profile)
 documenta migração, compatibilidade e limites de validação.
 
+## Codec VaptVupt 2.65.14
+
+A versão em Rust acompanha o VaptVupt 2.65.14. O formato de quadros v1 não
+mudou: o ZUPT lê os quadros gravados pela ferramenta de linha de comando
+2.65.14 nos três modos, com BCJ e com threads, e essa ferramenta lê os
+quadros do ZUPT. Arquivos existentes dispensam migração; arquivos sem
+criptografia continuam no formato 1.6 e os novos cifrados no 1.7.
+
 ## Aplicativo de desktop e cofre de mídia
 
 O aplicativo de desktop usa Rust e Qt Quick. Ele recupera as abas escuras e o
@@ -116,6 +124,7 @@ clique em **Open vault**. Navegue por fotos, GIFs e WebPs animados, assista a
 vídeos, ouça áudio e leia PDFs, documentos Office (DOCX, XLSX, PPTX, DOC, XLS, PPT, ODF, RTF) e texto UTF-8 na própria janela. **Lock vault**, Esc, minimizar ou fechar a janela
 encerra a sessão. Veja os
 [formatos, limites de memória e requisitos do Qt](docs/GUIA_USUARIO.pt-BR.md#cofre-de-mídia).
+O cofre apenas lê: nunca altera o arquivo nem grava o que mostra.
 
 ![Galeria do cofre do ZUPT-GUI com miniaturas JPEG, PNG, BMP, GIF e WebP, vídeos e um arquivo comum](docs/images/vault-gallery.png)
 
@@ -135,8 +144,24 @@ silenciar e avançar.
 | [![OGV](docs/images/formats/vault-ogv.png)](docs/images/formats/vault-ogv.png)<br>OGV | [![MPEG](docs/images/formats/vault-mpeg.png)](docs/images/formats/vault-mpeg.png)<br>MPEG | |
 
 As capturas mostram o ZUPT-GUI 5.2.12 com Qt 6.12 no GNU Guix, usando mídia
-sintética. Arquivos sem visualizador, como `Notes.txt`, mostram nome e
-tamanho. Para reproduzi-las, use `make vault-screenshots`.
+sintética. Para reproduzi-las, use `make vault-screenshots`.
+
+**Documentos, áudio e texto.** O mesmo cofre abre páginas de PDF, toca áudio
+e mostra documentos Office e textos como texto simples somente leitura, tudo
+em memória:
+
+![Galeria do cofre do ZUPT-GUI com PDF, Word, Excel, PowerPoint, texto, áudio, Office antigo, imagem e vídeo](docs/images/documents/vault-gallery.png)
+
+| Documentos | | |
+| --- | --- | --- |
+| [![PDF](docs/images/documents/vault-pdf.png)](docs/images/documents/vault-pdf.png)<br>PDF | [![Word DOCX](docs/images/documents/vault-docx.png)](docs/images/documents/vault-docx.png)<br>Word DOCX | [![Excel XLSX](docs/images/documents/vault-xlsx.png)](docs/images/documents/vault-xlsx.png)<br>Excel XLSX |
+| [![PowerPoint PPTX](docs/images/documents/vault-pptx.png)](docs/images/documents/vault-pptx.png)<br>PowerPoint PPTX | [![Word 97-2003 DOC](docs/images/documents/vault-doc.png)](docs/images/documents/vault-doc.png)<br>Word 97-2003 DOC | [![Excel 97-2003 XLS](docs/images/documents/vault-xls.png)](docs/images/documents/vault-xls.png)<br>Excel 97-2003 XLS |
+| [![PowerPoint 97-2003 PPT](docs/images/documents/vault-ppt.png)](docs/images/documents/vault-ppt.png)<br>PowerPoint 97-2003 PPT | [![OpenDocument ODT](docs/images/documents/vault-odt.png)](docs/images/documents/vault-odt.png)<br>OpenDocument ODT | [![OpenDocument ODS](docs/images/documents/vault-ods.png)](docs/images/documents/vault-ods.png)<br>OpenDocument ODS |
+| [![RTF](docs/images/documents/vault-rtf.png)](docs/images/documents/vault-rtf.png)<br>RTF | [![Texto UTF-8](docs/images/documents/vault-txt.png)](docs/images/documents/vault-txt.png)<br>Texto UTF-8 | [![Áudio (WAV)](docs/images/documents/vault-wav.png)](docs/images/documents/vault-wav.png)<br>Áudio (WAV) |
+
+O próprio ZUPT interpreta os arquivos Office: nenhum conversor é executado e
+nenhum arquivo temporário é gravado. Layout, imagens e fórmulas não são
+reproduzidos. Use `make vault-document-screenshots` para reproduzir as capturas.
 
 `make check-vault` valida a reprodução com mídia sintética, e
 `make bench-gui` mede a resposta da janela, a galeria, a reprodução e o
@@ -212,6 +237,39 @@ Repositórios: [GitHub](https://github.com/cristiancmoises/zupt) ·
 ## Segurança
 
 Relate vulnerabilidades conforme o [SECURITY.md](SECURITY.md).
+
+### Testes de segurança da 5.2.12
+
+Estas verificações rodam em `make check`, `make check-gui` e
+`make check-vault-documents`; o [relatório de auditoria](AUDIT.md) traz o
+conjunto completo.
+
+- **Cofre.** Uma senha ou chave de destinatário errada é recusada antes de
+  qualquer nome de arquivo aparecer. O CLI autentica o catálogo e cada
+  membro antes de enviar os bytes por um pipe privado. O teste nativo
+  confirma que o diretório isolado contém apenas o arquivo e as chaves
+  inalterados ao final, e que bloquear limpa o catálogo e todas as prévias.
+- **Documentos não confiáveis.** Office, OpenDocument e RTF são lidos com
+  limites fixos (64 MiB por arquivo, 48 MiB por entrada ZIP, 128 MiB
+  descompactados no total, 4 MiB de texto). A saída DEFLATE precisa bater com
+  o tamanho declarado, então uma bomba ZIP é recusada antes de crescer.
+  Entidades DTD nunca são expandidas; arquivos cifrados, ZIP64 e protegidos
+  por senha são recusados. Entradas DOCX, XLSX, PPTX, ODF, DOC, XLS e PPT
+  truncadas e corrompidas são testadas contra pânico, e o leitor de arquivos
+  compostos recusa cadeias de setores em laço.
+- **Conteúdo.** Prévias de vídeo, áudio, PDF e texto exigem assinatura
+  compatível ou UTF-8 válido; o texto aparece literalmente, sem caracteres de
+  controle nem de inversão bidirecional. Buffers decifrados são zerados ao
+  serem liberados.
+- **Memória secreta.** O tamanho dos buffers seguros é validado antes da
+  leitura da origem, e toda a alocação é apagada antes de desbloquear páginas
+  com segredos. Negação e recuperação de bloqueio de página são testadas em
+  todos os perfis do SDK.
+- **Cadeia de suprimentos.** Cada crate Rust e aviso de patch incluídos são
+  conferidos com o inventário, incluindo as integrações Jasmin em
+  curve25519-dalek e ml-kem.
+- **Chaves pós-quânticas.** Chaves novas usam ML-KEM-1024 (com X25519 no modo
+  híbrido); chaves ML-KEM-768 antigas continuam abrindo arquivos existentes.
 
 ## Licença e contato
 

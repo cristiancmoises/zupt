@@ -5,6 +5,7 @@
 #include <QtCore/QPointer>
 #include <QtGui/QImageReader>
 #include <QtGui/QMovie>
+#include <QtGui/QPainter>
 #include <QtQuick/QQuickImageProvider>
 #include <memory>
 #ifdef ZUPT_PDF
@@ -179,8 +180,16 @@ public:
         const QSizeF points = document->pagePointSize(number);
         if (!points.isValid() || points.isEmpty()) return false;
         const QSize pixels = points.scaled(QSizeF(1600, 2000), Qt::KeepAspectRatio).toSize();
-        image = document->render(number, pixels);
-        return !image.isNull();
+        const QImage page = document->render(number, pixels);
+        if (page.isNull()) return false;
+        // Pages are rendered with a transparent background; show them on
+        // paper white, as a PDF reader does, instead of the dark vault.
+        image = QImage(page.size(), QImage::Format_RGB32);
+        image.fill(Qt::white);
+        QPainter painter(&image);
+        painter.drawImage(0, 0, page);
+        painter.end();
+        return true;
 #else
         Q_UNUSED(number);
         return false;

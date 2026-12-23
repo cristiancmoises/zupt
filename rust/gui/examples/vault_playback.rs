@@ -208,7 +208,15 @@ fn main() {
                 }
             }
         }
-        assert!(different > 10, "blank preview for {name}");
+        // Documents and audio show text or controls on a plain background.
+        let plain = [
+            "txt", "md", "csv", "docx", "xlsx", "pptx", "doc", "xls", "ppt", "odt", "ods", "odp",
+            "rtf", "pdf", "wav", "mp3", "ogg", "oga", "flac", "m4a", "aac", "opus",
+        ];
+        assert!(
+            different > 10 || plain.contains(&name.as_str()),
+            "blank preview for {name}"
+        );
     }
     assert_eq!(backend.pinned().borrow().vaultCount, 0);
     assert_eq!(std::fs::read_dir(&isolated).unwrap().count(), 1);

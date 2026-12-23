@@ -9,7 +9,10 @@ Main {
     width: compactCapture ? 720 : 1230
     height: compactCapture ? 500 : 860
     property var formats: demoFormats.split(",")
-    readonly property var videoFormats: ["mp4", "mov", "m4v", "webm", "mkv", "avi", "ogv", "mpeg", "mpg"]
+    readonly property var videoFormats: ["mp4", "mov", "m4v", "webm", "mkv", "avi", "ogv", "mpeg", "mpg",
+                                         "wav", "mp3", "ogg", "oga", "flac", "m4a", "aac", "opus"]
+    readonly property var documentFormats: ["txt", "md", "csv", "docx", "xlsx", "pptx", "doc", "xls",
+                                            "ppt", "odt", "ods", "odp", "rtf"]
     property int stage: -2
     property int firstFrame: -1
     property bool saving: false
@@ -32,6 +35,10 @@ Main {
 
     function isVideo(stage) {
         return videoFormats.indexOf(formats[stage]) >= 0;
+    }
+
+    function isDocument(stage) {
+        return documentFormats.indexOf(formats[stage]) >= 0;
     }
 
     function isAnimated(stage) {
@@ -232,8 +239,14 @@ Main {
                 Qt.quit();
                 return;
             }
-            if (demo.stage > 0 && !demo.isVideo(demo.stage) && !demo.mediaVault.imageReady)
+            if (demo.stage > 0 && demo.isDocument(demo.stage)) {
+                const text = demo.control(demo.mediaVault.contentItem, "vaultText");
+                if (!text || text.text.length === 0 || demo.mediaVault.waitingForDetail
+                        || demo.mediaVault.pending)
+                    return;
+            } else if (demo.stage > 0 && !demo.isVideo(demo.stage) && !demo.mediaVault.imageReady) {
                 return;
+            }
             if (demo.isAnimated(demo.stage)) {
                 if (demo.firstFrame < 0) {
                     demo.firstFrame = demo.mediaVault.frame;

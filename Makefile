@@ -89,7 +89,7 @@ REFERENCE  ?= build/reference/zupt-5.2.10
 ZUPT_REFERENCE ?=
 
 .DELETE_ON_ERROR:
-.PHONY: all clean install uninstall test test-all release-check check check-gui check-vault check-vault-documents vault-screenshots bench-gui \
+.PHONY: all clean install uninstall test test-all release-check check check-gui check-vault check-vault-documents vault-screenshots vault-document-screenshots bench-gui \
         help audit-licenses audit-vendor source-audit dist test-dist-source-state test-quick-harness \
         test-packaging-failures rust rust-platform force-selection audit-rust-format \
         gui install-gui audit-rust-gui test-rust-gui-install reference \
@@ -582,6 +582,20 @@ check-vault-documents: gui
 		$(CARGO) run --locked --offline $(RUST_TARGET_FLAG) --jobs $(RUST_BUILD_JOBS) \
 		--manifest-path rust/gui/Cargo.toml --target-dir "$(RUST_TARGET_DIR)" --features desktop \
 		--example vault_documents
+
+# Capture documents, audio and a mixed gallery for the documentation.
+VAULT_DOCUMENT_FORMATS := gallery,pdf,docx,xlsx,pptx,txt,wav,doc,xls,ppt,odt,rtf,ods
+vault-document-screenshots: gui
+	$(Q)set -eu; work=$$(mktemp -d "$${TMPDIR:-/tmp}/zupt-vault-docs.XXXXXXXX"); \
+		printf 'Vault document screenshot workspace %s\n' "$$work"; \
+		export ZUPT_BIN="$(CURDIR)/$(TARGET)" PYTHON="$(PYTHON)"; \
+		sh rust/gui/tests/media-fixture.sh "$$work/demo" documents; \
+		QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QT_QPA_PLATFORMTHEME= \
+		ZUPT_DEMO_ARCHIVE="$$work/demo/demo.zupt" ZUPT_DEMO_OUTPUT="$$work/captures" \
+		ZUPT_DEMO_FORMATS="$(VAULT_DOCUMENT_FORMATS)" ZUPT_DEMO_THUMBNAILS=2 \
+		$(CARGO) run --locked --offline --release $(RUST_TARGET_FLAG) --jobs $(RUST_BUILD_JOBS) \
+		--manifest-path rust/gui/Cargo.toml --target-dir "$(RUST_TARGET_DIR)" --features desktop \
+		--example vault_playback
 
 # Capture one view of every supported vault format for the documentation.
 VAULT_FORMATS := gallery,jpg,png,bmp,gif,webp,mp4,mov,m4v,mkv,webm,avi,ogv,mpeg
