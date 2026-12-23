@@ -104,6 +104,24 @@ impl Backend {
         }
     }
 
+    pub(super) fn editDeletePath(&mut self, name: QString) -> QString {
+        self.queue(Edit::Delete(name.to_string().trim().to_owned()))
+    }
+
+    pub(super) fn editRenamePath(&mut self, from: QString, to: QString) -> QString {
+        self.queue(Edit::Rename {
+            from: from.to_string().trim().to_owned(),
+            to: to.to_string().trim().to_owned(),
+        })
+    }
+
+    pub(super) fn editDuplicatePath(&mut self, from: QString, to: QString) -> QString {
+        self.queue(Edit::Duplicate {
+            from: from.to_string().trim().to_owned(),
+            to: to.to_string().trim().to_owned(),
+        })
+    }
+
     pub(super) fn editAdd(&mut self, source: QString, to: QString) -> QString {
         let source = path(&source);
         let to = to.to_string().trim().to_owned();
@@ -180,6 +198,7 @@ impl Backend {
         output: QString,
         password: QString,
         allowDisk: bool,
+        newKey: QString,
     ) -> QString {
         let result = (|| -> Result<(), String> {
             if self.manageBusy || self.manage.is_some() {
@@ -212,6 +231,12 @@ impl Backend {
                 (Some(_), Some(_)) => return Err("Use either a password or a key.".into()),
                 (None, None) => return Err("Enter the archive password.".into()),
             };
+            // Optional ML-KEM-1024 key for the new archive; checked again, before
+            // any extraction, by the rebuild itself.
+            let upgrade = optional_path(&newKey);
+            if upgrade.is_some() && !matches!(protection, Protection::Recipient(_)) {
+                return Err("A new key applies only to key-protected archives.".into());
+            }
             let parent = output
                 .parent()
                 .filter(|d| !d.as_os_str().is_empty())
@@ -256,6 +281,7 @@ impl Backend {
                         key: key.as_deref(),
                         password: password.as_ref(),
                         caps: &cli.capabilities,
+                        upgrade: upgrade.as_deref(),
                     };
                     let step_events = events.clone();
                     let result = rebuild_archive(
@@ -427,6 +453,7 @@ impl Backend {
         self.export = None;
         self.manageCount = 0;
         self.vaultNeedsPassword = false;
+        self.vaultLegacyKey = false;
         self.manageChanged();
     }
 }

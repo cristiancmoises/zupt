@@ -47,6 +47,7 @@ pub struct Backend {
     vaultReady: qt_property!(bool; NOTIFY vaultChanged),
     vaultError: qt_property!(QString; NOTIFY vaultChanged),
     vaultNeedsPassword: qt_property!(bool; NOTIFY vaultChanged),
+    vaultLegacyKey: qt_property!(bool; NOTIFY vaultChanged),
     manageBusy: qt_property!(bool; NOTIFY manageChanged),
     manageStep: qt_property!(QString; NOTIFY manageChanged),
     manageProgress: qt_property!(i32; NOTIFY manageChanged),
@@ -56,14 +57,24 @@ pub struct Backend {
     editDelete: qt_method!(fn(&mut self, index: i32) -> QString),
     editRename: qt_method!(fn(&mut self, index: i32, to: QString) -> QString),
     editDuplicate: qt_method!(fn(&mut self, index: i32, to: QString) -> QString),
+    editDeletePath: qt_method!(fn(&mut self, name: QString) -> QString),
+    editRenamePath: qt_method!(fn(&mut self, from: QString, to: QString) -> QString),
+    editDuplicatePath: qt_method!(fn(&mut self, from: QString, to: QString) -> QString),
     editAdd: qt_method!(fn(&mut self, source: QString, to: QString) -> QString),
     editUndo: qt_method!(fn(&mut self)),
     editClear: qt_method!(fn(&mut self)),
     editText: qt_method!(fn(&self, index: i32) -> QString),
     editResult: qt_method!(fn(&self) -> i32),
     manageStaging: qt_method!(fn(&self, output: QString) -> QString),
-    manageStart:
-        qt_method!(fn(&mut self, output: QString, password: QString, allowDisk: bool) -> QString),
+    manageStart: qt_method!(
+        fn(
+            &mut self,
+            output: QString,
+            password: QString,
+            allowDisk: bool,
+            newKey: QString,
+        ) -> QString
+    ),
     manageCancel: qt_method!(fn(&mut self)),
     exportMember: qt_method!(fn(&mut self, index: i32, folder: QString) -> QString),
     openVault:
@@ -460,6 +471,7 @@ impl Backend {
                 self.vaultKey = optional_path(&key);
                 self.vaultRecipient = recipient(mode).ok();
                 self.vaultNeedsPassword = !password.is_empty();
+                self.vaultLegacyKey = optional_path(&key).is_some_and(|k| operations::is_legacy_key(&k));
                 self.vault = Some(session);
                 self.vaultDeadline = Some(Instant::now() + Duration::from_secs(7200));
             }

@@ -37,8 +37,8 @@ desktop em Qt são implementados em Rust.
   MACs, o AES-256-CTR, a rejeição implícita do ML-KEM e a troca condicional
   do X25519 usam assembly verificado pelo Jasmin.
 - **Aplicativo de desktop e cofre de mídia.** Interface em Rust/Qt Quick,
-  com um cofre somente leitura para ver fotos, vídeos, áudio, PDFs e texto
-  UTF-8 dentro de arquivos criptografados.
+  com um cofre para ver fotos, vídeos, áudio, PDFs, documentos Office e texto
+  UTF-8 dentro de arquivos criptografados e gerenciar arquivos com segurança.
 - **Compilação offline.** As dependências acompanham o código-fonte e o
   Cargo usa `--locked --offline`.
 

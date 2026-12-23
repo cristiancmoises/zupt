@@ -295,7 +295,8 @@ really HTML or plain text are refused.
 **Managing files.** With the vault open, **Manage…** lists and filters the
 vault entries (showing up to 200 matches at a time) so you can select any file
 — even without opening a preview — to rename, duplicate, delete or copy it to
-a folder, as well as add files or whole folders. Rename and duplicate accept a
+a folder, as well as add files or whole folders. Switch to **Folders** to
+select whole directories to rename, duplicate or delete at once. Rename and duplicate accept a
 path such as `reports/2026/summary.txt`. Renames, duplicates, deletions and
 additions are queued under **Pending changes**; nothing is written until you
 choose **Save new archive**. The result is always a new archive: the original
@@ -310,6 +311,13 @@ behind. The temporary plaintext lives in the per-user runtime directory when
 it has room (normally memory). Otherwise the dialog asks before writing it
 next to the new archive, and warns that deleted data can remain recoverable on
 some storage. You need free space for the extracted files twice over.
+
+ZUPT keeps ML-KEM-1024 as its standard: new keys always use it. An archive
+opened with a legacy ML-KEM-768 key can still be edited, and by default the new
+archive keeps that key and its ML-KEM-768 profile. The dialog warns about it and
+recommends choosing a new ML-KEM-1024 private key (generated in the Keys tab):
+the new archive is then encrypted to it and tested and compared with it before
+it is saved. A legacy key is never accepted as that new key.
 
 The new archive uses default compression; the original codec, level and
 options are not carried over. Archive listings show no dates or permissions

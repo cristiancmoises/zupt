@@ -11,7 +11,7 @@
 //! memory-backed) is preferred and disk use is reported to the caller.
 
 use crate::job::{Job, JobEvent};
-use crate::capabilities::{Capabilities, Protection};
+use crate::capabilities::{Capabilities, Protection, Recipient};
 use crate::operations::{self, Codec, Command, Compress, Credentials, ReadAction};
 use zeroize::Zeroizing;
 use std::collections::{BTreeMap, BTreeSet};
@@ -748,9 +748,37 @@ pub struct Source<'a> {
     pub key: Option<&'a Path>,
     pub password: Option<&'a Zeroizing<String>>,
     pub caps: &'a Capabilities,
+    /// Private ML-KEM-1024 key for the new archive. `None` keeps the key of the
+    /// original, whose profile (ML-KEM-1024, or a legacy ML-KEM-768 key) is kept.
+    pub upgrade: Option<&'a Path>,
 }
 
 impl Source<'_> {
+    /// Protection and private key of the archive being written.
+    fn writer(&self) -> (Protection, Option<&Path>) {
+        match self.upgrade.and_then(|key| Some((operations::key_mode(key)?, key))) {
+            Some((mode, key)) => (Protection::Recipient(mode), Some(key)),
+            None => (self.protection, self.key),
+        }
+    }
+
+    /// Read the NEW archive: with the upgrade key when one was chosen.
+    fn read_new(&self, action: ReadAction<'_>, archive: &Path) -> Result<Command, String> {
+        let (protection, key) = self.writer();
+        action
+            .command(
+                archive,
+                protection,
+                Credentials {
+                    password: self.password.map(|p| Zeroizing::new(p.to_string())),
+                    key,
+                    mode: None,
+                },
+                self.caps,
+            )
+            .map_err(str::to_owned)
+    }
+
     fn credentials(&self) -> Credentials<'_> {
         Credentials {
             password: self.password.map(|p| Zeroizing::new(p.to_string())),
@@ -773,7 +801,8 @@ impl Source<'_> {
     ) -> Result<Vec<Command>, String> {
         let sources: Vec<PathBuf> = names.iter().map(PathBuf::from).collect();
         let mut commands = Vec::new();
-        let (key, password) = match self.protection {
+        let (protection, private) = self.writer();
+        let (key, password) = match protection {
             Protection::Plain => (None, None),
             Protection::Password => (
                 None,
@@ -784,7 +813,7 @@ impl Source<'_> {
                 ),
             ),
             Protection::Recipient(mode) => {
-                let private = self.key.ok_or("Select the matching private key.")?;
+                let private = private.ok_or("Select the matching private key.")?;
                 let public = helpers.join("recipient.key");
                 commands.push(operations::export(mode, private, &public, self.caps).map_err(str::to_owned)?);
                 (Some((mode, public)), None)
@@ -819,6 +848,21 @@ pub fn rebuild_archive(
     runner: &mut dyn Runner,
     progress: &mut dyn FnMut(Step),
 ) -> Result<usize, String> {
+    if let Some(key) = source.upgrade {
+        // Checked before anything is extracted.
+        if !matches!(source.protection, Protection::Recipient(_)) {
+            return Err("A new key applies only to key-protected archives.".into());
+        }
+        let mode = operations::key_mode(key)
+            .filter(|m| matches!(m, Recipient::Hybrid | Recipient::Full))
+            .ok_or("Choose a hybrid or full post-quantum private key for the new archive.")?;
+        if operations::is_legacy_key(key) {
+            return Err("The new key is a legacy ML-KEM-768 key. Choose an ML-KEM-1024 key.".into());
+        }
+        if !source.caps.supports(mode) {
+            return Err("The selected CLI does not support this key type.".into());
+        }
+    }
     let plan = Plan {
         output,
         edits,
@@ -826,8 +870,8 @@ pub fn rebuild_archive(
         staging_parent,
         extract: &|dir| source.read(ReadAction::Extract(Some(dir)), source.archive),
         compress: &|helpers, archive, names| source.compress(helpers, archive, names),
-        test: &|archive| source.read(ReadAction::Verify, archive),
-        restore: &|archive, dir| source.read(ReadAction::Extract(Some(dir)), archive),
+        test: &|archive| source.read_new(ReadAction::Verify, archive),
+        restore: &|archive, dir| source.read_new(ReadAction::Extract(Some(dir)), archive),
     };
     rebuild(&plan, runner, progress)
 }

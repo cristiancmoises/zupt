@@ -310,6 +310,8 @@ e `.xls` que na verdade são HTML ou texto simples são recusados.
 arquivos do cofre (até 200 correspondências exibidas por vez) para você
 selecionar qualquer item — mesmo sem abrir prévia — e renomear, duplicar,
 apagar ou copiar para uma pasta, além de adicionar arquivos ou pastas inteiras.
+Na aba **Folders**, você também pode selecionar pastas inteiras para renomear,
+duplicar ou apagar de uma vez.
 Renomear e duplicar aceitam um caminho como `relatorios/2026/resumo.txt`.
 Renomeações, duplicações, exclusões e adições entram em **Pending changes**;
 nada é gravado até você escolher **Save new archive**. O resultado é sempre um
@@ -326,6 +328,13 @@ claro temporário fica no diretório de execução do usuário quando há espaç
 ao lado do arquivo novo e avisa que dados apagados podem continuar
 recuperáveis em alguns armazenamentos. É preciso ter espaço livre para duas
 vezes o conteúdo extraído.
+
+O padrão do ZUPT é ML-KEM-1024: chaves novas sempre o usam. Um arquivo
+aberto com uma chave antiga ML-KEM-768 continua editável e, por padrão, o
+arquivo novo mantém essa chave e o perfil ML-KEM-768. A janela avisa e
+recomenda escolher uma nova chave privada ML-KEM-1024 (gerada na aba Keys):
+o arquivo novo passa a ser cifrado para ela e é testado e comparado com ela
+antes de ser salvo. Uma chave antiga nunca é aceita como essa chave nova.
 
 O arquivo novo usa a compressão padrão; codec, nível e opções originais não
 são herdados. As listagens não mostram datas nem permissões e a extração

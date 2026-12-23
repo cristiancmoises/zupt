@@ -11,16 +11,21 @@ Popup {
     required property var backend
     // Index of the file open in the vault gallery, or -1.
     required property int selected
-    // File targeted by actions in this dialog; starts from `selected` and can
-    // be changed directly from the list below without opening a preview.
+    // Target item for actions in this dialog: either a file index or a folder path.
     property int chosen: -1
+    property string chosenFolder: ""
+    property bool showFolders: false
+    readonly property bool hasFolder: chosenFolder.length > 0
+    readonly property bool hasTarget: hasFolder || chosen >= 0
     readonly property int total: backend ? backend.vaultCount : 0
     readonly property bool busy: !!backend && backend.manageBusy
     readonly property bool needsPassword: !!backend && backend.vaultNeedsPassword
+    readonly property bool legacyKey: !!backend && backend.vaultLegacyKey
     readonly property string staging: visible && output.text.length > 0 ? backend.manageStaging(output.text) : ""
     readonly property bool stagingOnDisk: staging.indexOf("disk:") === 0
     readonly property bool stagingBlocked: staging !== "" && !stagingOnDisk
-    readonly property string chosenName: chosen >= 0 && backend ? backend.vaultName(chosen) : ""
+    readonly property string targetName: hasFolder ? chosenFolder
+                                       : chosen >= 0 && backend ? backend.vaultName(chosen) : ""
     property int matchedTotal: 0
     property string notice: ""
     property bool diskConfirmed: false
@@ -37,13 +42,40 @@ Popup {
         if (!backend || total <= 0)
             return;
         const needle = filter.text.trim().toLowerCase();
+        if (showFolders) {
+            const counts = Object.create(null);
+            const sizes = Object.create(null);
+            for (let i = 0; i < total; ++i) {
+                const name = backend.vaultName(i);
+                const size = backend.vaultSize(i);
+                let slash = name.indexOf("/");
+                while (slash > 0) {
+                    const dir = name.slice(0, slash);
+                    counts[dir] = (counts[dir] || 0) + 1;
+                    sizes[dir] = (sizes[dir] || 0) + size;
+                    slash = name.indexOf("/", slash + 1);
+                }
+            }
+            const dirs = Object.keys(counts).sort();
+            for (let j = 0; j < dirs.length; ++j) {
+                const dir = dirs[j];
+                if (needle.length > 0 && dir.toLowerCase().indexOf(needle) < 0)
+                    continue;
+                matchedTotal += 1;
+                if (fileModel.count < 200)
+                    fileModel.append({ isFolder: true, member: -1, path: dir,
+                                       bytes: sizes[dir], fileCount: counts[dir] });
+            }
+            return;
+        }
         for (let i = 0; i < total; ++i) {
             const name = backend.vaultName(i);
             if (needle.length > 0 && name.toLowerCase().indexOf(needle) < 0)
                 continue;
             matchedTotal += 1;
             if (fileModel.count < 200)
-                fileModel.append({ member: i, path: name, bytes: backend.vaultSize(i) });
+                fileModel.append({ isFolder: false, member: i, path: name,
+                                   bytes: backend.vaultSize(i), fileCount: 1 });
         }
     }
     function run(result) {
@@ -53,7 +85,10 @@ Popup {
         notice = "";
         diskConfirmed = false;
         password.text = "";
+        newKey.text = "";
         filter.text = "";
+        chosenFolder = "";
+        showFolders = false;
         fileModel.clear();
         matchedTotal = 0;
     }
@@ -68,14 +103,25 @@ Popup {
     padding: 20
     width: Math.min(Overlay.overlay ? Overlay.overlay.width - 36 : 700, 720)
     height: Math.min(Overlay.overlay ? Overlay.overlay.height - 36 : 640, 640)
-    onSelectedChanged: chosen = selected
-    onChosenNameChanged: rename.text = chosenName
-    onTotalChanged: if (visible) refreshFiles()
+    onSelectedChanged: {
+        chosenFolder = "";
+        chosen = selected;
+    }
+    onTargetNameChanged: rename.text = targetName
+    onTotalChanged: {
+        if (total === 0)
+            chosenFolder = "";
+        if (visible)
+            refreshFiles();
+    }
+    onShowFoldersChanged: if (visible) refreshFiles()
     onBusyChanged: if (!busy && backend && backend.manageSuccess) password.text = ""
     onOpened: {
+        chosenFolder = "";
         chosen = selected;
+        showFolders = false;
         filter.text = "";
-        rename.text = chosenName;
+        rename.text = targetName;
         notice = "";
         diskConfirmed = false;
         refreshFiles();
@@ -130,15 +176,37 @@ Popup {
                 width: scroll.availableWidth
                 spacing: 10
 
-                Section { text: "Files in the archive" }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    Section {
+                        Layout.topMargin: 0
+                        text: manage.showFolders ? "Folders in the archive" : "Files in the archive"
+                    }
+                    ZuptButton {
+                        objectName: "manageFilesMode"
+                        text: "Files"
+                        highlighted: !manage.showFolders
+                        enabled: !manage.busy
+                        onClicked: manage.showFolders = false
+                    }
+                    ZuptButton {
+                        objectName: "manageFoldersMode"
+                        text: "Folders"
+                        highlighted: manage.showFolders
+                        enabled: !manage.busy
+                        onClicked: manage.showFolders = true
+                    }
+                }
                 ZuptField {
                     id: filter
                     objectName: "manageFilter"
                     Layout.fillWidth: true
                     visible: manage.total > 0
                     enabled: !manage.busy
-                    placeholderText: "Filter files inside the archive"
-                    Accessible.name: "Filter files inside the archive"
+                    placeholderText: manage.showFolders ? "Filter folders inside the archive"
+                                                        : "Filter files inside the archive"
+                    Accessible.name: placeholderText
                     onTextChanged: if (manage.visible) manage.refreshFiles()
                 }
                 Rectangle {
@@ -158,21 +226,35 @@ Popup {
                         ScrollBar.vertical: ScrollBar {}
                         delegate: AbstractButton {
                             id: row
+                            required property bool isFolder
                             required property int member
                             required property string path
                             required property real bytes
-                            objectName: "manageFileRow" + member
+                            required property int fileCount
+                            readonly property bool selectedRow: row.isFolder
+                                ? (manage.hasFolder && manage.chosenFolder === row.path)
+                                : (!manage.hasFolder && row.member === manage.chosen)
+                            objectName: row.isFolder ? "manageFolderRow" + row.path : "manageFileRow" + row.member
                             width: fileList.width
                             height: 34
                             enabled: !manage.busy
                             hoverEnabled: true
-                            Accessible.name: path
-                            onClicked: manage.chosen = row.member
-                            Keys.onReturnPressed: manage.chosen = row.member
-                            Keys.onSpacePressed: manage.chosen = row.member
+                            Accessible.name: row.isFolder ? row.path + "/" : row.path
+                            function chooseRow() {
+                                if (row.isFolder) {
+                                    manage.chosen = -1;
+                                    manage.chosenFolder = row.path;
+                                } else {
+                                    manage.chosenFolder = "";
+                                    manage.chosen = row.member;
+                                }
+                            }
+                            onClicked: chooseRow()
+                            Keys.onReturnPressed: chooseRow()
+                            Keys.onSpacePressed: chooseRow()
                             background: Rectangle {
-                                color: row.member === manage.chosen ? "#12343d" : row.hovered ? "#0e222b" : "transparent"
-                                border.color: row.member === manage.chosen || row.visualFocus ? "#00dde0" : "transparent"
+                                color: row.selectedRow ? "#12343d" : row.hovered ? "#0e222b" : "transparent"
+                                border.color: row.selectedRow || row.visualFocus ? "#00dde0" : "transparent"
                                 radius: 4
                             }
                             contentItem: RowLayout {
@@ -182,13 +264,15 @@ Popup {
                                 spacing: 8
                                 Label {
                                     Layout.fillWidth: true
-                                    text: row.path
+                                    text: row.isFolder ? row.path + "/" : row.path
                                     textFormat: Text.PlainText
                                     elide: Text.ElideMiddle
-                                    color: row.member === manage.chosen ? "#e4fffb" : "#c0dce8"
+                                    color: row.selectedRow ? "#e4fffb" : "#c0dce8"
                                 }
                                 Label {
-                                    text: manage.formatBytes(row.bytes)
+                                    text: row.isFolder
+                                        ? (row.fileCount + (row.fileCount === 1 ? " file · " : " files · ") + manage.formatBytes(row.bytes))
+                                        : manage.formatBytes(row.bytes)
                                     color: "#98b2bf"
                                     font.pixelSize: 12
                                 }
@@ -199,7 +283,7 @@ Popup {
                         anchors.centerIn: parent
                         visible: fileModel.count === 0
                         color: "#98b2bf"
-                        text: "No matching files."
+                        text: manage.showFolders ? "No matching folders." : "No matching files."
                     }
                 }
                 Label {
@@ -211,21 +295,22 @@ Popup {
                     text: "Showing first " + fileModel.count + " of " + manage.matchedTotal + " matches — type to narrow."
                 }
 
-                Section { text: "Selected file" }
+                Section { text: "Selected file or folder" }
                 Label {
                     objectName: "manageSelected"
                     Layout.fillWidth: true
                     wrapMode: Text.WrapAnywhere
                     textFormat: Text.PlainText
-                    color: manage.chosen >= 0 ? "#c0dce8" : "#98b2bf"
-                    text: manage.chosen >= 0 ? manage.chosenName
-                                             : "Select a file above to rename, duplicate, delete or copy it."
+                    color: manage.hasTarget ? "#c0dce8" : "#98b2bf"
+                    text: manage.hasFolder ? "Folder: " + manage.chosenFolder + "/"
+                        : manage.chosen >= 0 ? manage.targetName
+                        : "Select a file or folder above to rename, duplicate, delete or copy it."
                 }
                 ZuptField {
                     id: rename
                     objectName: "manageName"
                     Layout.fillWidth: true
-                    enabled: manage.chosen >= 0 && !manage.busy
+                    enabled: manage.hasTarget && !manage.busy
                     placeholderText: "New name or path inside the archive"
                     Accessible.name: "New name or path inside the archive"
                 }
@@ -236,20 +321,26 @@ Popup {
                         objectName: "manageRename"
                         text: "Rename"
                         enabled: rename.enabled && rename.text.length > 0
-                        onClicked: manage.run(manage.backend.editRename(manage.chosen, rename.text))
+                        onClicked: manage.run(manage.hasFolder
+                            ? manage.backend.editRenamePath(manage.chosenFolder, rename.text)
+                            : manage.backend.editRename(manage.chosen, rename.text))
                     }
                     ZuptButton {
                         objectName: "manageDuplicate"
                         text: "Duplicate"
                         enabled: rename.enabled && rename.text.length > 0
-                        onClicked: manage.run(manage.backend.editDuplicate(manage.chosen, rename.text))
+                        onClicked: manage.run(manage.hasFolder
+                            ? manage.backend.editDuplicatePath(manage.chosenFolder, rename.text)
+                            : manage.backend.editDuplicate(manage.chosen, rename.text))
                     }
                     ZuptButton {
                         objectName: "manageDelete"
                         text: "Delete"
                         accent: "#ff8a8a"
-                        enabled: manage.chosen >= 0 && !manage.busy
-                        onClicked: manage.run(manage.backend.editDelete(manage.chosen))
+                        enabled: manage.hasTarget && !manage.busy
+                        onClicked: manage.run(manage.hasFolder
+                            ? manage.backend.editDeletePath(manage.chosenFolder)
+                            : manage.backend.editDelete(manage.chosen))
                     }
                 }
                 PathPicker {
@@ -258,13 +349,15 @@ Popup {
                     backend: manage.backend
                     Layout.fillWidth: true
                     mode: "folder"
-                    label: "Copy the selected file to a folder"
+                    label: manage.hasFolder
+                        ? "Copy file out (select a file; use Extract for folders)"
+                        : "Copy the selected file to a folder"
                     placeholder: "Existing folder"
                 }
                 ZuptButton {
                     objectName: "manageExport"
                     text: "Copy file out"
-                    enabled: manage.chosen >= 0 && !manage.busy && exportFolder.text.length > 0
+                    enabled: !manage.hasFolder && manage.chosen >= 0 && !manage.busy && exportFolder.text.length > 0
                     onClicked: manage.run(manage.backend.exportMember(manage.chosen, exportFolder.text))
                 }
 
@@ -392,6 +485,23 @@ Popup {
                     Accessible.name: "Archive password"
                 }
                 Label {
+                    objectName: "manageLegacyNotice"
+                    Layout.fillWidth: true
+                    visible: manage.legacyKey
+                    wrapMode: Text.WordWrap
+                    color: "#ffd27a"
+                    text: "This archive was opened with a legacy ML-KEM-768 key. ZUPT recommends ML-KEM-1024: choose a new ML-KEM-1024 private key below and the new archive is encrypted and verified with it. Leave it empty to keep the legacy key and its ML-KEM-768 profile."
+                }
+                PathPicker {
+                    id: newKey
+                    objectName: "manageNewKey"
+                    backend: manage.backend
+                    Layout.fillWidth: true
+                    visible: manage.legacyKey
+                    label: "New ML-KEM-1024 private key for the new archive (recommended)"
+                    placeholder: "Private key generated in the Keys tab"
+                }
+                Label {
                     objectName: "manageStagingNote"
                     Layout.fillWidth: true
                     visible: manage.stagingBlocked
@@ -415,7 +525,8 @@ Popup {
                         enabled: !manage.busy && manage.backend.manageCount > 0 && output.text.length > 0
                                  && !manage.stagingBlocked && (!manage.stagingOnDisk || manage.diskConfirmed)
                                  && (!manage.needsPassword || password.text.length > 0)
-                        onClicked: manage.run(manage.backend.manageStart(output.text, password.text, manage.diskConfirmed))
+                        onClicked: manage.run(manage.backend.manageStart(output.text, password.text, manage.diskConfirmed,
+                                                                         manage.legacyKey ? newKey.text : ""))
                     }
                     ZuptButton {
                         objectName: "manageCancel"

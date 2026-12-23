@@ -203,6 +203,7 @@ fn exercise(kind: &str) {
         key,
         password: pass,
         caps: &cli.capabilities,
+        upgrade: None,
     };
     let mut steps = Vec::new();
     let count = rebuild_archive(
@@ -365,6 +366,7 @@ fn editing_a_legacy_ml_kem_768_recipient_archive_rebuilds_and_verifies() {
             key: Some(&private),
             password: None,
             caps: &cli.capabilities,
+            upgrade: None,
         };
         let count = rebuild_archive(
             &origin,
@@ -388,6 +390,69 @@ fn editing_a_legacy_ml_kem_768_recipient_archive_rebuilds_and_verifies() {
         )
         .unwrap();
         assert_eq!(fs::read(check.join("copy.bin")).unwrap(), binary());
+
+        // Recommended path: the new archive moves to a fresh ML-KEM-1024 key and
+        // is tested and compared with that key before it is saved.
+        let modern = scratch.join("modern.key");
+        let pair = operations::generate(
+            mode,
+            &modern,
+            Some(&scratch.join("modern_pub.key")),
+            &cli.capabilities,
+        )
+        .unwrap();
+        for command in pair.commands {
+            runner(&cli).run(Step::Extract, command, None).unwrap();
+        }
+        assert!(!operations::is_legacy_key(&modern), "new keys are ML-KEM-1024");
+        let upgraded = scratch.join("upgraded.zupt");
+        let moved = Source {
+            upgrade: Some(&modern),
+            ..origin
+        };
+        rebuild_archive(
+            &moved,
+            &upgraded,
+            &edits,
+            &catalog,
+            &parent,
+            &mut runner(&cli),
+            &mut |_| {},
+        )
+        .unwrap();
+        let fresh = scratch.join("check-new");
+        extract(&cli, &upgraded, &fresh, Protection::Recipient(mode), Some(&modern), None).unwrap();
+        assert_eq!(fs::read(fresh.join("copy.bin")).unwrap(), binary());
+        assert!(
+            extract(
+                &cli,
+                &upgraded,
+                &scratch.join("check-old"),
+                Protection::Recipient(mode),
+                Some(&private),
+                None
+            )
+            .is_err(),
+            "the legacy key must not open the upgraded archive"
+        );
+        // A legacy key is never accepted as the upgrade, and nothing is written.
+        let refused = scratch.join("refused.zupt");
+        let error = rebuild_archive(
+            &Source {
+                upgrade: Some(&private),
+                ..moved
+            },
+            &refused,
+            &edits,
+            &catalog,
+            &parent,
+            &mut runner(&cli),
+            &mut |_| {},
+        )
+        .unwrap_err();
+        assert!(error.contains("ML-KEM-1024"), "{error}");
+        assert!(!refused.exists());
+        assert_eq!(fs::read_dir(&parent).unwrap().count(), 0);
     }
 }
 

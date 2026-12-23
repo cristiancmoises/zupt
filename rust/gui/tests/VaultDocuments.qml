@@ -175,9 +175,9 @@ Main {
             if (backend.editAdd(outputDirectory + "/extra.txt", "extra/extra.txt") !== "") throw new Error("add refused");
             if (backend.manageCount !== 3 || backend.editResult() !== 9) throw new Error("pending changes");
             if (backend.editText(0) !== "Rename notes.txt to renamed/notes.txt") throw new Error("pending text");
-            const refused = backend.manageStart(documentDirectory + "/sample.zupt", "", true);
+            const refused = backend.manageStart(documentDirectory + "/sample.zupt", "", true, "");
             if (refused.indexOf("different file") < 0) throw new Error("original could be replaced: " + refused);
-            const started = backend.manageStart(outputDirectory + "/edited.zupt", "", true);
+            const started = backend.manageStart(outputDirectory + "/edited.zupt", "", true, "");
             if (started !== "") throw new Error("save refused: " + started);
             ++stage;
             break;
