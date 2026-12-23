@@ -71,35 +71,12 @@ impl Job {
         Self::start_with_timeout(executable, args, password, events, JOB_TIMEOUT)
     }
 
-    /// Start the CLI with `dir` as its working directory, so relative inputs
-    /// are stored under exactly the names they have inside `dir`.
-    pub fn start_in(
-        dir: PathBuf,
-        executable: PathBuf,
-        args: Vec<OsString>,
-        password: Option<Zeroizing<String>>,
-        events: mpsc::Sender<JobEvent>,
-    ) -> io::Result<Self> {
-        Self::start_inner(executable, args, password, events, JOB_TIMEOUT, Some(dir))
-    }
-
     pub(crate) fn start_with_timeout(
         executable: PathBuf,
         args: Vec<OsString>,
         password: Option<Zeroizing<String>>,
         events: mpsc::Sender<JobEvent>,
         timeout: Duration,
-    ) -> io::Result<Self> {
-        Self::start_inner(executable, args, password, events, timeout, None)
-    }
-
-    fn start_inner(
-        executable: PathBuf,
-        args: Vec<OsString>,
-        password: Option<Zeroizing<String>>,
-        events: mpsc::Sender<JobEvent>,
-        timeout: Duration,
-        dir: Option<PathBuf>,
     ) -> io::Result<Self> {
         let args = prepare_args(args, password.is_some())?;
         if let Some(secret) = password.as_ref() {
@@ -114,17 +91,7 @@ impl Job {
         let worker_shared = Arc::clone(&shared);
         let worker = thread::Builder::new()
             .name("zupt-gui-job".into())
-            .spawn(move || {
-                run_job(
-                    executable,
-                    args,
-                    password,
-                    events,
-                    worker_shared,
-                    timeout,
-                    dir,
-                )
-            })?;
+            .spawn(move || run_job(executable, args, password, events, worker_shared, timeout))?;
 
         let watchdog_shared = Arc::clone(&shared);
         let watchdog = match thread::Builder::new()
@@ -343,17 +310,8 @@ fn run_job(
     events: mpsc::Sender<JobEvent>,
     shared: Arc<Shared>,
     timeout: Duration,
-    dir: Option<PathBuf>,
 ) {
-    let result = run_child(
-        &executable,
-        &args,
-        &mut password,
-        &events,
-        &shared,
-        timeout,
-        dir.as_deref(),
-    );
+    let result = run_child(&executable, &args, &mut password, &events, &shared, timeout);
     password.take();
     shared.finished.store(true, Ordering::Release);
     let (code, error) = match result {
@@ -370,7 +328,6 @@ fn run_child(
     events: &mpsc::Sender<JobEvent>,
     shared: &Arc<Shared>,
     timeout: Duration,
-    dir: Option<&std::path::Path>,
 ) -> Result<i32, (i32, String)> {
     let name = executable
         .file_name()
@@ -389,9 +346,6 @@ fn run_child(
         command.creation_flags(CREATE_NO_WINDOW);
     }
     command.args(args);
-    if let Some(dir) = dir {
-        command.current_dir(dir);
-    }
     command.stdin(if password.is_some() {
         Stdio::piped()
     } else {

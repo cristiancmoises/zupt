@@ -306,43 +306,11 @@ comentários; Excel 97-2003 (BIFF8) sem estilos; PowerPoint com o texto dos
 slides, sem mestres nem notas. Arquivos do Excel 5/95, protegidos por senha
 e `.xls` que na verdade são HTML ou texto simples são recusados.
 
-**Gestão de arquivos.** Com o cofre aberto, **Manage…** lista e filtra os
-arquivos do cofre (até 200 correspondências exibidas por vez) para você
-selecionar qualquer item — mesmo sem abrir prévia — e renomear, duplicar,
-apagar ou copiar para uma pasta, além de adicionar arquivos ou pastas inteiras.
-Na aba **Folders**, você também pode selecionar pastas inteiras para renomear,
-duplicar ou apagar de uma vez.
-Renomear e duplicar aceitam um caminho como `relatorios/2026/resumo.txt`.
-Renomeações, duplicações, exclusões e adições entram em **Pending changes**;
-nada é gravado até você escolher **Save new archive**. O resultado é sempre um
-arquivo novo: o original nunca é modificado nem substituído, e um arquivo
-existente nunca é sobrescrito.
-
-O CLI não edita um arquivo no lugar. Por isso, ao salvar, a GUI extrai o
-arquivo para uma pasta temporária privada (modo 0700), aplica as mudanças
-nela, comprime o resultado com a mesma senha ou chave, testa, extrai de novo
-e compara cada byte com os arquivos editados. Só então o arquivo novo aparece
-com o nome final; em caso de falha ou cancelamento nada permanece. O texto
-claro temporário fica no diretório de execução do usuário quando há espaço
-(normalmente em memória). Caso contrário, a janela pergunta antes de gravá-lo
-ao lado do arquivo novo e avisa que dados apagados podem continuar
-recuperáveis em alguns armazenamentos. É preciso ter espaço livre para duas
-vezes o conteúdo extraído.
-
-O padrão do ZUPT é ML-KEM-1024: chaves novas sempre o usam. Um arquivo
-aberto com uma chave antiga ML-KEM-768 continua editável e, por padrão, o
-arquivo novo mantém essa chave e o perfil ML-KEM-768. A janela avisa e
-recomenda escolher uma nova chave privada ML-KEM-1024 (gerada na aba Keys):
-o arquivo novo passa a ser cifrado para ela e é testado e comparado com ela
-antes de ser salvo. Uma chave antiga nunca é aceita como essa chave nova.
-
-O arquivo novo usa a compressão padrão; codec, nível e opções originais não
-são herdados. As listagens não mostram datas nem permissões e a extração
-desta versão grava os arquivos com a hora atual e permissões privadas, então
-datas e modos não são preservados. Arquivos com senha pedem a senha de novo.
-Links não podem ser guardados, pastas vazias não são mantidas, e **Copy file
-out** trata qualquer arquivo de 0 bytes até 512 MiB (inclusive arquivos sem
-prévia e vazios); use **Extract** para os maiores.
+**O cofre apenas lê.** Ele nunca altera o arquivo nem grava os arquivos que
+mostra. Para renomear, apagar, adicionar ou copiar arquivos, use **Extract**,
+altere os arquivos extraídos e compacte-os em um arquivo novo. O ZUPT não edita
+um arquivo no lugar: isso exigiria decifrar tudo em disco a cada mudança,
+arriscando a única cópia e perdendo datas e permissões dos arquivos.
 
 Cada página exibe até 12 itens. Imagens acima de 16 MiB aparecem sem
 miniatura automática. A visualização individual aceita até 512 MiB por

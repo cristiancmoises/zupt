@@ -38,7 +38,7 @@ desktop em Qt são implementados em Rust.
   do X25519 usam assembly verificado pelo Jasmin.
 - **Aplicativo de desktop e cofre de mídia.** Interface em Rust/Qt Quick,
   com um cofre para ver fotos, vídeos, áudio, PDFs, documentos Office e texto
-  UTF-8 dentro de arquivos criptografados e gerenciar arquivos com segurança.
+  UTF-8 dentro de arquivos criptografados.
 - **Compilação offline.** As dependências acompanham o código-fonte e o
   Cargo usa `--locked --offline`.
 
@@ -114,8 +114,7 @@ no [guia da GUI](gui/README.md).
 criptografado, informe a senha ou selecione a chave privada correspondente e
 clique em **Open vault**. Navegue por fotos, GIFs e WebPs animados, assista a
 vídeos, ouça áudio e leia PDFs, documentos Office (DOCX, XLSX, PPTX, DOC, XLS, PPT, ODF, RTF) e texto UTF-8 na própria janela. **Lock vault**, Esc, minimizar ou fechar a janela
-encerra a sessão. **Manage…** renomeia, duplica, apaga, adiciona e copia
-arquivos, sempre em um arquivo novo e testado; o original nunca é alterado. Veja os
+encerra a sessão. Veja os
 [formatos, limites de memória e requisitos do Qt](docs/GUIA_USUARIO.pt-BR.md#cofre-de-mídia).
 
 ![Galeria do cofre do ZUPT-GUI com miniaturas JPEG, PNG, BMP, GIF e WebP, vídeos e um arquivo comum](docs/images/vault-gallery.png)

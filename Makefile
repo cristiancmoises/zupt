@@ -532,9 +532,6 @@ check-gui: gui
 	$(Q)ZUPT_BIN="$(CURDIR)/$(TARGET)" $(CARGO) test --locked --offline $(RUST_TARGET_FLAG) --jobs $(RUST_BUILD_JOBS) \
 		--manifest-path rust/gui/Cargo.toml --target-dir "$(RUST_TARGET_DIR)" --features desktop \
 		--test cli_workflows -- --ignored --test-threads=1
-	$(Q)ZUPT_BIN="$(CURDIR)/$(TARGET)" $(CARGO) test --locked --offline $(RUST_TARGET_FLAG) --jobs $(RUST_BUILD_JOBS) \
-		--manifest-path rust/gui/Cargo.toml --target-dir "$(RUST_TARGET_DIR)" --features desktop \
-		--test manage_cli -- --ignored --test-threads=1
 	$(Q)QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QT_QPA_PLATFORMTHEME= \
 		$(QMLTESTRUNNER) -input rust/gui/tests/qml
 	$(Q)QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QT_QPA_PLATFORMTHEME= \

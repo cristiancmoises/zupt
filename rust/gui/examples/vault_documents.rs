@@ -44,12 +44,6 @@ fn main() {
     for name in ["sample.zupt", "private.key", "wrong.key"] {
         std::fs::copy(fixture.join(name), isolated.join(name)).unwrap();
     }
-    // Files the managed edits may legitimately create live apart from the
-    // isolated viewer directory, which must stay untouched.
-    let outputs = output.join("outputs");
-    std::fs::create_dir(&outputs).unwrap();
-    std::fs::create_dir(outputs.join("copied")).unwrap();
-    std::fs::write(outputs.join("extra.txt"), b"extra").unwrap();
     std::env::set_current_dir(&isolated).unwrap();
     let probe = QObjectBox::new(ResultProbe::default());
     let backend = QObjectBox::new(qt_adapter::Backend::new(
@@ -65,10 +59,6 @@ fn main() {
     engine.set_property(
         "documentDirectory".into(),
         QString::from(isolated.to_str().unwrap()).into(),
-    );
-    engine.set_property(
-        "outputDirectory".into(),
-        QString::from(outputs.to_str().unwrap()).into(),
     );
     engine.load_data_as(
         include_str!("../tests/VaultDocuments.qml").into(),
@@ -99,26 +89,10 @@ fn main() {
         3,
         "unexpected extracted files"
     );
-    let listing = |dir: &PathBuf| {
-        let mut names: Vec<String> = std::fs::read_dir(dir)
-            .unwrap()
-            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-            .collect();
-        names.sort();
-        names
-    };
-    assert_eq!(listing(&output), ["isolated", "outputs"], "unexpected output files");
-    // The edited archive, the copied member and the added source: no partial
-    // archive and no temporary plaintext folder survive.
     assert_eq!(
-        listing(&outputs),
-        ["copied", "edited.zupt", "extra.txt"],
-        "unexpected managed files"
-    );
-    assert_eq!(listing(&outputs.join("copied")), ["notes.txt"]);
-    assert_eq!(
-        std::fs::read(outputs.join("copied/notes.txt")).unwrap(),
-        "<b>a\u{e7}\u{e3}o</b>\nSynthetic document\n".as_bytes()
+        std::fs::read_dir(&output).unwrap().count(),
+        1,
+        "unexpected output files"
     );
     println!("native document workflow: passed; no extracted files");
 }

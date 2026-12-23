@@ -20,12 +20,10 @@ APPLICATION = (
     "src/launch.rs",
     "src/lib.rs",
     "src/main.rs",
-    "src/manage.rs",
     "src/office.rs",
     "src/office_legacy.rs",
     "src/operations.rs",
     "src/qt_adapter.rs",
-    "src/qt_manage.rs",
     "src/qt_platform.rs",
     "src/ui.rs",
     "src/vault.rs",
@@ -38,7 +36,6 @@ APPLICATION = (
     "tests/legacy.rs",
     "tests/legacy_fixtures.rs",
     "tests/legacy-fixtures.py",
-    "tests/manage_cli.rs",
     "tests/office.rs",
     "tests/office_fixtures.rs",
     "tests/office-fixtures.py",
@@ -56,7 +53,6 @@ APPLICATION = (
     "ui/ZuptButton.qml",
     "ui/ZuptField.qml",
     "ui/Vault.qml",
-    "ui/VaultManage.qml",
     "ui/VaultVideo.qml",
 )
 

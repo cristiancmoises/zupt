@@ -89,7 +89,7 @@ Popup {
     }
 
     function loadNext() {
-        if (pending || !unlocked || manageDialog.opened)
+        if (pending || !unlocked)
             return;
         if (selected >= 0) {
             if (waitingForDetail) {
@@ -154,7 +154,6 @@ Popup {
         }
     }
     onAboutToHide: {
-        manageDialog.close();
         backend.lockVault();
         selected = -1;
         pending = false;
@@ -218,12 +217,6 @@ Popup {
         }
     }
 
-    VaultManage {
-        id: manageDialog
-        backend: vault.backend
-        selected: vault.selected
-    }
-
     ListModel { id: tiles }
 
     contentItem: ColumnLayout {
@@ -253,12 +246,6 @@ Popup {
                 text: vault.selected >= 0 ? (vault.selected + 1) + " / " + vault.total
                                           : vault.total + (vault.total === 1 ? " file" : " files")
                 color: "#a0bac6"
-            }
-            ZuptButton {
-                objectName: "vaultManageButton"
-                visible: vault.unlocked
-                text: "Manage…"
-                onClicked: manageDialog.open()
             }
             ZuptButton {
                 id: lockButton

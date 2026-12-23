@@ -292,40 +292,11 @@ cells without styles, and PowerPoint slide text without masters or notes.
 Excel 5/95 files, files protected with a password, and `.xls` files that are
 really HTML or plain text are refused.
 
-**Managing files.** With the vault open, **Manage…** lists and filters the
-vault entries (showing up to 200 matches at a time) so you can select any file
-— even without opening a preview — to rename, duplicate, delete or copy it to
-a folder, as well as add files or whole folders. Switch to **Folders** to
-select whole directories to rename, duplicate or delete at once. Rename and duplicate accept a
-path such as `reports/2026/summary.txt`. Renames, duplicates, deletions and
-additions are queued under **Pending changes**; nothing is written until you
-choose **Save new archive**. The result is always a new archive: the original
-is never modified or replaced, and an existing file is never overwritten.
-
-The CLI cannot edit an archive in place, so saving extracts the archive into a
-private temporary folder (mode 0700), applies the changes there, compresses
-the result with the same password or key, tests it, extracts it again and
-compares every byte with the edited files. Only then does the new archive
-appear under its final name; on any failure or cancellation nothing is left
-behind. The temporary plaintext lives in the per-user runtime directory when
-it has room (normally memory). Otherwise the dialog asks before writing it
-next to the new archive, and warns that deleted data can remain recoverable on
-some storage. You need free space for the extracted files twice over.
-
-ZUPT keeps ML-KEM-1024 as its standard: new keys always use it. An archive
-opened with a legacy ML-KEM-768 key can still be edited, and by default the new
-archive keeps that key and its ML-KEM-768 profile. The dialog warns about it and
-recommends choosing a new ML-KEM-1024 private key (generated in the Keys tab):
-the new archive is then encrypted to it and tested and compared with it before
-it is saved. A legacy key is never accepted as that new key.
-
-The new archive uses default compression; the original codec, level and
-options are not carried over. Archive listings show no dates or permissions
-and extraction in this version restores files with the current time and
-private permissions, so file dates and modes are not preserved. A password
-archive needs its password again. Links cannot be stored, empty folders are
-not kept, and **Copy file out** handles any file up to 512 MiB (including
-empty and non-previewable files); use **Extract** for larger files.
+**The vault only reads.** It never changes the archive and never writes the
+files it shows. To rename, delete, add or copy files, use **Extract**, change
+the extracted files, and compress them into a new archive. ZUPT cannot edit an
+archive in place: doing it would mean decrypting everything to disk for each
+change, risking the only copy and losing file dates and permissions.
 
 Each gallery page holds up to 12 items. Images above 16 MiB skip automatic
 thumbnails. Open individual media up to 512 MiB. Larger entries stay listed.

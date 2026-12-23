@@ -31,49 +31,7 @@ TestCase {
         property int vaultCount: 0
         property bool vaultReady: false
         property string vaultError: ""
-        property bool vaultNeedsPassword: false
-        property bool vaultLegacyKey: false
-        property bool manageBusy: false
-        property string manageStep: ""
-        property int manageProgress: 0
-        property string manageMessage: ""
-        property bool manageSuccess: false
-        property int manageCount: 0
-        property var edits: []
-        property string stagingAnswer: ""
-        property string nextRefusal: ""
-        signal manageChanged()
         signal vaultMedia(int index, bool thumbnail, bool success)
-
-        function queue(text, args) {
-            record("edit", [text].concat(args));
-            if (nextRefusal !== "") {
-                const refusal = nextRefusal;
-                nextRefusal = "";
-                return refusal;
-            }
-            edits = edits.concat([text]);
-            manageCount = edits.length;
-            return "";
-        }
-        function editDelete(index) { return queue("Delete " + vaultName(index), [index]); }
-        function editRename(index, to) { return queue("Rename " + vaultName(index) + " to " + to, [index, to]); }
-        function editDuplicate(index, to) { return queue("Duplicate " + vaultName(index) + " as " + to, [index, to]); }
-        function editDeletePath(name) { return queue("Delete " + name, [name]); }
-        function editRenamePath(from, to) { return queue("Rename " + from + " to " + to, [from, to]); }
-        function editDuplicatePath(from, to) { return queue("Duplicate " + from + " as " + to, [from, to]); }
-        function editAdd(source, to) { return queue("Add " + source, [source, to]); }
-        function editUndo() { edits = edits.slice(0, -1); manageCount = edits.length; record("editUndo", []); }
-        function editClear() { edits = []; manageCount = 0; record("editClear", []); }
-        function editText(index) { return edits[index] || ""; }
-        function editResult() { return 13 + edits.length; }
-        function manageStaging(output) { return stagingAnswer; }
-        function manageStart(output, password, allowDisk, newKey) {
-            record("manageStart", [output, password.length, allowDisk, newKey]);
-            return "";
-        }
-        function manageCancel() { record("manageCancel", []); }
-        function exportMember(index, folder) { record("exportMember", [index, folder]); return ""; }
 
         function openVault(archive, mode, key, password) {
             record("openVault", [archive, mode, key, password.length]);
@@ -88,12 +46,7 @@ TestCase {
         }
 
         property string previewName: ""
-        property var customNames: []
-        function vaultName(index) {
-            if (customNames.length > 0 && index >= 0 && index < customNames.length)
-                return customNames[index];
-            return previewName || "<b>fixture</b>-" + index + ".jpg";
-        }
+        function vaultName(index) { return previewName || "<b>fixture</b>-" + index + ".jpg"; }
         property string previewKind: "jpeg"
         property real previewSize: 18000000
         function vaultKind(index) { return previewKind; }
@@ -189,14 +142,6 @@ TestCase {
         var result = findChild(appWindow, name);
         verify(result !== null, "Missing QML object: " + name);
         return result;
-    }
-
-    function lastCall(name) {
-        for (var i = fakeBackend.calls.length - 1; i >= 0; --i) {
-            if (fakeBackend.calls[i].name === name)
-                return fakeBackend.calls[i];
-        }
-        return null;
     }
 
     function called(name) {
@@ -575,211 +520,6 @@ TestCase {
         }
         compare(vault.documentPages, 0);
         compare(findChild(vault.contentItem, "vaultImage").source.toString(), "");
-    }
-
-    function test_vault_manage_queues_changes_and_saves_a_new_archive() {
-        control("mainTabBar").currentIndex = 2;
-        control("extractArchivePath").text = "/tmp/archive.zupt";
-        control("extractPrivateKey").text = "";
-        control("extractPassword").text = "fixture";
-        control("openVaultButton").clicked();
-        const vault = control("vaultDialog");
-        try {
-            tryCompare(vault, "opened", true);
-            const manage = findChild(vault, "vaultManage");
-            verify(manage !== null, "Missing the manage dialog");
-            const part = function(name) {
-                const item = findChild(manage.contentItem, name);
-                verify(item !== null, "Missing manage control " + name);
-                return item;
-            };
-            findChild(vault.contentItem, "vaultManageButton").clicked();
-            tryCompare(manage, "opened", true);
-
-            // Nothing is selected: file actions are off and nothing is queued.
-            verify(!part("manageRename").enabled);
-            verify(!part("manageDelete").enabled);
-            verify(!part("manageExport").enabled);
-            compare(part("managePendingTitle").text, "Pending changes (0)");
-            verify(!part("manageSave").enabled, "no changes and no output yet");
-
-            // Files (including ones beyond page 1) can be filtered and selected
-            // directly inside the manage dialog without opening a preview.
-            part("manageFilter").text = "-12.";
-            const fileList = part("manageFileList");
-            tryCompare(fileList, "count", 1);
-            fileList.forceLayout();
-            const row12 = fileList.itemAtIndex(0);
-            verify(row12 !== null, "Missing row for file 12");
-            compare(row12.objectName, "manageFileRow12");
-            row12.clicked();
-            tryCompare(manage, "chosen", 12);
-            compare(part("manageName").text, fakeBackend.vaultName(12));
-            part("manageFilter").text = "";
-            tryCompare(fileList, "count", 13);
-
-            vault.choose(2);
-            tryVerify(function() { return part("manageName").enabled; });
-            compare(part("manageName").text, fakeBackend.vaultName(2));
-            part("manageName").text = "renamed.txt";
-            part("manageRename").clicked();
-            part("manageDelete").clicked();
-            compare(fakeBackend.manageCount, 2);
-            compare(part("managePendingTitle").text, "Pending changes (2)");
-            compare(part("managePending0").text, "1.  Rename " + fakeBackend.vaultName(2) + " to renamed.txt");
-            compare(part("managePending1").text, "2.  Delete " + fakeBackend.vaultName(2));
-
-            // A refused change is explained and not queued.
-            fakeBackend.nextRefusal = "renamed.txt already exists.";
-            part("manageDuplicate").clicked();
-            compare(part("manageResult").text, "renamed.txt already exists.");
-            compare(fakeBackend.manageCount, 2);
-
-            part("manageAddFile").text = "/tmp/new file.txt";
-            part("manageAddName").text = "added/new file.txt";
-            part("manageAddFileButton").clicked();
-            compare(lastCall("edit").args[0], "Add /tmp/new file.txt");
-            compare(fakeBackend.manageCount, 3);
-            compare(part("manageAddFile").text, "");
-            compare(part("manageAddName").text, "");
-            part("manageUndo").clicked();
-            compare(part("manageResult").text, "");
-            compare(fakeBackend.manageCount, 2);
-
-            part("manageExportFolder").text = "/tmp";
-            part("manageExport").clicked();
-            compare(called("exportMember").args[1], "/tmp");
-
-            // Saving needs an output path, a disk confirmation when the
-            // temporary copy cannot stay in memory, and the password when the
-            // archive has one.
-            verify(!part("manageSave").enabled);
-            part("manageOutput").text = "/tmp/edited.zupt";
-            tryVerify(function() { return part("manageSave").enabled; });
-            fakeBackend.stagingAnswer = "disk:/tmp";
-            tryVerify(function() { return !part("manageSave").enabled; });
-            verify(part("manageDisk").visible);
-            // toggle() does not emit toggled(), which is what a click does.
-            part("manageDisk").checked = true;
-            part("manageDisk").toggled();
-            tryVerify(function() { return manage.diskConfirmed && part("manageSave").enabled; });
-            fakeBackend.vaultNeedsPassword = true;
-            tryVerify(function() { return !part("manageSave").enabled; });
-            part("managePassword").text = "secret";
-            tryVerify(function() { return part("manageSave").enabled; });
-            fakeBackend.stagingAnswer = "Not enough free space: about 900 MiB are needed for the temporary copy.";
-            tryVerify(function() { return !part("manageSave").enabled; });
-            verify(part("manageStagingNote").visible);
-            fakeBackend.stagingAnswer = "disk:/tmp";
-            tryVerify(function() { return part("manageSave").enabled; });
-            part("manageSave").clicked();
-            compare(called("manageStart").args, ["/tmp/edited.zupt", 6, true, ""]);
-            verify(!part("manageLegacyNotice").visible, "no legacy notice for current keys");
-
-            // A legacy ML-KEM-768 key: warn and offer an ML-KEM-1024 key, which
-            // is passed on; without one the legacy key stays usable.
-            fakeBackend.vaultLegacyKey = true;
-            tryVerify(function() { return part("manageLegacyNotice").visible && part("manageNewKey").visible; });
-            verify(part("manageLegacyNotice").text.indexOf("ML-KEM-1024") >= 0);
-            part("manageSave").clicked();
-            compare(lastCall("manageStart").args, ["/tmp/edited.zupt", 6, true, ""]);
-            part("manageNewKey").text = "/keys/new-1024.key";
-            part("manageSave").clicked();
-            compare(lastCall("manageStart").args, ["/tmp/edited.zupt", 6, true, "/keys/new-1024.key"]);
-            fakeBackend.vaultLegacyKey = false;
-
-            // While a save runs nothing else can change and the dialog stays.
-            fakeBackend.manageBusy = true;
-            tryVerify(function() { return !part("manageClose").enabled && part("manageCancel").visible; });
-            part("manageCancel").clicked();
-            verify(called("manageCancel") !== null);
-            fakeBackend.manageSuccess = true;
-            fakeBackend.manageBusy = false;
-            tryCompare(part("managePassword"), "text", "");
-            part("manageClear").clicked();
-            compare(fakeBackend.manageCount, 0);
-
-            // Closing the dialog forgets the typed password and confirmation.
-            part("manageClose").clicked();
-            tryCompare(manage, "visible", false);
-            compare(manage.diskConfirmed, false);
-            compare(part("managePassword").text, "");
-        } finally {
-            fakeBackend.vaultNeedsPassword = false;
-            fakeBackend.vaultLegacyKey = false;
-            fakeBackend.stagingAnswer = "";
-            fakeBackend.manageBusy = false;
-            fakeBackend.manageSuccess = false;
-            fakeBackend.edits = [];
-            fakeBackend.manageCount = 0;
-            vault.close();
-        }
-    }
-
-    function test_vault_manage_folder_operations() {
-        const vault = control("vaultDialog");
-        fakeBackend.customNames = ["docs/a.txt", "docs/sub/b.bin", "docs/sub/c.bin", "root.txt"];
-        fakeBackend.openVault("/tmp/folders.zupt", -1, "", "fixture");
-        fakeBackend.vaultCount = 4;
-        vault.open();
-        try {
-            tryCompare(vault, "opened", true);
-            const manage = findChild(vault, "vaultManage");
-            const part = function(name) {
-                const item = findChild(manage.contentItem, name);
-                verify(item !== null, "Missing manage control " + name);
-                return item;
-            };
-            findChild(vault.contentItem, "vaultManageButton").clicked();
-            tryCompare(manage, "opened", true);
-
-            const fileList = part("manageFileList");
-            tryCompare(fileList, "count", 4);
-            part("manageFoldersMode").clicked();
-            tryCompare(fileList, "count", 2);
-            fileList.forceLayout();
-
-            const docsRow = fileList.itemAtIndex(0);
-            const subRow = fileList.itemAtIndex(1);
-            verify(docsRow !== null && subRow !== null, "Missing folder rows");
-            compare(docsRow.objectName, "manageFolderRowdocs");
-            compare(subRow.objectName, "manageFolderRowdocs/sub");
-
-            // Selecting a folder enables rename/duplicate/delete and disables single-file export.
-            part("manageExportFolder").text = "/tmp";
-            subRow.clicked();
-            tryCompare(manage, "chosenFolder", "docs/sub");
-            compare(manage.chosen, -1);
-            verify(part("manageRename").enabled);
-            verify(part("manageDuplicate").enabled);
-            verify(part("manageDelete").enabled);
-            verify(!part("manageExport").enabled);
-            compare(part("manageName").text, "docs/sub");
-
-            part("manageName").text = "archive/sub";
-            part("manageRename").clicked();
-            part("manageName").text = "copy/sub";
-            part("manageDuplicate").clicked();
-            part("manageDelete").clicked();
-            compare(fakeBackend.manageCount, 3);
-            compare(part("managePending0").text, "1.  Rename docs/sub to archive/sub");
-            compare(part("managePending1").text, "2.  Duplicate docs/sub as copy/sub");
-            compare(part("managePending2").text, "3.  Delete docs/sub");
-
-            // Filtering folders narrows the list.
-            part("manageFilter").text = "sub";
-            tryCompare(fileList, "count", 1);
-
-            part("manageClose").clicked();
-            tryCompare(manage, "visible", false);
-            compare(manage.showFolders, false);
-            compare(manage.chosenFolder, "");
-        } finally {
-            fakeBackend.customNames = [];
-            fakeBackend.edits = [];
-            fakeBackend.manageCount = 0;
-            vault.close();
-        }
     }
 
     function test_vault_locks_on_escape() {

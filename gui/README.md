@@ -65,8 +65,7 @@ Qt PDF and Qt Multimedia enabled. The fixture generator creates temporary
 hybrid-recipient keys and an encrypted archive, then tests, extracts and
 compares it before the GUI run. The native driver opens the actual window,
 backend and CLI; it checks wrong-key rejection, literal UTF-8 text, Word and
-spreadsheet documents, queued edits saved to a new archive, copying a member
-out, PDF navigation, audio playback controls, invalid documents and locking. It also
+spreadsheet documents, PDF navigation, audio playback controls, invalid documents and locking. It also
 checks that the viewer leaves no extracted files in its isolated directory.
 
 ```sh

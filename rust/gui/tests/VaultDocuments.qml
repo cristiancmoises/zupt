@@ -34,20 +34,6 @@ Main {
         }
         throw new Error("missing synthetic member");
     }
-    function indexOf(name) {
-        for (let i = 0; i < backend.vaultCount; ++i) {
-            if (backend.vaultName(i) === name)
-                return i;
-        }
-        throw new Error("missing synthetic member " + name);
-    }
-    function hasMember(name) {
-        for (let i = 0; i < backend.vaultCount; ++i) {
-            if (backend.vaultName(i) === name)
-                return true;
-        }
-        return false;
-    }
     function settled() { return !mediaVault.pending && !mediaVault.waitingForDetail; }
     function open(key) {
         backend.openVault(documentDirectory + "/sample.zupt", -1,
@@ -162,65 +148,10 @@ Main {
             choose("oversized.txt");
             if (mediaVault.detailError.indexOf("4 MiB") < 0 || mediaVault.waitingForDetail) throw new Error("text limit");
             console.log("PASS invalid documents and oversized text rejected");
-            ++stage;
-            break;
-        case 15: {
-            // Queue edits, then write them to a NEW archive.
-            if (!settled()) return;
-            const notes = indexOf("notes.txt");
-            if (backend.editRename(notes, "renamed/notes.txt") !== "") throw new Error("rename refused");
-            if (backend.editRename(notes, "invalid.txt") === "") throw new Error("collision accepted");
-            if (backend.editRename(notes, "../escape.txt") === "") throw new Error("escaping name accepted");
-            if (backend.editDelete(indexOf("broken.pdf")) !== "") throw new Error("delete refused");
-            if (backend.editAdd(outputDirectory + "/extra.txt", "extra/extra.txt") !== "") throw new Error("add refused");
-            if (backend.manageCount !== 3 || backend.editResult() !== 9) throw new Error("pending changes");
-            if (backend.editText(0) !== "Rename notes.txt to renamed/notes.txt") throw new Error("pending text");
-            const refused = backend.manageStart(documentDirectory + "/sample.zupt", "", true, "");
-            if (refused.indexOf("different file") < 0) throw new Error("original could be replaced: " + refused);
-            const started = backend.manageStart(outputDirectory + "/edited.zupt", "", true, "");
-            if (started !== "") throw new Error("save refused: " + started);
-            ++stage;
-            break;
-        }
-        case 16:
-            if (backend.manageBusy) return;
-            if (!backend.manageSuccess) throw new Error("save failed: " + backend.manageMessage);
-            if (backend.manageCount !== 0) throw new Error("queue kept after saving");
-            console.log("PASS edits saved as a new tested and compared archive");
-            if (backend.exportMember(indexOf("notes.txt"), outputDirectory + "/copied") !== "")
-                throw new Error("export refused");
-            ++stage;
-            break;
-        case 17:
-            if (backend.manageMessage.indexOf("Copied to") !== 0) return;
-            if (!backend.manageSuccess) throw new Error("copy failed: " + backend.manageMessage);
-            if (backend.exportMember(indexOf("notes.txt"), outputDirectory + "/copied") === "")
-                throw new Error("existing file overwritten");
-            console.log("PASS member copied out without overwriting");
             mediaVault.close();
             ++stage;
             break;
-        case 18:
-            mediaVault.open();
-            backend.openVault(outputDirectory + "/edited.zupt", -1, documentDirectory + "/private.key", "");
-            ++stage;
-            break;
-        case 19:
-            if (!backend.vaultReady || !mediaVault.unlocked) return;
-            if (backend.vaultCount !== 9 || !hasMember("renamed/notes.txt") || !hasMember("extra/extra.txt")
-                    || hasMember("notes.txt") || hasMember("broken.pdf") || !hasMember("sample.pdf"))
-                throw new Error("edited catalog");
-            choose("renamed/notes.txt");
-            ++stage;
-            break;
-        case 20:
-            if (!settled()) return;
-            if (mediaVault.detailError || item("vaultText").text !== expectedText) throw new Error("renamed text");
-            console.log("PASS edited archive opens with the renamed and added files");
-            mediaVault.close();
-            ++stage;
-            break;
-        case 21:
+        case 15:
             if (backend.vaultReady || backend.vaultCount !== 0 || backend.mediaText() !== ""
                     || backend.mediaPages() !== 0 || mediaVault.imageReady || mediaVault.playing
                     || item("vaultText").text !== "") throw new Error("lock retained preview");

@@ -53,12 +53,6 @@ impl Member {
         let image = matches!(kind, "jpeg" | "png" | "gif" | "webp" | "bmp");
         (1..=limit).contains(&self.size) && kind != "file" && (image || !thumbnail)
     }
-
-    /// Any member up to `MAX_FILE` (including empty and non-previewable files)
-    /// can be copied out through the private vault pipe.
-    pub fn exportable(&self) -> bool {
-        self.size <= MAX_FILE
-    }
 }
 
 /// Keep playlists and text containers away from the video backend. The
@@ -96,12 +90,6 @@ pub fn text_document(bytes: &[u8]) -> Option<&str> {
 pub enum Event {
     Opened(Arc<Vec<Member>>),
     Media(usize, bool, Zeroizing<Vec<u8>>),
-    Export(usize, Zeroizing<Vec<u8>>),
-}
-
-enum Request {
-    Preview { index: usize, thumbnail: bool },
-    Export { index: usize },
 }
 
 #[derive(Default)]
@@ -121,7 +109,7 @@ impl Control {
 
 pub struct Session {
     control: Arc<Control>,
-    requests: mpsc::SyncSender<Request>,
+    requests: mpsc::SyncSender<(usize, bool)>,
     events: mpsc::Receiver<Event>,
 }
 
@@ -157,13 +145,7 @@ impl Session {
     }
 
     pub fn request(&self, index: usize, thumbnail: bool) -> bool {
-        self.requests
-            .try_send(Request::Preview { index, thumbnail })
-            .is_ok()
-    }
-
-    pub fn export(&self, index: usize) -> bool {
-        self.requests.try_send(Request::Export { index }).is_ok()
+        self.requests.try_send((index, thumbnail)).is_ok()
     }
 
     pub fn poll(&self) -> Result<Event, mpsc::TryRecvError> {
@@ -231,7 +213,7 @@ fn serve(
     path: &Path,
     auth: ReadCredentials,
     control: &Control,
-    requests: mpsc::Receiver<Request>,
+    requests: mpsc::Receiver<(usize, bool)>,
     events: mpsc::SyncSender<Event>,
 ) -> io::Result<()> {
     let info = operations::info(path).map_err(io::Error::other)?;
@@ -277,29 +259,16 @@ fn serve(
     if events.send(Event::Opened(members.clone())).is_err() {
         return Ok(());
     }
-    while let Ok(request) = requests.recv() {
-        let (index, thumbnail, is_export) = match request {
-            Request::Preview { index, thumbnail } => (index, thumbnail, false),
-            Request::Export { index } => (index, false, true),
-        };
+    while let Ok((index, thumbnail)) = requests.recv() {
         let entry = members
             .get(index)
             .ok_or_else(|| io::Error::other("Unknown vault entry"))?;
-        if is_export {
-            if !entry.exportable() {
-                return Err(io::Error::other("Vault file exceeds export limit"));
-            }
-        } else if !entry.previewable(thumbnail) {
+        if !entry.previewable(thumbnail) {
             return Err(io::Error::other("Unavailable vault preview"));
         }
         input.write_all(&(index as u32).to_le_bytes())?;
         let data = payload(&mut output, entry.size)?;
-        let event = if is_export {
-            Event::Export(index, data)
-        } else {
-            Event::Media(index, thumbnail, data)
-        };
-        if events.send(event).is_err() {
+        if events.send(Event::Media(index, thumbnail, data)).is_err() {
             break;
         }
     }
@@ -378,26 +347,5 @@ mod tests {
         assert_eq!(text_document("ação\n".as_bytes()), Some("ação\n"));
         assert_eq!(text_document(b"a\0b"), None);
         assert_eq!(text_document(b"\xff\xfe"), None);
-    }
-
-    #[test]
-    fn non_previewable_and_empty_members_remain_exportable() {
-        let cases = [
-            ("archive.zip", 1024, false, true),
-            ("empty.bin", 0, false, true),
-            ("huge.txt", MAX_TEXT + 1, false, true),
-            ("max.bin", MAX_FILE, false, true),
-            ("too_big.bin", MAX_FILE + 1, false, false),
-        ];
-        for (name, size, previewable, exportable) in cases {
-            let member = Member {
-                name: Zeroizing::new(name.to_owned()),
-                size,
-            };
-            assert_eq!(member.previewable(false), previewable, "{name}");
-            assert_eq!(member.exportable(), exportable, "{name}");
-        }
-        let empty = 0_u64.to_le_bytes();
-        assert!(payload(&mut empty.as_slice(), 0).unwrap().is_empty());
     }
 }
