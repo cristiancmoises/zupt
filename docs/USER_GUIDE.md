@@ -28,8 +28,8 @@ records findings, analysis assumptions and remaining coverage.
 
 ## Release status
 
-ZUPT 5.2.12 is in testing. The download examples use the published 5.2.11
-packages. Both versions write plain archives in format 1.6 and encrypted
+ZUPT 5.2.12 is the current release. The download examples use its
+packages. ZUPT 5.2.11 and 5.2.12 write plain archives in format 1.6 and encrypted
 archives in format 1.7. Keep a compatible reader and the original keys
 until you have restored and compared a backup in a new directory.
 
@@ -198,11 +198,11 @@ Release bundles use ZUPT's own `.zupt` container. They are not tarballs and
 must be checked before extraction:
 
 ```sh
-zupt test zupt-5.2.11-linux-x86_64.zupt
+zupt test zupt-5.2.12-linux-x86_64.zupt
 mkdir -p linux-check
-zupt extract -o linux-check zupt-5.2.11-linux-x86_64.zupt
-chmod u+x linux-check/zupt-5.2.11-linux-x86_64/zupt
-linux-check/zupt-5.2.11-linux-x86_64/zupt --version
+zupt extract -o linux-check zupt-5.2.12-linux-x86_64.zupt
+chmod u+x linux-check/zupt-5.2.12-linux-x86_64/zupt
+linux-check/zupt-5.2.12-linux-x86_64/zupt --version
 ```
 
 `.zupt` extraction restores file contents, not executable modes. Apply execute
@@ -210,8 +210,8 @@ permission only to verified executables. For a source bundle, inspect
 the extracted tree before building:
 
 ```sh
-zupt test zupt-5.2.11-source.zupt
-zupt extract -o source-check zupt-5.2.11-source.zupt
+zupt test zupt-5.2.12-source.zupt
+zupt extract -o source-check zupt-5.2.12-source.zupt
 find source-check -maxdepth 2 -type f -print | sort
 ```
 

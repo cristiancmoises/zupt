@@ -29,8 +29,8 @@ registra achados, hipóteses de análise e cobertura pendente.
 
 ## Status da versão
 
-O ZUPT 5.2.12 está em testes. Os exemplos de download usam os pacotes
-publicados da 5.2.11. Ambas as versões gravam arquivos sem criptografia no
+O ZUPT 5.2.12 é a versão atual. Os exemplos de download usam os pacotes
+dela. As versões 5.2.11 e 5.2.12 gravam arquivos sem criptografia no
 formato 1.6 e arquivos criptografados no formato 1.7. Guarde um leitor
 compatível e as chaves originais até restaurar uma cópia em um diretório
 novo e comparar o conteúdo com os originais.
@@ -205,11 +205,11 @@ Os bundles de release usam o contêiner próprio `.zupt`. Eles não são tarball
 e devem ser verificados antes da extração:
 
 ```sh
-zupt test zupt-5.2.11-linux-x86_64.zupt
+zupt test zupt-5.2.12-linux-x86_64.zupt
 mkdir -p linux-check
-zupt extract -o linux-check zupt-5.2.11-linux-x86_64.zupt
-chmod u+x linux-check/zupt-5.2.11-linux-x86_64/zupt
-linux-check/zupt-5.2.11-linux-x86_64/zupt --version
+zupt extract -o linux-check zupt-5.2.12-linux-x86_64.zupt
+chmod u+x linux-check/zupt-5.2.12-linux-x86_64/zupt
+linux-check/zupt-5.2.12-linux-x86_64/zupt --version
 ```
 
 A extração restaura conteúdos, não modos executáveis. Aplique `chmod u+x`
@@ -217,8 +217,8 @@ somente a executáveis já verificados. Para um bundle de fonte, inspecione a
 árvore antes de compilar:
 
 ```sh
-zupt test zupt-5.2.11-source.zupt
-zupt extract -o source-check zupt-5.2.11-source.zupt
+zupt test zupt-5.2.12-source.zupt
+zupt extract -o source-check zupt-5.2.12-source.zupt
 find source-check -maxdepth 2 -type f -print | sort
 ```
 
@@ -226,7 +226,7 @@ Antes de compilar e executar os testes dessa fonte extraída, entre na árvore
 verificada e restaure somente a permissão exigida pelo checker:
 
 ```sh
-cd source-check/zupt-5.2.11-source
+cd source-check/zupt-5.2.12-source
 chmod u+x scripts/check-source-only.sh
 ```
 

@@ -6,7 +6,7 @@
 
 [English](README.md) | [Português do Brasil](README.pt-BR.md)
 
-[Downloads](https://github.com/cristiancmoises/zupt/releases/tag/v5.2.11) ·
+[Downloads](https://github.com/cristiancmoises/zupt/releases/tag/v5.2.12) ·
 [Installation](INSTALL.md) · [User guide](docs/USER_GUIDE.md) ·
 [Changelog](CHANGELOG.md) · [Security](SECURITY.md) ·
 [Website](https://zupt.securityops.co)
@@ -16,13 +16,12 @@ VaptVupt codec, with optional authenticated encryption and multithreaded
 operation. The command-line tool, the SDK with a C ABI and the Qt desktop
 application are implemented in Rust.
 
-> **Release status.** The published release is **ZUPT 5.2.11**. This branch
-> is the **5.2.12 release candidate**: it tightens secure buffer handling,
-> adds the desktop media vault and includes the Android archive reader.
-> Existing archives and keys need no conversion. Read the
-> [changes](CHANGELOG.md) and [validation requirements](REGRESSION.md)
-> before testing it. To reproduce published packages, build from the signed
-> release tag, not from this branch.
+> **Release status.** The current release is **ZUPT 5.2.12**. It adds the
+> read-only desktop vault for images, video, audio, PDF, text and Office
+> documents, follows the VaptVupt 2.65.14 codec and tightens secure buffer
+> handling. Existing archives and keys need no conversion. See the
+> [changes](CHANGELOG.md). To reproduce published packages, build from the
+> signed `v5.2.12` tag.
 
 ## Highlights
 
@@ -69,7 +68,7 @@ and other options.
 ## Installation
 
 Download CLI bundles, desktop bundles and native packages from the
-[release page](https://github.com/cristiancmoises/zupt/releases/tag/v5.2.11).
+[release page](https://github.com/cristiancmoises/zupt/releases/tag/v5.2.12).
 Verify the detached signature on `SHA256SUMS`, then check the package you
 downloaded. [INSTALL.md](INSTALL.md) covers platform requirements, checksum
 verification and installation. The tag's native CI tested the macOS DMG; the

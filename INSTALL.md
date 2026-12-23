@@ -1,12 +1,12 @@
 # Installing ZUPT
 
-ZUPT 5.2.11 is implemented entirely in Rust. Building from source requires
+ZUPT 5.2.12 is implemented entirely in Rust. Building from source requires
 Rust/Cargo 1.93 or later on Linux and macOS; native Windows builds use the MSVC
-script below. Release downloads below describe the published 5.2.11 artifacts.
+script below. Release downloads below describe the published 5.2.12 artifacts.
 Downstream AUR, Homebrew, Guix and Nix recipes remain pinned to the signed
-5.2.10 source until their 5.2.11 pins follow the signed tag.
+5.2.10 source until their 5.2.12 pins follow the signed tag.
 
-This guide covers the ZUPT 5.2.11 CLI and optional desktop GUI, using desktop
+This guide covers the ZUPT 5.2.12 CLI and optional desktop GUI, using desktop
 archive format 1.6 (1.7 for encrypted archives). The canonical source is
 [GitHub](https://github.com/cristiancmoises/zupt).
 Obtain signed tags, official packages and `SHA256SUMS` from the
@@ -26,29 +26,29 @@ their original tar/ZIP/DMG or native formats.
   Git tree or upstream source archive. Use only artifacts whose release notes
   record a successful format-specific test for your target.
 
-## 5.2.11 bundle formats and verification
+## 5.2.12 bundle formats and verification
 
-The 5.2.11 bundle contract uses five genuine, unencrypted VaptVupt level-9
+The 5.2.12 bundle contract uses five genuine, unencrypted VaptVupt level-9
 `.zupt` containers. Obtain the matching assets from the selected release page:
 
 | Bundle | Contents and prerequisites |
 |---|---|
-| `zupt-5.2.11-source.zupt` | Exact final signed source tree with vendored Rust crates; a trusted desktop Zupt decoder is needed to unpack it. |
-| `zupt-5.2.11-linux-x86_64.zupt` | Linux x86_64 (glibc) Rust CLI and complete runtime notices. |
-| `zupt-5.2.11-windows-x86_64.zupt` | Native x86_64 Rust CLI and runtime notices; no Qt GUI. |
-| `zupt-5.2.11-macos-arm64.zupt` | CLI-only `ZUPT-5.2.11-macOS-arm64.dmg`; not a universal binary or Qt GUI. |
-| `zupt-gui-5.2.11-portable.zupt` | Rust/Qt frontend source, scripts and notices; Rust, Qt 6 and a matching `zupt` CLI remain external. |
+| `zupt-5.2.12-source.zupt` | Exact final signed source tree with vendored Rust crates; a trusted desktop Zupt decoder is needed to unpack it. |
+| `zupt-5.2.12-linux-x86_64.zupt` | Linux x86_64 (glibc) Rust CLI and complete runtime notices. |
+| `zupt-5.2.12-windows-x86_64.zupt` | Native x86_64 Rust CLI and runtime notices; no Qt GUI. |
+| `zupt-5.2.12-macos-arm64.zupt` | CLI-only `ZUPT-5.2.12-macOS-arm64.dmg`; not a universal binary or Qt GUI. |
+| `zupt-gui-5.2.12-portable.zupt` | Rust/Qt frontend source, scripts and notices; Rust, Qt 6 and a matching `zupt` CLI remain external. |
 
-Native packages are `zupt_5.2.11_amd64.deb`, CLI binary/source RPMs
-`zupt-5.2.11-0.{x86_64,src}.rpm`, `zupt-gui_5.2.11_amd64.deb`, and GUI
-`zupt-gui-5.2.11-1.{x86_64,src}.rpm`. Do not install an SRPM as a binary package.
-`ZUPT-Setup-5.2.11.exe` installs the native Windows x86_64 GUI and CLI.
+Native packages are `zupt_5.2.12_amd64.deb`, CLI binary/source RPMs
+`zupt-5.2.12-0.{x86_64,src}.rpm`, `zupt-gui_5.2.12_amd64.deb`, and GUI
+`zupt-gui-5.2.12-1.{x86_64,src}.rpm`. Do not install an SRPM as a binary package.
+`ZUPT-Setup-5.2.12.exe` installs the native Windows x86_64 GUI and CLI.
 AppImage, AppDir and Flatpak bundles are not in this delivery.
 
-In an empty directory, save your package, the [SHA-256 checksum list](https://github.com/cristiancmoises/zupt/releases/download/v5.2.11/SHA256SUMS),
-its [detached signature](https://github.com/cristiancmoises/zupt/releases/download/v5.2.11/SHA256SUMS.asc),
-and the [public signing key](https://github.com/cristiancmoises/zupt/releases/download/v5.2.11/release-key.asc).
-The [Codeberg release](https://codeberg.org/berkeley/zupt/releases/tag/v5.2.11) provides the same files.
+In an empty directory, save your package, the [SHA-256 checksum list](https://github.com/cristiancmoises/zupt/releases/download/v5.2.12/SHA256SUMS),
+its [detached signature](https://github.com/cristiancmoises/zupt/releases/download/v5.2.12/SHA256SUMS.asc),
+and the [public signing key](https://github.com/cristiancmoises/zupt/releases/download/v5.2.12/release-key.asc).
+The [Codeberg release](https://codeberg.org/berkeley/zupt/releases/tag/v5.2.12) provides the same files.
 
 Run `gpg --show-keys --fingerprint release-key.asc`. Confirm that the file contains one
 public key and verify its full fingerprint through an independently trusted channel. The expected fingerprint is
@@ -58,7 +58,7 @@ Then verify the signed list and the file you downloaded. This example checks the
 ```sh
 gpg --dearmor --output release-key.gpg release-key.asc &&
 gpgv --keyring ./release-key.gpg SHA256SUMS.asc SHA256SUMS &&
-awk '$2 == "zupt-5.2.11-source.zupt"' SHA256SUMS | sha256sum --check -
+awk '$2 == "zupt-5.2.12-source.zupt"' SHA256SUMS | sha256sum --check -
 ```
 
 To check another package against the verified list, repeat the last line with its exact filename inside the double quotes.
@@ -66,8 +66,8 @@ If you downloaded all packages and the public key, `sha256sum --check SHA256SUMS
 Once the source bundle reports `OK`, test and extract it.
 
 ```sh
-zupt test zupt-5.2.11-source.zupt &&
-zupt extract -o source-check zupt-5.2.11-source.zupt
+zupt test zupt-5.2.12-source.zupt &&
+zupt extract -o source-check zupt-5.2.12-source.zupt
 ```
 
 Use a new extraction directory and inspect the restored files. A trusted 5.2.10
@@ -78,10 +78,10 @@ Extraction restores regular file contents, not executable modes. For the
 verified Linux CLI bundle, restore only its executable permission:
 
 ```sh
-zupt test zupt-5.2.11-linux-x86_64.zupt
-zupt extract -o linux-check zupt-5.2.11-linux-x86_64.zupt
-chmod u+x linux-check/zupt-5.2.11-linux-x86_64/zupt
-linux-check/zupt-5.2.11-linux-x86_64/zupt --version
+zupt test zupt-5.2.12-linux-x86_64.zupt
+zupt extract -o linux-check zupt-5.2.12-linux-x86_64.zupt
+chmod u+x linux-check/zupt-5.2.12-linux-x86_64/zupt
+linux-check/zupt-5.2.12-linux-x86_64/zupt --version
 ```
 
 Forge-generated source archives and standard SRPM build inputs are separate
@@ -134,7 +134,7 @@ sudo pacman -S base-devel rust gzip
 ```
 
 Package names can differ by distribution release. These commands are examples,
-not a statement that 5.2.11 has been accepted into each distribution repository.
+not a statement that 5.2.12 has been accepted into each distribution repository.
 
 ### Native Windows development build
 
@@ -163,7 +163,7 @@ After verifying and extracting the source bundle above, enter and audit its
 tree. Restore execute permission on the source checker:
 
 ```sh
-cd source-check/zupt-5.2.11-source
+cd source-check/zupt-5.2.12-source
 chmod u+x scripts/check-source-only.sh
 bash scripts/check-source-only.sh --tree .
 ```
@@ -322,7 +322,7 @@ notices into the selected prefix. For a private staged installation use
 `make DESTDIR=/absolute/path/to/staging PREFIX=/usr install-gui`. Install
 the matching CLI with `make install`.
 
-For the published `zupt-gui-5.2.11-portable.zupt` or a portable source bundle
+For the published `zupt-gui-5.2.12-portable.zupt` or a portable source bundle
 built from this checkout, verify the archive and follow its README.txt. Build from the extracted directory:
 
 ```sh

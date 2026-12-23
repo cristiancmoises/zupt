@@ -7,7 +7,7 @@
 
 [English](README.md) | [Português do Brasil](README.pt-BR.md)
 
-[Downloads](https://github.com/cristiancmoises/zupt/releases/tag/v5.2.11) ·
+[Downloads](https://github.com/cristiancmoises/zupt/releases/tag/v5.2.12) ·
 [Instalação](INSTALL.md) · [Guia de usuário](docs/GUIA_USUARIO.pt-BR.md) ·
 [Changelog](CHANGELOG.md) · [Segurança](SECURITY.md) ·
 [Site](https://zupt.securityops.co)
@@ -17,13 +17,12 @@ VaptVupt, criptografia autenticada opcional e processamento com múltiplas
 threads. A ferramenta de linha de comando, o SDK com ABI C e a interface de
 desktop em Qt são implementados em Rust.
 
-> **Situação da versão.** A versão publicada é o **ZUPT 5.2.11**. Esta
-> branch é a **versão candidata 5.2.12**: reforça o tratamento de segredos,
-> adiciona o cofre de mídia no desktop e inclui o leitor de arquivos para
-> Android. Arquivos e chaves existentes dispensam conversão. Consulte as
-> [mudanças](CHANGELOG.md) e os [critérios de validação](REGRESSION.md) antes
-> de testá-la. Para reproduzir os pacotes publicados, compile a partir da tag
-> assinada, e não desta branch.
+> **Situação da versão.** A versão atual é o **ZUPT 5.2.12**. Ela adiciona
+> o cofre somente leitura do desktop para imagens, vídeo, áudio, PDF, texto e
+> documentos Office, acompanha o codec VaptVupt 2.65.14 e reforça o
+> tratamento de buffers seguros. Arquivos e chaves existentes dispensam
+> conversão. Veja as [mudanças](CHANGELOG.md). Para reproduzir os pacotes
+> publicados, compile a partir da tag assinada `v5.2.12`.
 
 ## Destaques
 
@@ -71,7 +70,7 @@ criptografia pós-quântica e outras opções.
 ## Instalação
 
 Baixe os bundles da CLI, da interface gráfica e os pacotes nativos na
-[página de releases](https://github.com/cristiancmoises/zupt/releases/tag/v5.2.11).
+[página de releases](https://github.com/cristiancmoises/zupt/releases/tag/v5.2.12).
 Verifique a assinatura destacada de `SHA256SUMS` e depois confira o pacote
 baixado. O [INSTALL.md](INSTALL.md) traz os requisitos de cada plataforma, a
 verificação das somas e as instruções de instalação. A CI da tag testou o DMG
@@ -227,6 +226,7 @@ outro.
 | 5.2.9 | 2.65.11 |
 | 5.2.10 | 2.65.13 |
 | 5.2.11 | 2.65.13 (porte em Rust) |
+| 5.2.12 | 2.65.14 (porte em Rust) |
 | 5.2.12 | 2.65.14 (porte em Rust) |
 
 Repositórios: [GitHub](https://github.com/cristiancmoises/zupt) ·

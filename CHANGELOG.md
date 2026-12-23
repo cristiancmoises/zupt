@@ -1,6 +1,6 @@
 # ZUPT Changelog
 
-## [5.2.12] — Release candidate
+## [5.2.12] — 2026-12-23
 
 - Restore the compact desktop layout and tab highlights from 5.2.10.
   Display the complete ZUPT “Compress & Protect” logo in the header
