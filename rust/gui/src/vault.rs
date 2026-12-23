@@ -15,6 +15,8 @@ use zeroize::Zeroizing;
 
 const MAX_FILE: u64 = 512 * 1024 * 1024;
 const MAX_THUMBNAIL_INPUT: u64 = 16 * 1024 * 1024;
+/// Text is shown whole in one read-only view, so keep it small.
+pub const MAX_TEXT: u64 = 4 * 1024 * 1024;
 
 pub struct Member {
     pub name: Zeroizing<String>,
@@ -31,19 +33,31 @@ impl Member {
             "webp" => "webp",
             "bmp" => "bmp",
             "mp4" | "mov" | "m4v" | "webm" | "mkv" | "avi" | "ogv" | "mpeg" | "mpg" => "video",
+            "mp3" | "m4a" | "aac" | "flac" | "wav" | "ogg" | "oga" | "opus" => "audio",
+            "pdf" => "pdf",
+            e if crate::office::supported(e) => "office",
+            "txt" | "text" | "md" | "log" | "csv" | "tsv" | "json" | "xml" | "yaml" | "yml"
+            | "toml" | "ini" | "conf" | "cfg" | "srt" => "text",
             _ => "file",
         }
     }
 
     pub fn previewable(&self, thumbnail: bool) -> bool {
-        let limit = if thumbnail {
-            MAX_THUMBNAIL_INPUT
-        } else {
-            MAX_FILE
+        let kind = self.kind();
+        let limit = match (thumbnail, kind) {
+            (true, _) => MAX_THUMBNAIL_INPUT,
+            (false, "text") => MAX_TEXT,
+            (false, "office") => crate::office::MAX_OFFICE,
+            (false, _) => MAX_FILE,
         };
-        (1..=limit).contains(&self.size)
-            && self.kind() != "file"
-            && !(thumbnail && self.kind() == "video")
+        let image = matches!(kind, "jpeg" | "png" | "gif" | "webp" | "bmp");
+        (1..=limit).contains(&self.size) && kind != "file" && (image || !thumbnail)
+    }
+
+    /// Any member up to `MAX_FILE` (including empty and non-previewable files)
+    /// can be copied out through the private vault pipe.
+    pub fn exportable(&self) -> bool {
+        self.size <= MAX_FILE
     }
 }
 
@@ -57,9 +71,37 @@ pub fn video_container(bytes: &[u8]) -> bool {
         || bytes.starts_with(b"\x00\x00\x01\xba")
 }
 
+/// Audio reaches the same backend as video; accept only real audio streams.
+pub fn audio_container(bytes: &[u8]) -> bool {
+    let mpeg_frame = bytes.len() >= 2 && bytes[0] == 0xff && bytes[1] & 0xe0 == 0xe0;
+    bytes.starts_with(b"ID3")
+        || mpeg_frame
+        || bytes.starts_with(b"fLaC")
+        || (bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WAVE"))
+        || bytes.starts_with(b"OggS")
+        || bytes.get(4..8) == Some(b"ftyp")
+}
+
+pub fn pdf_document(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"%PDF-")
+}
+
+/// Plain UTF-8 without NUL bytes; anything else is not shown as text.
+pub fn text_document(bytes: &[u8]) -> Option<&str> {
+    std::str::from_utf8(bytes)
+        .ok()
+        .filter(|text| !text.contains('\0'))
+}
+
 pub enum Event {
     Opened(Arc<Vec<Member>>),
     Media(usize, bool, Zeroizing<Vec<u8>>),
+    Export(usize, Zeroizing<Vec<u8>>),
+}
+
+enum Request {
+    Preview { index: usize, thumbnail: bool },
+    Export { index: usize },
 }
 
 #[derive(Default)]
@@ -79,7 +121,7 @@ impl Control {
 
 pub struct Session {
     control: Arc<Control>,
-    requests: mpsc::SyncSender<(usize, bool)>,
+    requests: mpsc::SyncSender<Request>,
     events: mpsc::Receiver<Event>,
 }
 
@@ -115,7 +157,13 @@ impl Session {
     }
 
     pub fn request(&self, index: usize, thumbnail: bool) -> bool {
-        self.requests.try_send((index, thumbnail)).is_ok()
+        self.requests
+            .try_send(Request::Preview { index, thumbnail })
+            .is_ok()
+    }
+
+    pub fn export(&self, index: usize) -> bool {
+        self.requests.try_send(Request::Export { index }).is_ok()
     }
 
     pub fn poll(&self) -> Result<Event, mpsc::TryRecvError> {
@@ -183,7 +231,7 @@ fn serve(
     path: &Path,
     auth: ReadCredentials,
     control: &Control,
-    requests: mpsc::Receiver<(usize, bool)>,
+    requests: mpsc::Receiver<Request>,
     events: mpsc::SyncSender<Event>,
 ) -> io::Result<()> {
     let info = operations::info(path).map_err(io::Error::other)?;
@@ -229,16 +277,29 @@ fn serve(
     if events.send(Event::Opened(members.clone())).is_err() {
         return Ok(());
     }
-    while let Ok((index, thumbnail)) = requests.recv() {
+    while let Ok(request) = requests.recv() {
+        let (index, thumbnail, is_export) = match request {
+            Request::Preview { index, thumbnail } => (index, thumbnail, false),
+            Request::Export { index } => (index, false, true),
+        };
         let entry = members
             .get(index)
             .ok_or_else(|| io::Error::other("Unknown vault entry"))?;
-        if !entry.previewable(thumbnail) {
+        if is_export {
+            if !entry.exportable() {
+                return Err(io::Error::other("Vault file exceeds export limit"));
+            }
+        } else if !entry.previewable(thumbnail) {
             return Err(io::Error::other("Unavailable vault preview"));
         }
         input.write_all(&(index as u32).to_le_bytes())?;
         let data = payload(&mut output, entry.size)?;
-        if events.send(Event::Media(index, thumbnail, data)).is_err() {
+        let event = if is_export {
+            Event::Export(index, data)
+        } else {
+            Event::Media(index, thumbnail, data)
+        };
+        if events.send(event).is_err() {
             break;
         }
     }
@@ -288,5 +349,55 @@ mod tests {
         member.name = Zeroizing::new("code.svg".to_owned());
         member.size = 12;
         assert!(!member.previewable(false));
+        for (name, kind) in [
+            ("song.MP3", "audio"),
+            ("book.pdf", "pdf"),
+            ("notes.md", "text"),
+        ] {
+            member.name = Zeroizing::new(name.to_owned());
+            assert_eq!(member.kind(), kind);
+            assert!(member.previewable(false));
+            assert!(!member.previewable(true));
+        }
+        member.size = MAX_TEXT + 1;
+        assert!(!member.previewable(false));
+    }
+
+    #[test]
+    fn audio_pdf_and_text_need_matching_content() {
+        assert!(audio_container(b"ID3\x04\0"));
+        assert!(audio_container(b"\xff\xfb\x90\x64"));
+        assert!(audio_container(b"fLaC\0\0"));
+        assert!(audio_container(b"RIFF\0\0\0\0WAVEfmt "));
+        assert!(audio_container(b"OggS\0"));
+        assert!(audio_container(b"\0\0\0\x20ftypM4A "));
+        assert!(!audio_container(b"#EXTM3U\nstream.mp3"));
+        assert!(!audio_container(b"RIFF\0\0\0\0AVI "));
+        assert!(pdf_document(b"%PDF-1.7\n"));
+        assert!(!pdf_document(b"<html>%PDF-"));
+        assert_eq!(text_document("ação\n".as_bytes()), Some("ação\n"));
+        assert_eq!(text_document(b"a\0b"), None);
+        assert_eq!(text_document(b"\xff\xfe"), None);
+    }
+
+    #[test]
+    fn non_previewable_and_empty_members_remain_exportable() {
+        let cases = [
+            ("archive.zip", 1024, false, true),
+            ("empty.bin", 0, false, true),
+            ("huge.txt", MAX_TEXT + 1, false, true),
+            ("max.bin", MAX_FILE, false, true),
+            ("too_big.bin", MAX_FILE + 1, false, false),
+        ];
+        for (name, size, previewable, exportable) in cases {
+            let member = Member {
+                name: Zeroizing::new(name.to_owned()),
+                size,
+            };
+            assert_eq!(member.previewable(false), previewable, "{name}");
+            assert_eq!(member.exportable(), exportable, "{name}");
+        }
+        let empty = 0_u64.to_le_bytes();
+        assert!(payload(&mut empty.as_slice(), 0).unwrap().is_empty());
     }
 }

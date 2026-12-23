@@ -27,6 +27,9 @@ use zupt_gui::{
     vault::{Event, Member, Session},
 };
 
+#[path = "qt_manage.rs"]
+mod manage_impl;
+
 #[derive(QObject, Default)]
 pub struct Backend {
     base: qt_base_class!(trait QObject),
@@ -38,10 +41,31 @@ pub struct Backend {
     keysPrepared: qt_signal!(slot:i32,privatePath:QString,publicPath:QString),
     archivePrepared: qt_signal!(archive:QString),
     vaultChanged: qt_signal!(),
+    manageChanged: qt_signal!(),
     vaultMedia: qt_signal!(index:i32,thumbnail:bool,success:bool),
     pub(crate) vaultCount: qt_property!(i32; NOTIFY vaultChanged),
     vaultReady: qt_property!(bool; NOTIFY vaultChanged),
     vaultError: qt_property!(QString; NOTIFY vaultChanged),
+    vaultNeedsPassword: qt_property!(bool; NOTIFY vaultChanged),
+    manageBusy: qt_property!(bool; NOTIFY manageChanged),
+    manageStep: qt_property!(QString; NOTIFY manageChanged),
+    manageProgress: qt_property!(i32; NOTIFY manageChanged),
+    manageMessage: qt_property!(QString; NOTIFY manageChanged),
+    manageSuccess: qt_property!(bool; NOTIFY manageChanged),
+    manageCount: qt_property!(i32; NOTIFY manageChanged),
+    editDelete: qt_method!(fn(&mut self, index: i32) -> QString),
+    editRename: qt_method!(fn(&mut self, index: i32, to: QString) -> QString),
+    editDuplicate: qt_method!(fn(&mut self, index: i32, to: QString) -> QString),
+    editAdd: qt_method!(fn(&mut self, source: QString, to: QString) -> QString),
+    editUndo: qt_method!(fn(&mut self)),
+    editClear: qt_method!(fn(&mut self)),
+    editText: qt_method!(fn(&self, index: i32) -> QString),
+    editResult: qt_method!(fn(&self) -> i32),
+    manageStaging: qt_method!(fn(&self, output: QString) -> QString),
+    manageStart:
+        qt_method!(fn(&mut self, output: QString, password: QString, allowDisk: bool) -> QString),
+    manageCancel: qt_method!(fn(&mut self)),
+    exportMember: qt_method!(fn(&mut self, index: i32, folder: QString) -> QString),
     openVault:
         qt_method!(fn(&mut self, archive: QString, mode: i32, key: QString, password: QString)),
     lockVault: qt_method!(fn(&mut self)),
@@ -51,6 +75,9 @@ pub struct Backend {
     requestMedia: qt_method!(fn(&mut self, index: i32, thumbnail: bool) -> bool),
     clearMedia: qt_method!(fn(&mut self, all: bool)),
     mediaFrame: qt_method!(fn(&self) -> i32),
+    mediaText: qt_method!(fn(&self) -> QString),
+    mediaPages: qt_method!(fn(&self) -> i32),
+    mediaPage: qt_method!(fn(&self, page: i32) -> bool),
     playVideo: qt_method!(fn(&self, player: QVariant) -> bool),
     pub engine: std::rc::Weak<qmetaobject::QmlEngine>,
     vault: Option<Session>,
@@ -58,6 +85,12 @@ pub struct Backend {
     reading: bool,
     discard: bool,
     vaultDeadline: Option<Instant>,
+    vaultArchive: PathBuf,
+    vaultKey: Option<PathBuf>,
+    vaultRecipient: Option<Recipient>,
+    edits: Vec<zupt_gui::manage::Edit>,
+    manage: Option<manage_impl::ManageRun>,
+    export: Option<(usize, PathBuf)>,
     version: qt_property!(QString; NOTIFY changed),
     versionNumber: qt_property!(QString; NOTIFY changed),
     executable: qt_property!(QString; NOTIFY changed),
@@ -423,6 +456,10 @@ impl Backend {
         })();
         match session {
             Ok(session) => {
+                self.vaultArchive = path(&archive);
+                self.vaultKey = optional_path(&key);
+                self.vaultRecipient = recipient(mode).ok();
+                self.vaultNeedsPassword = !password.is_empty();
                 self.vault = Some(session);
                 self.vaultDeadline = Some(Instant::now() + Duration::from_secs(7200));
             }
@@ -432,6 +469,7 @@ impl Backend {
     }
 
     fn lockVault(&mut self) {
+        self.reset_manage();
         self.vault = None;
         self.vaultDeadline = None;
         self.members = Arc::default();
@@ -499,6 +537,26 @@ impl Backend {
             .map_or(-1, |engine| super::qt_platform::vault_frame(&engine))
     }
 
+    fn mediaText(&self) -> QString {
+        self.engine
+            .upgrade()
+            .map_or_else(QString::default, |engine| {
+                super::qt_platform::vault_text(&engine)
+            })
+    }
+
+    fn mediaPages(&self) -> i32 {
+        self.engine
+            .upgrade()
+            .map_or(0, |engine| super::qt_platform::vault_pages(&engine))
+    }
+
+    fn mediaPage(&self, page: i32) -> bool {
+        self.engine
+            .upgrade()
+            .is_some_and(|engine| super::qt_platform::vault_page(&engine, page))
+    }
+
     fn pollVault(&mut self) {
         let Some(session) = &self.vault else { return };
         if self
@@ -517,18 +575,39 @@ impl Backend {
                 self.vaultReady = true;
                 self.vaultChanged();
             }
+            Ok(Event::Export(index, data)) => {
+                if self.finish_export(index, &data).is_none() {
+                    self.reading = false;
+                }
+            }
             Ok(Event::Media(index, thumbnail, data)) => {
                 self.reading = false;
                 let ok = !self.discard
                     && self.engine.upgrade().is_some_and(|engine| {
                         let kind = self.members[index].kind();
-                        (kind != "video" || zupt_gui::vault::video_container(&data))
+                        // Office documents are rendered to plain text in memory
+                        // and shown by the text viewer.
+                        let office = (kind == "office")
+                            .then(|| zupt_gui::office::render(&self.members[index].name, &data));
+                        let (kind, bytes): (&str, &[u8]) = match &office {
+                            Some(Some(text)) => ("text", text.as_bytes()),
+                            Some(None) => return false,
+                            None => (kind, &data),
+                        };
+                        let valid = match kind {
+                            "video" => zupt_gui::vault::video_container(bytes),
+                            "audio" => zupt_gui::vault::audio_container(bytes),
+                            "pdf" => zupt_gui::vault::pdf_document(bytes),
+                            "text" => zupt_gui::vault::text_document(bytes).is_some(),
+                            _ => true,
+                        };
+                        valid
                             && super::qt_platform::vault_load(
                                 &engine,
                                 index as i32,
                                 thumbnail,
                                 kind,
-                                &data,
+                                bytes,
                             )
                     });
                 self.vaultMedia(index as i32, thumbnail, ok);
@@ -549,6 +628,7 @@ impl Backend {
 
     fn poll(&mut self) {
         self.pollVault();
+        self.pollManage();
         if let Some(rx) = self.discovery.as_ref() {
             let result = match rx.try_recv() {
                 Ok(result) => Some(result),
@@ -639,6 +719,7 @@ impl Backend {
     }
 
     fn cancelAll(&mut self) {
+        self.manageCancel();
         if let Some(desktop) = &self.desktop {
             desktop.request_cancel_all();
             self.close_deadline
@@ -677,6 +758,7 @@ mod signal_tests {
             ptr::addr_of!(backend.keysPrepared).cast::<u8>(),
             ptr::addr_of!(backend.archivePrepared).cast::<u8>(),
             ptr::addr_of!(backend.vaultChanged).cast::<u8>(),
+            ptr::addr_of!(backend.manageChanged).cast::<u8>(),
             ptr::addr_of!(backend.vaultMedia).cast::<u8>(),
         ];
         // QObject's derive returns an immutable static meta-object. IndexOfMethod

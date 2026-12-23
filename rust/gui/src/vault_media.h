@@ -7,6 +7,9 @@
 #include <QtGui/QMovie>
 #include <QtQuick/QQuickImageProvider>
 #include <memory>
+#ifdef ZUPT_PDF
+#include <QtPdf/QPdfDocument>
+#endif
 
 #ifdef ZUPT_VIDEO
 #include <QtMultimedia/QMediaPlayer>
@@ -36,6 +39,10 @@ class VaultMedia final : public QQuickImageProvider {
     QImage image;
     std::unique_ptr<Buffer> source;
     std::unique_ptr<QMovie> movie;
+    QString text;
+#ifdef ZUPT_PDF
+    std::unique_ptr<QPdfDocument> document;
+#endif
 #ifdef ZUPT_VIDEO
     QPointer<QMediaPlayer> player;
     std::unique_ptr<QVideoSink> softwareSink;
@@ -55,6 +62,11 @@ public:
     }
 
     void clear(bool all) {
+#ifdef ZUPT_PDF
+        document.reset();
+#endif
+        text.fill(QChar(0));
+        text.clear();
 #ifdef ZUPT_VIDEO
         if (player) {
             player->stop();
@@ -92,7 +104,21 @@ public:
     bool load(int index, bool thumbnail, const QByteArray &format, const char *bytes, int length) {
         if (!thumbnail) clear(false);
         auto data = std::make_unique<Buffer>(bytes, length);
-        if (format == "video") {
+        if (format == "text") {
+            text = QString::fromUtf8(bytes, length);
+            return true;
+        }
+        if (format == "pdf") {
+#ifdef ZUPT_PDF
+            source = std::move(data);
+            document = std::make_unique<QPdfDocument>(nullptr);
+            document->load(source.get());
+            return document->status() == QPdfDocument::Status::Ready && page(0);
+#else
+            return false;
+#endif
+        }
+        if (format == "video" || format == "audio") {
 #ifdef ZUPT_VIDEO
             source = std::move(data);
             return true;
@@ -137,6 +163,30 @@ private:
     }
 
 public:
+    QString plainText() const { return text; }
+
+    int pageCount() const {
+#ifdef ZUPT_PDF
+        return document ? document->pageCount() : 0;
+#else
+        return 0;
+#endif
+    }
+
+    bool page(int number) {
+#ifdef ZUPT_PDF
+        if (!document || number < 0 || number >= document->pageCount()) return false;
+        const QSizeF points = document->pagePointSize(number);
+        if (!points.isValid() || points.isEmpty()) return false;
+        const QSize pixels = points.scaled(QSizeF(1600, 2000), Qt::KeepAspectRatio).toSize();
+        image = document->render(number, pixels);
+        return !image.isNull();
+#else
+        Q_UNUSED(number);
+        return false;
+#endif
+    }
+
     bool attach(const QVariant &object) {
 #ifdef ZUPT_VIDEO
         auto *target = qobject_cast<QMediaPlayer *>(object.value<QObject *>());

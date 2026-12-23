@@ -20,6 +20,8 @@ Popup {
     property string detailError: ""
     property string currentKind: ""
     property int frame: -1
+    property int documentPage: 0
+    property int documentPages: 0
     readonly property bool thumbnailsDone: nextThumb >= tiles.count && !pending && tiles.count > 0
     readonly property bool imageReady: view.visible && view.status === Image.Ready
     readonly property bool playing: video.item !== null && video.item.playing
@@ -41,6 +43,9 @@ Popup {
         backend.clearMedia(all);
         video.active = false;
         view.source = "";
+        documentText.text = "";
+        documentPage = 0;
+        documentPages = 0;
         frame = -1;
         detailError = "";
         selected = -1;
@@ -74,13 +79,17 @@ Popup {
             detailError = "This file is empty.";
         else if (backend.vaultSize(index) > 536870912)
             detailError = "This file exceeds the 512 MiB preview limit.";
+        else if (currentKind === "text" && backend.vaultSize(index) > 4194304)
+            detailError = "This text exceeds the 4 MiB preview limit.";
+        else if (currentKind === "office" && backend.vaultSize(index) > 67108864)
+            detailError = "This document exceeds the 64 MiB preview limit.";
         else
             waitingForDetail = true;
         back.forceActiveFocus();
     }
 
     function loadNext() {
-        if (pending || !unlocked)
+        if (pending || !unlocked || manageDialog.opened)
             return;
         if (selected >= 0) {
             if (waitingForDetail) {
@@ -93,7 +102,7 @@ Popup {
         }
         while (nextThumb < tiles.count) {
             const item = tiles.get(nextThumb++);
-            if (item.kind !== "video" && item.kind !== "file" && item.bytes > 0 && item.bytes <= 16777216
+            if (["jpeg", "png", "gif", "webp", "bmp"].indexOf(item.kind) >= 0 && item.bytes > 0 && item.bytes <= 16777216
                     && backend.requestMedia(item.member, true)) {
                 pending = true;
                 return;
@@ -115,6 +124,13 @@ Popup {
         return "image://vault/" + slot + "/" + revision;
     }
 
+    function showDocumentPage(page) {
+        if (page >= 0 && page < documentPages && backend.mediaPage(page)) {
+            documentPage = page;
+            view.source = imageUrl("view");
+        }
+    }
+
     function backToGallery() {
         let index = selected;
         let page = Math.floor(index / pageSize) * pageSize;
@@ -132,15 +148,22 @@ Popup {
         else {
             tiles.clear();
             view.source = "";
+            documentText.text = "";
+            documentPages = 0;
             video.active = false;
         }
     }
     onAboutToHide: {
+        manageDialog.close();
         backend.lockVault();
         selected = -1;
         pending = false;
         waitingForDetail = false;
         tiles.clear();
+        documentText.text = "";
+        view.source = "";
+        video.active = false;
+        documentPages = 0;
     }
 
     Connections {
@@ -155,14 +178,23 @@ Popup {
                     tiles.setProperty(i, "preview", vault.imageUrl(index));
             } else if (index === vault.selected && !vault.waitingForDetail) {
                 if (!success)
-                    vault.detailError = "Cannot display this media. Check its format, size and installed Qt codecs.";
-                else if (vault.currentKind === "video")
+                    vault.detailError = vault.currentKind === "pdf"
+                        ? "Cannot display this PDF. Check the document and Qt PDF support in this build."
+                        : vault.currentKind === "office"
+                        ? "Cannot display this document. It may be password-protected, damaged or in an unsupported Office format."
+                        : "Cannot display this file. Check its content, size and installed Qt codecs.";
+                else if (vault.currentKind === "video" || vault.currentKind === "audio")
                     Qt.callLater(function() {
                         if (vault.unlocked && index === vault.selected && !vault.waitingForDetail)
                             video.active = true;
                     });
-                else
+                else if (vault.currentKind === "text" || vault.currentKind === "office")
+                    documentText.text = vault.backend.mediaText();
+                else {
+                    if (vault.currentKind === "pdf")
+                        vault.documentPages = vault.backend.mediaPages();
                     view.source = vault.imageUrl("view");
+                }
             }
         }
     }
@@ -184,6 +216,12 @@ Popup {
                 }
             }
         }
+    }
+
+    VaultManage {
+        id: manageDialog
+        backend: vault.backend
+        selected: vault.selected
     }
 
     ListModel { id: tiles }
@@ -215,6 +253,12 @@ Popup {
                 text: vault.selected >= 0 ? (vault.selected + 1) + " / " + vault.total
                                           : vault.total + (vault.total === 1 ? " file" : " files")
                 color: "#a0bac6"
+            }
+            ZuptButton {
+                objectName: "vaultManageButton"
+                visible: vault.unlocked
+                text: "Manage…"
+                onClicked: manageDialog.open()
             }
             ZuptButton {
                 id: lockButton
@@ -343,11 +387,26 @@ Popup {
                 source: "VaultVideo.qml"
                 onLoaded: {
                     if (!item.start(vault.backend))
-                        vault.detailError = "Video playback is unavailable.";
+                        vault.detailError = "Media playback is unavailable.";
                 }
                 onStatusChanged: {
                     if (status === Loader.Error)
                         vault.detailError = "Install the Qt Multimedia playback module.";
+                }
+            }
+
+            ScrollView {
+                anchors.fill: parent
+                visible: vault.unlocked && vault.selected >= 0 && (vault.currentKind === "text" || vault.currentKind === "office") && !vault.detailError
+                TextArea {
+                    id: documentText
+                    objectName: "vaultText"
+                    readOnly: true
+                    selectByMouse: true
+                    textFormat: TextEdit.PlainText
+                    wrapMode: TextEdit.Wrap
+                    font.family: "monospace"
+                    Accessible.name: "Document preview"
                 }
             }
 
@@ -374,6 +433,24 @@ Popup {
         RowLayout {
             Layout.fillWidth: true
             visible: vault.unlocked && vault.total > 0
+            ZuptButton {
+                objectName: "vaultPdfPrevious"
+                text: "Previous page"
+                visible: vault.currentKind === "pdf" && vault.documentPages > 0
+                enabled: vault.documentPage > 0
+                onClicked: vault.showDocumentPage(vault.documentPage - 1)
+            }
+            Label {
+                visible: vault.currentKind === "pdf" && vault.documentPages > 0
+                text: "Page " + (vault.documentPage + 1) + " of " + vault.documentPages
+            }
+            ZuptButton {
+                objectName: "vaultPdfNext"
+                text: "Next page"
+                visible: vault.currentKind === "pdf" && vault.documentPages > 0
+                enabled: vault.documentPage + 1 < vault.documentPages
+                onClicked: vault.showDocumentPage(vault.documentPage + 1)
+            }
             ZuptButton {
                 objectName: "vaultPrevious"
                 text: "‹  Previous"

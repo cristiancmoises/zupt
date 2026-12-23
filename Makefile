@@ -89,7 +89,7 @@ REFERENCE  ?= build/reference/zupt-5.2.10
 ZUPT_REFERENCE ?=
 
 .DELETE_ON_ERROR:
-.PHONY: all clean install uninstall test test-all release-check check check-gui check-vault vault-screenshots bench-gui \
+.PHONY: all clean install uninstall test test-all release-check check check-gui check-vault check-vault-documents vault-screenshots bench-gui \
         help audit-licenses audit-vendor source-audit dist test-dist-source-state test-quick-harness \
         test-packaging-failures rust rust-platform force-selection audit-rust-format \
         gui install-gui audit-rust-gui test-rust-gui-install reference \
@@ -532,6 +532,9 @@ check-gui: gui
 	$(Q)ZUPT_BIN="$(CURDIR)/$(TARGET)" $(CARGO) test --locked --offline $(RUST_TARGET_FLAG) --jobs $(RUST_BUILD_JOBS) \
 		--manifest-path rust/gui/Cargo.toml --target-dir "$(RUST_TARGET_DIR)" --features desktop \
 		--test cli_workflows -- --ignored --test-threads=1
+	$(Q)ZUPT_BIN="$(CURDIR)/$(TARGET)" $(CARGO) test --locked --offline $(RUST_TARGET_FLAG) --jobs $(RUST_BUILD_JOBS) \
+		--manifest-path rust/gui/Cargo.toml --target-dir "$(RUST_TARGET_DIR)" --features desktop \
+		--test manage_cli -- --ignored --test-threads=1
 	$(Q)QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QT_QPA_PLATFORMTHEME= \
 		$(QMLTESTRUNNER) -input rust/gui/tests/qml
 	$(Q)QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QT_QPA_PLATFORMTHEME= \
@@ -570,6 +573,18 @@ check-vault: gui
 		$(CARGO) run --locked --offline --release $(RUST_TARGET_FLAG) --jobs $(RUST_BUILD_JOBS) \
 		--manifest-path rust/gui/Cargo.toml --target-dir "$(RUST_TARGET_DIR)" --features desktop \
 		--example vault_playback
+
+# Open encrypted PDF, UTF-8 text and audio members in the vault (synthetic fixture).
+check-vault-documents: gui
+	$(Q)set -eu; work=$$(mktemp -d "$${TMPDIR:-/tmp}/zupt-documents.XXXXXXXX"); \
+		trap 'rm -rf -- "$$work"' EXIT HUP INT TERM; \
+		export ZUPT_BIN="$(CURDIR)/$(TARGET)"; \
+		$(PYTHON) -B rust/gui/tests/document-fixture.py "$$work/fixture" --cli "$$ZUPT_BIN"; \
+		QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QT_QPA_PLATFORMTHEME= \
+		ZUPT_DOCUMENT_FIXTURE="$$work/fixture" ZUPT_DOCUMENT_OUTPUT="$$work/result" \
+		$(CARGO) run --locked --offline $(RUST_TARGET_FLAG) --jobs $(RUST_BUILD_JOBS) \
+		--manifest-path rust/gui/Cargo.toml --target-dir "$(RUST_TARGET_DIR)" --features desktop \
+		--example vault_documents
 
 # Capture one view of every supported vault format for the documentation.
 VAULT_FORMATS := gallery,jpg,png,bmp,gif,webp,mp4,mov,m4v,mkv,webm,avi,ogv,mpeg
@@ -693,6 +708,7 @@ help:
 	@echo "  make install-gui       Install the GUI and dependency notices"
 	@echo "  make check-gui         Qt interaction and real CLI workflow tests"
 	@echo "  make check-vault       Qt vault playback and captures with synthetic media"
+	@echo "  make check-vault-documents  Encrypted PDF, text and audio workflows (requires Qt PDF/Multimedia)"
 	@echo "  make vault-screenshots Vault captures of every supported format"
 	@echo "  make bench-gui         Native Qt latency, memory and vault regression checks"
 	@echo "  make test-portable-gui  Portable GUI .zupt packaging regressions (no Qt)"

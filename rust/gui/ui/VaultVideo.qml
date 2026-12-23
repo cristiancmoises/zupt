@@ -7,7 +7,8 @@ import QtMultimedia
 ColumnLayout {
     id: video
     property alias softwareSource: softwareFrame.source
-    readonly property bool playing: player.playbackState === MediaPlayer.PlayingState && player.position > 1000 && player.hasVideo
+    readonly property bool playing: player.playbackState === MediaPlayer.PlayingState && player.position > 1000
+                                   && (player.hasVideo || player.hasAudio)
     function start(backend) {
         if (!backend.playVideo(player))
             return false;
@@ -42,7 +43,7 @@ ColumnLayout {
         Label {
             anchors.centerIn: parent
             visible: player.error !== MediaPlayer.NoError
-            text: "Cannot play this video. Check the file and available codecs."
+            text: "Cannot play this media. Check the file and available codecs."
         }
     }
     RowLayout {
@@ -57,7 +58,7 @@ ColumnLayout {
             id: timeline
             objectName: "vaultTimeline"
             Layout.fillWidth: true
-            Accessible.name: "Video position"
+            Accessible.name: "Media position"
             enabled: player.seekable && player.duration > 0
             from: 0
             to: Math.max(1, player.duration)

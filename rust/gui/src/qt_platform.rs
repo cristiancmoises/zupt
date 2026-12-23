@@ -221,6 +221,34 @@ pub fn vault_frame(engine: &QmlEngine) -> i32 {
     }
 }
 
+pub fn vault_text(engine: &QmlEngine) -> QString {
+    let ptr = engine.cpp_ptr();
+    // The provider and the returned QString own their storage on the GUI thread.
+    unsafe {
+        cpp!([ptr as "QQmlApplicationEngine *"] -> QString as "QString" {
+            return vaultMedia(ptr)->plainText();
+        })
+    }
+}
+
+pub fn vault_pages(engine: &QmlEngine) -> i32 {
+    let ptr = engine.cpp_ptr();
+    unsafe {
+        cpp!([ptr as "QQmlApplicationEngine *"] -> i32 as "int" {
+            return vaultMedia(ptr)->pageCount();
+        })
+    }
+}
+
+pub fn vault_page(engine: &QmlEngine, page: i32) -> bool {
+    let ptr = engine.cpp_ptr();
+    unsafe {
+        cpp!([ptr as "QQmlApplicationEngine *", page as "int"] -> bool as "bool" {
+            return vaultMedia(ptr)->page(page);
+        })
+    }
+}
+
 pub fn vault_video(engine: &QmlEngine, player: qmetaobject::QVariant) -> bool {
     let ptr = engine.cpp_ptr();
     unsafe {

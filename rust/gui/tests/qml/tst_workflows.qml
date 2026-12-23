@@ -31,7 +31,45 @@ TestCase {
         property int vaultCount: 0
         property bool vaultReady: false
         property string vaultError: ""
+        property bool vaultNeedsPassword: false
+        property bool manageBusy: false
+        property string manageStep: ""
+        property int manageProgress: 0
+        property string manageMessage: ""
+        property bool manageSuccess: false
+        property int manageCount: 0
+        property var edits: []
+        property string stagingAnswer: ""
+        property string nextRefusal: ""
+        signal manageChanged()
         signal vaultMedia(int index, bool thumbnail, bool success)
+
+        function queue(text, args) {
+            record("edit", [text].concat(args));
+            if (nextRefusal !== "") {
+                const refusal = nextRefusal;
+                nextRefusal = "";
+                return refusal;
+            }
+            edits = edits.concat([text]);
+            manageCount = edits.length;
+            return "";
+        }
+        function editDelete(index) { return queue("Delete " + vaultName(index), [index]); }
+        function editRename(index, to) { return queue("Rename " + vaultName(index) + " to " + to, [index, to]); }
+        function editDuplicate(index, to) { return queue("Duplicate " + vaultName(index) + " as " + to, [index, to]); }
+        function editAdd(source, to) { return queue("Add " + source, [source, to]); }
+        function editUndo() { edits = edits.slice(0, -1); manageCount = edits.length; record("editUndo", []); }
+        function editClear() { edits = []; manageCount = 0; record("editClear", []); }
+        function editText(index) { return edits[index] || ""; }
+        function editResult() { return 13 + edits.length; }
+        function manageStaging(output) { return stagingAnswer; }
+        function manageStart(output, password, allowDisk) {
+            record("manageStart", [output, password.length, allowDisk]);
+            return "";
+        }
+        function manageCancel() { record("manageCancel", []); }
+        function exportMember(index, folder) { record("exportMember", [index, folder]); return ""; }
 
         function openVault(archive, mode, key, password) {
             record("openVault", [archive, mode, key, password.length]);
@@ -47,8 +85,16 @@ TestCase {
 
         property string previewName: ""
         function vaultName(index) { return previewName || "<b>fixture</b>-" + index + ".jpg"; }
-        function vaultKind(index) { return "jpeg"; }
-        function vaultSize(index) { return 18000000; }
+        property string previewKind: "jpeg"
+        property real previewSize: 18000000
+        function vaultKind(index) { return previewKind; }
+        function vaultSize(index) { return previewSize; }
+        function mediaText() { return "<b>ação</b>\nDocument fixture"; }
+        function mediaPages() { return 2; }
+        function mediaPage(page) {
+            record("mediaPage", [page]);
+            return page >= 0 && page < 2;
+        }
         function clearMedia(all) {}
         function requestMedia(index, thumb) {
             record("requestMedia", [index, thumb]);
@@ -136,6 +182,14 @@ TestCase {
         return result;
     }
 
+    function lastCall(name) {
+        for (var i = fakeBackend.calls.length - 1; i >= 0; --i) {
+            if (fakeBackend.calls[i].name === name)
+                return fakeBackend.calls[i];
+        }
+        return null;
+    }
+
     function called(name) {
         for (var i = 0; i < fakeBackend.calls.length; ++i) {
             if (fakeBackend.calls[i].name === name)
@@ -156,6 +210,8 @@ TestCase {
 
     function init() {
         fakeBackend.calls = [];
+        fakeBackend.previewKind = "jpeg";
+        fakeBackend.previewSize = 18000000;
         fakeBackend.busy = false;
         appWindow.lastError = "";
         control("mainTabBar").currentIndex = 0;
@@ -450,6 +506,191 @@ TestCase {
         verify(called("lockVault") !== null);
         compare(grid.count, 0);
         compare(vault.selected, -1);
+    }
+
+    function test_vault_text_is_plain_and_cleared_on_close() {
+        fakeBackend.previewKind = "text";
+        fakeBackend.previewSize = 64;
+        const vault = control("vaultDialog");
+        fakeBackend.openVault("/tmp/synthetic.zupt", -1, "", "fixture");
+        vault.open();
+        tryCompare(vault, "opened", true);
+        wait(50);
+        try {
+            vault.choose(0);
+            vault.loadNext();
+            tryCompare(vault, "pending", true);
+            fakeBackend.vaultMedia(0, false, true);
+            const text = findChild(vault.contentItem, "vaultText");
+            compare(text.text, fakeBackend.mediaText());
+            compare(text.textFormat, TextEdit.PlainText);
+            verify(text.readOnly);
+            vault.choose(1);
+            compare(text.text, "");
+            fakeBackend.previewSize = 4194305;
+            vault.choose(2);
+            verify(vault.detailError.indexOf("4 MiB") >= 0);
+        } finally {
+            vault.close();
+        }
+        compare(findChild(vault.contentItem, "vaultText").text, "");
+    }
+
+    function test_vault_pdf_navigation_checks_bounds_and_clears_on_close() {
+        fakeBackend.previewKind = "pdf";
+        fakeBackend.previewSize = 1000;
+        const vault = control("vaultDialog");
+        fakeBackend.openVault("/tmp/synthetic.zupt", -1, "", "fixture");
+        vault.open();
+        tryCompare(vault, "opened", true);
+        wait(50);
+        try {
+            vault.choose(0);
+            vault.loadNext();
+            tryCompare(vault, "pending", true);
+            fakeBackend.vaultMedia(0, false, true);
+            compare(vault.documentPages, 2);
+            compare(vault.documentPage, 0);
+            const previous = findChild(vault.contentItem, "vaultPdfPrevious");
+            const next = findChild(vault.contentItem, "vaultPdfNext");
+            verify(!previous.enabled);
+            next.clicked();
+            compare(vault.documentPage, 1);
+            verify(!next.enabled);
+            vault.showDocumentPage(2);
+            compare(vault.documentPage, 1);
+            previous.clicked();
+            compare(vault.documentPage, 0);
+        } finally {
+            vault.close();
+        }
+        compare(vault.documentPages, 0);
+        compare(findChild(vault.contentItem, "vaultImage").source.toString(), "");
+    }
+
+    function test_vault_manage_queues_changes_and_saves_a_new_archive() {
+        control("mainTabBar").currentIndex = 2;
+        control("extractArchivePath").text = "/tmp/archive.zupt";
+        control("extractPrivateKey").text = "";
+        control("extractPassword").text = "fixture";
+        control("openVaultButton").clicked();
+        const vault = control("vaultDialog");
+        try {
+            tryCompare(vault, "opened", true);
+            const manage = findChild(vault, "vaultManage");
+            verify(manage !== null, "Missing the manage dialog");
+            const part = function(name) {
+                const item = findChild(manage.contentItem, name);
+                verify(item !== null, "Missing manage control " + name);
+                return item;
+            };
+            findChild(vault.contentItem, "vaultManageButton").clicked();
+            tryCompare(manage, "opened", true);
+
+            // Nothing is selected: file actions are off and nothing is queued.
+            verify(!part("manageRename").enabled);
+            verify(!part("manageDelete").enabled);
+            verify(!part("manageExport").enabled);
+            compare(part("managePendingTitle").text, "Pending changes (0)");
+            verify(!part("manageSave").enabled, "no changes and no output yet");
+
+            // Files (including ones beyond page 1) can be filtered and selected
+            // directly inside the manage dialog without opening a preview.
+            part("manageFilter").text = "-12.";
+            const fileList = part("manageFileList");
+            tryCompare(fileList, "count", 1);
+            fileList.forceLayout();
+            const row12 = fileList.itemAtIndex(0);
+            verify(row12 !== null, "Missing row for file 12");
+            compare(row12.objectName, "manageFileRow12");
+            row12.clicked();
+            tryCompare(manage, "chosen", 12);
+            compare(part("manageName").text, fakeBackend.vaultName(12));
+            part("manageFilter").text = "";
+            tryCompare(fileList, "count", 13);
+
+            vault.choose(2);
+            tryVerify(function() { return part("manageName").enabled; });
+            compare(part("manageName").text, fakeBackend.vaultName(2));
+            part("manageName").text = "renamed.txt";
+            part("manageRename").clicked();
+            part("manageDelete").clicked();
+            compare(fakeBackend.manageCount, 2);
+            compare(part("managePendingTitle").text, "Pending changes (2)");
+            compare(part("managePending0").text, "1.  Rename " + fakeBackend.vaultName(2) + " to renamed.txt");
+            compare(part("managePending1").text, "2.  Delete " + fakeBackend.vaultName(2));
+
+            // A refused change is explained and not queued.
+            fakeBackend.nextRefusal = "renamed.txt already exists.";
+            part("manageDuplicate").clicked();
+            compare(part("manageResult").text, "renamed.txt already exists.");
+            compare(fakeBackend.manageCount, 2);
+
+            part("manageAddFile").text = "/tmp/new file.txt";
+            part("manageAddName").text = "added/new file.txt";
+            part("manageAddFileButton").clicked();
+            compare(lastCall("edit").args[0], "Add /tmp/new file.txt");
+            compare(fakeBackend.manageCount, 3);
+            compare(part("manageAddFile").text, "");
+            compare(part("manageAddName").text, "");
+            part("manageUndo").clicked();
+            compare(part("manageResult").text, "");
+            compare(fakeBackend.manageCount, 2);
+
+            part("manageExportFolder").text = "/tmp";
+            part("manageExport").clicked();
+            compare(called("exportMember").args[1], "/tmp");
+
+            // Saving needs an output path, a disk confirmation when the
+            // temporary copy cannot stay in memory, and the password when the
+            // archive has one.
+            verify(!part("manageSave").enabled);
+            part("manageOutput").text = "/tmp/edited.zupt";
+            tryVerify(function() { return part("manageSave").enabled; });
+            fakeBackend.stagingAnswer = "disk:/tmp";
+            tryVerify(function() { return !part("manageSave").enabled; });
+            verify(part("manageDisk").visible);
+            // toggle() does not emit toggled(), which is what a click does.
+            part("manageDisk").checked = true;
+            part("manageDisk").toggled();
+            tryVerify(function() { return manage.diskConfirmed && part("manageSave").enabled; });
+            fakeBackend.vaultNeedsPassword = true;
+            tryVerify(function() { return !part("manageSave").enabled; });
+            part("managePassword").text = "secret";
+            tryVerify(function() { return part("manageSave").enabled; });
+            fakeBackend.stagingAnswer = "Not enough free space: about 900 MiB are needed for the temporary copy.";
+            tryVerify(function() { return !part("manageSave").enabled; });
+            verify(part("manageStagingNote").visible);
+            fakeBackend.stagingAnswer = "disk:/tmp";
+            tryVerify(function() { return part("manageSave").enabled; });
+            part("manageSave").clicked();
+            compare(called("manageStart").args, ["/tmp/edited.zupt", 6, true]);
+
+            // While a save runs nothing else can change and the dialog stays.
+            fakeBackend.manageBusy = true;
+            tryVerify(function() { return !part("manageClose").enabled && part("manageCancel").visible; });
+            part("manageCancel").clicked();
+            verify(called("manageCancel") !== null);
+            fakeBackend.manageSuccess = true;
+            fakeBackend.manageBusy = false;
+            tryCompare(part("managePassword"), "text", "");
+            part("manageClear").clicked();
+            compare(fakeBackend.manageCount, 0);
+
+            // Closing the dialog forgets the typed password and confirmation.
+            part("manageClose").clicked();
+            tryCompare(manage, "visible", false);
+            compare(manage.diskConfirmed, false);
+            compare(part("managePassword").text, "");
+        } finally {
+            fakeBackend.vaultNeedsPassword = false;
+            fakeBackend.stagingAnswer = "";
+            fakeBackend.manageBusy = false;
+            fakeBackend.manageSuccess = false;
+            fakeBackend.edits = [];
+            fakeBackend.manageCount = 0;
+            vault.close();
+        }
     }
 
     function test_vault_locks_on_escape() {
