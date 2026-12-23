@@ -268,6 +268,57 @@ supported format.
 | Video | MP4, MOV, M4V, WebM, MKV, AVI, OGV and MPEG with compatible container signatures and installed codecs. Use Play, Pause, Mute and the position slider when seeking is available. |
 | Other files | Name and size. Use normal extraction for applications outside ZUPT. |
 
+Audio files (MP3, M4A, AAC, FLAC, WAV, OGG, OGA and Opus) use the Qt
+Multimedia controls and installed codecs. PDF documents require Qt PDF at
+build time; use **Previous page** and **Next page** to navigate. TXT, TEXT,
+MD, LOG, CSV, TSV, JSON, XML, YAML, YML, TOML, INI, CONF, CFG and SRT are
+shown as read-only UTF-8 text up to 4 MiB. Markup stays literal; non-UTF-8
+text and text containing NUL bytes are rejected.
+
+Office documents are read in memory as plain text, with no temporary file and
+no external converter: Word (DOCX, DOCM, DOTX, DOC, DOT), Excel (XLSX, XLSM,
+XLTX, XLS, XLT), PowerPoint (PPTX, PPTM, PPSX, POTX, PPT, PPS, POT),
+OpenDocument (ODT, ODS, ODP and their templates) and RTF, up to 64 MiB, and the text shown is capped at 4 MiB.
+Spreadsheets list each sheet as `=== Name ===` with tab-separated cells,
+presentations list each slide in presentation order, and tables keep their
+rows. Layout, images, charts, formulas, number and date formats, headers,
+footers, comments and speaker notes are not shown, so dates in a spreadsheet
+appear as their stored serial number. Password-protected or damaged files,
+and files that expand beyond the safety limits, are refused with a message.
+The format is detected from the content, so an RTF or OOXML file saved as
+`.doc` still opens. For the older binary formats only the main text is shown:
+Word without headers, footers, footnotes and comments, Excel 97-2003 (BIFF8)
+cells without styles, and PowerPoint slide text without masters or notes.
+Excel 5/95 files, files protected with a password, and `.xls` files that are
+really HTML or plain text are refused.
+
+**Managing files.** With the vault open, **Manage…** lists and filters the
+vault entries (showing up to 200 matches at a time) so you can select any file
+— even without opening a preview — to rename, duplicate, delete or copy it to
+a folder, as well as add files or whole folders. Rename and duplicate accept a
+path such as `reports/2026/summary.txt`. Renames, duplicates, deletions and
+additions are queued under **Pending changes**; nothing is written until you
+choose **Save new archive**. The result is always a new archive: the original
+is never modified or replaced, and an existing file is never overwritten.
+
+The CLI cannot edit an archive in place, so saving extracts the archive into a
+private temporary folder (mode 0700), applies the changes there, compresses
+the result with the same password or key, tests it, extracts it again and
+compares every byte with the edited files. Only then does the new archive
+appear under its final name; on any failure or cancellation nothing is left
+behind. The temporary plaintext lives in the per-user runtime directory when
+it has room (normally memory). Otherwise the dialog asks before writing it
+next to the new archive, and warns that deleted data can remain recoverable on
+some storage. You need free space for the extracted files twice over.
+
+The new archive uses default compression; the original codec, level and
+options are not carried over. Archive listings show no dates or permissions
+and extraction in this version restores files with the current time and
+private permissions, so file dates and modes are not preserved. A password
+archive needs its password again. Links cannot be stored, empty folders are
+not kept, and **Copy file out** handles any file up to 512 MiB (including
+empty and non-previewable files); use **Extract** for larger files.
+
 Each gallery page holds up to 12 items. Images above 16 MiB skip automatic
 thumbnails. Open individual media up to 512 MiB. Larger entries stay listed.
 Image previews are limited to 32 million pixels and 16,384 pixels per side.

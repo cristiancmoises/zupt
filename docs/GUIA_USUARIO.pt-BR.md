@@ -282,6 +282,59 @@ todos os formatos suportados.
 | Vídeos | MP4, MOV, M4V, WebM, MKV, AVI, OGV e MPEG com assinaturas de contêiner compatíveis e codecs instalados. Use Play, Pause, Mute e a barra de posição quando o vídeo permitir. |
 | Demais arquivos | Nome e tamanho. Para usar outro aplicativo, faça a extração normal. |
 
+Arquivos de áudio (MP3, M4A, AAC, FLAC, WAV, OGG, OGA e Opus) usam os
+controles do Qt Multimedia e os codecs instalados. PDFs exigem Qt PDF na
+compilação; navegue com **Previous page** e **Next page**. TXT, TEXT, MD,
+LOG, CSV, TSV, JSON, XML, YAML, YML, TOML, INI, CONF, CFG e SRT aparecem
+como texto UTF-8 somente leitura, com limite de 4 MiB. A marcação aparece
+literalmente; textos com outra codificação ou bytes NUL são rejeitados.
+
+Documentos Office são lidos em memória como texto simples, sem arquivo
+temporário nem conversor externo: Word (DOCX, DOCM, DOTX, DOC, DOT), Excel
+(XLSX, XLSM, XLTX, XLS, XLT), PowerPoint (PPTX, PPTM, PPSX, POTX, PPT, PPS,
+POT), OpenDocument (ODT, ODS, ODP e modelos) e RTF, até 64 MiB, com o texto exibido limitado a 4 MiB. Planilhas
+mostram cada aba como `=== Nome ===` com células separadas por tabulação,
+apresentações mostram os slides na ordem da apresentação e as tabelas mantêm
+as linhas. Layout, imagens, gráficos, fórmulas, formatos de número e de data,
+cabeçalhos, rodapés, comentários e notas do apresentador não aparecem; por
+isso as datas de uma planilha surgem como o número de série armazenado.
+Arquivos protegidos por senha, danificados ou que excedam os limites de
+segurança são recusados com uma mensagem. O formato é detectado pelo conteúdo,
+então um RTF ou OOXML salvo como `.doc` também abre. Nos formatos binários
+antigos só o texto principal aparece: Word sem cabeçalhos, rodapés, notas e
+comentários; Excel 97-2003 (BIFF8) sem estilos; PowerPoint com o texto dos
+slides, sem mestres nem notas. Arquivos do Excel 5/95, protegidos por senha
+e `.xls` que na verdade são HTML ou texto simples são recusados.
+
+**Gestão de arquivos.** Com o cofre aberto, **Manage…** lista e filtra os
+arquivos do cofre (até 200 correspondências exibidas por vez) para você
+selecionar qualquer item — mesmo sem abrir prévia — e renomear, duplicar,
+apagar ou copiar para uma pasta, além de adicionar arquivos ou pastas inteiras.
+Renomear e duplicar aceitam um caminho como `relatorios/2026/resumo.txt`.
+Renomeações, duplicações, exclusões e adições entram em **Pending changes**;
+nada é gravado até você escolher **Save new archive**. O resultado é sempre um
+arquivo novo: o original nunca é modificado nem substituído, e um arquivo
+existente nunca é sobrescrito.
+
+O CLI não edita um arquivo no lugar. Por isso, ao salvar, a GUI extrai o
+arquivo para uma pasta temporária privada (modo 0700), aplica as mudanças
+nela, comprime o resultado com a mesma senha ou chave, testa, extrai de novo
+e compara cada byte com os arquivos editados. Só então o arquivo novo aparece
+com o nome final; em caso de falha ou cancelamento nada permanece. O texto
+claro temporário fica no diretório de execução do usuário quando há espaço
+(normalmente em memória). Caso contrário, a janela pergunta antes de gravá-lo
+ao lado do arquivo novo e avisa que dados apagados podem continuar
+recuperáveis em alguns armazenamentos. É preciso ter espaço livre para duas
+vezes o conteúdo extraído.
+
+O arquivo novo usa a compressão padrão; codec, nível e opções originais não
+são herdados. As listagens não mostram datas nem permissões e a extração
+desta versão grava os arquivos com a hora atual e permissões privadas, então
+datas e modos não são preservados. Arquivos com senha pedem a senha de novo.
+Links não podem ser guardados, pastas vazias não são mantidas, e **Copy file
+out** trata qualquer arquivo de 0 bytes até 512 MiB (inclusive arquivos sem
+prévia e vazios); use **Extract** para os maiores.
+
 Cada página exibe até 12 itens. Imagens acima de 16 MiB aparecem sem
 miniatura automática. A visualização individual aceita até 512 MiB por
 arquivo. Os itens maiores continuam listados. As imagens podem ter até

@@ -108,13 +108,15 @@ Setup and workflows are described in the [GUI guide](gui/README.md).
 
 **Media vault (5.2.12).** In **Extract**, select an encrypted `.zupt`, enter
 its password or choose the matching private key, then select **Open vault**.
-Browse photos, animated GIF and WebP files, and videos inside the desktop
+Browse photos, animated GIF and WebP files, videos, audio, PDFs, Office documents (DOCX, XLSX, PPTX, DOC, XLS, PPT, ODF, RTF) and UTF-8 text inside the desktop
 app. **Lock vault**, Esc, minimizing or closing the window ends the session.
+**Manage…** renames, duplicates, deletes, adds and copies files, always into a
+new, tested archive; the original is never changed.
 See [formats, memory limits and Qt requirements](docs/USER_GUIDE.md#media-vault).
 
 ![ZUPT-GUI encrypted vault gallery with JPEG, PNG, BMP, GIF and WebP thumbnails, video tiles and a plain file](docs/images/vault-gallery.png)
 
-Every format the vault can preview, opened from one password-protected
+Image and video previews opened from one password-protected
 archive. Videos are shown mid-playback after pause, mute and seek.
 
 | Images | | |

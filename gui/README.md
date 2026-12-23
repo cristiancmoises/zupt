@@ -42,7 +42,43 @@ backend for video playback, and Qt Image Formats for WebP. When Qt modules
 are installed in separate prefixes, set `ZUPT_QT_MULTIMEDIA_INCLUDE` to the
 directory containing `QtMultimedia/QMediaPlayer` and add the corresponding
 library, QML and plugin directories to the Qt search paths. Builds without
-Multimedia headers support image previews only.
+Multimedia headers cannot play audio or video; image and text previews remain available.
+
+PDF previews additionally require Qt PDF headers and libraries. For separate
+prefixes, set `ZUPT_QT_PDF_INCLUDE` to the directory containing
+`QtPdf/QPdfDocument` and `ZUPT_QT_PDF_LIBRARY` to its library directory.
+Keep the Qt modules compatible with the Qt runtime used by the application.
+Without PDF support the vault reports a preview error for PDF files.
+
+The document provider regression uses synthetic PDF pages held in memory:
+
+```sh
+work=$(mktemp -d)
+c++ -std=c++17 -fPIC -no-pie -DZUPT_PDF rust/gui/tests/vault_documents.cpp \
+  -o "$work/vault-documents" $(pkg-config --cflags --libs Qt6Quick Qt6Pdf)
+QT_QPA_PLATFORM=offscreen "$work/vault-documents"
+rm -r "$work"
+```
+
+For the complete document workflow, use a matching CLI and build with both
+Qt PDF and Qt Multimedia enabled. The fixture generator creates temporary
+hybrid-recipient keys and an encrypted archive, then tests, extracts and
+compares it before the GUI run. The native driver opens the actual window,
+backend and CLI; it checks wrong-key rejection, literal UTF-8 text, Word and
+spreadsheet documents, queued edits saved to a new archive, copying a member
+out, PDF navigation, audio playback controls, invalid documents and locking. It also
+checks that the viewer leaves no extracted files in its isolated directory.
+
+```sh
+work=$(mktemp -d)
+export ZUPT_BIN="$(command -v zupt)"
+python3 rust/gui/tests/document-fixture.py "$work/fixture" --cli "$ZUPT_BIN"
+ZUPT_DOCUMENT_FIXTURE="$work/fixture" ZUPT_DOCUMENT_OUTPUT="$work/result" \
+  CARGO_TARGET_DIR="$work/target" QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+  cargo run --locked --offline --manifest-path rust/gui/Cargo.toml --example vault_documents
+# Retain the exit status and any needed test logs before removing the workspace.
+rm -r "$work"
+```
 
 With the matching CLI, use **Extract → Open vault**. [Media formats and limits](../docs/USER_GUIDE.md#media-vault)
 

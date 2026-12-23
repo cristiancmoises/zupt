@@ -80,7 +80,8 @@ propriedade dos caminhos.
 Na candidata 5.2.12, use **Extract → Open vault** para abrir a galeria
 com senha ou chave privada. Compile a CLI e a interface da mesma revisão.
 Instale Qt Image Formats para WebP e Qt Multimedia com os cabeçalhos,
-o módulo QML e o backend de reprodução para vídeos.
+o módulo QML e o backend de reprodução para vídeos e áudio. PDFs exigem
+Qt PDF; sem ele, o cofre recusa o PDF e informa o motivo.
 [Guia do cofre](docs/GUIA_USUARIO.pt-BR.md#cofre-de-mídia)
 
 A GUI Rust/Qt executa a CLI local para compactar, verificar e restaurar
