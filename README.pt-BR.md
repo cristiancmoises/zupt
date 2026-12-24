@@ -19,8 +19,9 @@ desktop em Qt são implementados em Rust.
 
 > **Situação da versão.** A versão atual é o **ZUPT 5.2.12**. Ela adiciona
 > o cofre somente leitura do desktop para imagens, vídeo, áudio, PDF, texto e
-> documentos Office, acompanha o codec VaptVupt 2.65.14 e reforça o
-> tratamento de buffers seguros. Arquivos e chaves existentes dispensam
+> documentos Office, volta a gravar quadros VaptVupt com os estágios de
+> entropia e o parsing ótimo do 5.2.10, usando o codificador Rust do
+> VaptVupt Codec 3.0.0, e reforça o tratamento de buffers seguros. Arquivos e chaves existentes dispensam
 > conversão. Veja as [mudanças](CHANGELOG.md). Para reproduzir os pacotes
 > publicados, compile a partir da tag assinada `v5.2.12`.
 
@@ -102,13 +103,106 @@ pacote comunitário para openSUSE.
 O [perfil PQ versionado](THREAT_MODEL.md#current-rust-native-pq-profile)
 documenta migração, compatibilidade e limites de validação.
 
-## Codec VaptVupt 2.65.14
+## Codec VaptVupt 3.0.0
 
-A versão em Rust acompanha o VaptVupt 2.65.14. O formato de quadros v1 não
-mudou: o ZUPT lê os quadros gravados pela ferramenta de linha de comando
-2.65.14 nos três modos, com BCJ e com threads, e essa ferramenta lê os
-quadros do ZUPT. Arquivos existentes dispensam migração; arquivos sem
+O ZUPT grava quadros VaptVupt com o codificador do VaptVupt Codec 3.0.0
+(tag assinada `v3.0.0`), incluído em `rust/vendor`. Ele produz os mesmos
+bytes que o codec em C; assim, os níveis 3 a 9 recuperam os estágios de
+entropia Huffman/ANS, e os níveis 8 e 9 o parsing ótimo, ausentes no
+gravador Rust do 5.2.11. O decodificador Rust do próprio ZUPT, que acompanha
+o VaptVupt 2.65.14, lê os quadros. O formato de quadros v1 não mudou: o ZUPT
+lê os quadros gravados pela ferramenta de linha de comando do codec nos três
+modos, com BCJ e com threads, e o ZUPT 5.2.10 e o 5.2.11 leem os novos
+arquivos. Arquivos existentes dispensam migração; arquivos sem
 criptografia continuam no formato 1.6 e os novos cifrados no 1.7.
+
+## Compressão e velocidade comparadas a outras ferramentas
+
+Medido em 24 de dezembro de 2026 com o codificador da versão 5.2.12 num Intel
+Core i7-13700HX (24 threads, 16 GB de RAM) com GNU Guix, com entrada e saída em
+tmpfs. Cada ferramenta arquiva o mesmo diretório e o restaura; cada restauração
+foi comparada com a entrada por `diff -r`. Compressores de fluxo único rodam
+como `tar -c | compressor` e `descompressor | tar -x` (GNU tar 1.35), então
+todos os tempos incluem o arquivamento. O ZUPT grava arquivos sem criptografia,
+com somas por bloco e trailer de integridade. Os tempos são o melhor de duas
+execuções; a taxa é o tamanho da entrada dividido pelo do arquivo (maior é
+melhor) e MB/s conta bytes de entrada (1 MB = 10^6). Versões: gzip 1.14, bzip2
+1.0.8, xz 5.4.5, zstd 1.5.7, brotli 1.2.0, lz4 1.10.0 e 7-Zip 26.04.
+
+Entradas: o [corpus Silesia](https://sun.aei.polsl.pl/~sdeor/corpus/silesia.zip)
+(12 arquivos, 211,9 MB, SHA-256 de `silesia.zip`
+`0626e25f45c0ffb5dc801f13b7c82a3b75743ba07e3a71835a41e3d9f63c77af`), o
+[enwik8](http://mattmahoney.net/dc/enwik8.zip) (100 MB de XML da Wikipédia,
+SHA-256 de `enwik8.zip`
+`547994d9980ebed1288380d652999f38a14fe291a6247c157c3d33d4932534bc`) e a árvore
+de fontes candidata do ZUPT 5.2.12 (`git archive 8d4731f`, 2.631 arquivos,
+38,1 MB).
+
+Silesia, uma thread:
+
+| Ferramenta (1 thread) | Taxa | Compressão MB/s | Descompressão MB/s |
+| --- | --: | --: | --: |
+| **ZUPT -l 7 (padrão)** | 3.12 | 29 | 130 |
+| **ZUPT -l 9** | 3.36 | 1.6 | 129 |
+| **ZUPT -l 9 --solid** | 3.33 | 1.4 | 127 |
+| tar + gzip -6 | 3.11 | 40 | 394 |
+| tar + gzip -9 | 3.13 | 17 | 387 |
+| tar + bzip2 -9 | 3.88 | 15 | 42 |
+| tar + xz -6 | 4.31 | 3.4 | 93 |
+| tar + xz -9 | 4.35 | 3.1 | 93 |
+| tar + zstd -3 | 3.20 | 228 | 1116 |
+| tar + zstd -19 | 4.01 | 3.0 | 1080 |
+| tar + brotli -q 9 | 3.75 | 8.0 | 515 |
+| tar + lz4 | 2.10 | 1257 | 1836 |
+| 7-Zip -mx9 (LZMA2) | 4.35 | 3.2 | 111 |
+
+Taxa em cada entrada, uma thread:
+
+| Ferramenta | Silesia | enwik8 | Fonte do ZUPT |
+| --- | --: | --: | --: |
+| **ZUPT -l 7 (padrão)** | 3.12 | 2.72 | 3.06 |
+| **ZUPT -l 9** | 3.36 | 2.94 | 3.17 |
+| **ZUPT -l 9 --solid** | 3.33 | 2.94 | 4.22 |
+| tar + gzip -6 | 3.11 | 2.74 | 3.48 |
+| tar + gzip -9 | 3.13 | 2.74 | 3.52 |
+| tar + bzip2 -9 | 3.88 | 3.45 | 4.32 |
+| tar + xz -6 | 4.31 | 3.79 | 4.81 |
+| tar + xz -9 | 4.35 | 4.02 | 4.91 |
+| tar + zstd -3 | 3.20 | 2.82 | 3.92 |
+| tar + zstd -19 | 4.01 | 3.71 | 4.75 |
+| tar + brotli -q 9 | 3.75 | 3.37 | 4.52 |
+| tar + lz4 | 2.10 | 1.75 | 2.60 |
+| 7-Zip -mx9 (LZMA2) | 4.35 | 4.03 | 4.93 |
+
+Silesia com as 24 threads (`-t 0`, `-T0`; o 7-Zip usa suas threads padrão):
+
+| Ferramenta (24 threads) | Taxa | Compressão MB/s | Descompressão MB/s |
+| --- | --: | --: | --: |
+| **ZUPT -l 7 (padrão)** | 3.12 | 95 | 402 |
+| **ZUPT -l 9** | 3.36 | 3.8 | 242 |
+| tar + xz -6 -T0 | 4.28 | 19 | 441 |
+| tar + zstd -19 -T0 | 4.01 | 12 | 1116 |
+| tar + zstd -3 -T0 | 3.20 | 1235 | 1177 |
+| 7-Zip -mx9 (LZMA2) | 4.35 | 5.2 | 112 |
+
+O que os números mostram:
+
+- No nível padrão o ZUPT comprime como o `gzip -6`/`-9` e restaura entre um
+  quarto e um terço da velocidade do gzip. O `zstd -3` é mais rápido, com taxa
+  melhor.
+- `-l 9` gera os menores arquivos do ZUPT, mas comprime devagar. bzip2,
+  brotli, zstd -19, xz e 7-Zip geram arquivos menores nas três entradas.
+- `--solid` faz diferença com muitos arquivos pequenos: no nível 9 leva a
+  árvore de fontes de 3,17 a 4,22.
+- Nenhuma das outras ferramentas cifra ou autentica o arquivo. O nível de
+  compressão não altera a criptografia, a verificação de integridade nem a
+  verificação por membro do ZUPT; as tabelas medem apenas o custo da
+  compressão.
+
+Até o 5.2.11 o gravador Rust emitia tokens LZ simples em todos os níveis; na
+árvore de fontes chegava a 2,48 no nível padrão. O 5.2.12 restaura os estágios
+de entropia do codec ([mudanças](CHANGELOG.md)). `zupt bench --compare` faz uma
+comparação rápida embutida com gzip, lz4 e zstd numa pequena amostra gerada.
 
 ## Aplicativo de desktop e cofre de mídia
 
@@ -226,8 +320,7 @@ outro.
 | 5.2.9 | 2.65.11 |
 | 5.2.10 | 2.65.13 |
 | 5.2.11 | 2.65.13 (porte em Rust) |
-| 5.2.12 | 2.65.14 (porte em Rust) |
-| 5.2.12 | 2.65.14 (porte em Rust) |
+| 5.2.12 | codificador 3.0.0, porte do decodificador 2.65.14 (Rust) |
 
 Repositórios: [GitHub](https://github.com/cristiancmoises/zupt) ·
 [Security Ops](https://git.securityops.co/cristiancmoises/zupt) ·

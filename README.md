@@ -18,8 +18,9 @@ application are implemented in Rust.
 
 > **Release status.** The current release is **ZUPT 5.2.12**. It adds the
 > read-only desktop vault for images, video, audio, PDF, text and Office
-> documents, follows the VaptVupt 2.65.14 codec and tightens secure buffer
-> handling. Existing archives and keys need no conversion. See the
+> documents, writes VaptVupt frames with the VaptVupt Codec 3.0.0 Rust encoder
+> again with the entropy stages and optimal parse of 5.2.10, and tightens
+> secure buffer handling. Existing archives and keys need no conversion. See the
 > [changes](CHANGELOG.md). To reproduce published packages, build from the
 > signed `v5.2.12` tag.
 
@@ -98,13 +99,104 @@ community openSUSE package.
 The [versioned PQ profile](THREAT_MODEL.md#current-rust-native-pq-profile)
 documents migration commands, compatibility and validation limits.
 
-## VaptVupt codec 2.65.14
+## VaptVupt codec 3.0.0
 
-The Rust port follows VaptVupt 2.65.14. The v1 frame format is unchanged:
-ZUPT reads frames written by the 2.65.14 command-line tool in all three modes,
-with BCJ and with threads, and that tool reads ZUPT's frames. Existing
+ZUPT writes VaptVupt frames with the encoder of VaptVupt Codec 3.0.0 (signed
+tag `v3.0.0`), bundled under `rust/vendor`. It produces the same bytes as the
+C codec, so levels 3-9 regain the Huffman/ANS entropy stages and level 8-9
+optimal parse that the 5.2.11 Rust writer lacked. ZUPT's own Rust decoder,
+which follows VaptVupt 2.65.14, reads the frames. The v1 frame format is
+unchanged: ZUPT reads frames written by the codec's command-line tool in all
+three modes, with BCJ and with threads, and ZUPT 5.2.10 and 5.2.11 read the
+new archives. Existing
 archives need no migration; plain archives stay at format 1.6 and new
 encrypted archives at 1.7.
+
+## Compression and speed compared with other tools
+
+Measured on 24 December 2026 with the ZUPT 5.2.12 release encoder on an Intel
+Core i7-13700HX (24 threads, 16 GB RAM) running GNU Guix, with input and output
+in tmpfs. Every tool archives the same directory and restores it; each restore
+was compared with its input by `diff -r`. Single-stream compressors run as
+`tar -c | compressor` and `decompressor | tar -x` (GNU tar 1.35), so all times
+include archiving. ZUPT writes plain archives with its per-block checksums and
+integrity trailer. Times are the best of two runs; ratio is input size divided
+by archive size (higher is better) and MB/s counts input bytes (1 MB = 10^6).
+Versions: gzip 1.14, bzip2 1.0.8, xz 5.4.5, zstd 1.5.7, brotli 1.2.0, lz4
+1.10.0 and 7-Zip 26.04.
+
+Inputs: the [Silesia corpus](https://sun.aei.polsl.pl/~sdeor/corpus/silesia.zip)
+(12 files, 211.9 MB, `silesia.zip` SHA-256
+`0626e25f45c0ffb5dc801f13b7c82a3b75743ba07e3a71835a41e3d9f63c77af`),
+[enwik8](http://mattmahoney.net/dc/enwik8.zip) (100 MB of Wikipedia XML,
+`enwik8.zip` SHA-256
+`547994d9980ebed1288380d652999f38a14fe291a6247c157c3d33d4932534bc`) and the
+ZUPT 5.2.12 candidate source tree (`git archive 8d4731f`, 2,631 files,
+38.1 MB).
+
+Silesia, one thread:
+
+| Tool (1 thread) | Ratio | Compress MB/s | Decompress MB/s |
+| --- | --: | --: | --: |
+| **ZUPT -l 7 (default)** | 3.12 | 29 | 130 |
+| **ZUPT -l 9** | 3.36 | 1.6 | 129 |
+| **ZUPT -l 9 --solid** | 3.33 | 1.4 | 127 |
+| tar + gzip -6 | 3.11 | 40 | 394 |
+| tar + gzip -9 | 3.13 | 17 | 387 |
+| tar + bzip2 -9 | 3.88 | 15 | 42 |
+| tar + xz -6 | 4.31 | 3.4 | 93 |
+| tar + xz -9 | 4.35 | 3.1 | 93 |
+| tar + zstd -3 | 3.20 | 228 | 1116 |
+| tar + zstd -19 | 4.01 | 3.0 | 1080 |
+| tar + brotli -q 9 | 3.75 | 8.0 | 515 |
+| tar + lz4 | 2.10 | 1257 | 1836 |
+| 7-Zip -mx9 (LZMA2) | 4.35 | 3.2 | 111 |
+
+Ratio on each input, one thread:
+
+| Tool | Silesia | enwik8 | ZUPT source |
+| --- | --: | --: | --: |
+| **ZUPT -l 7 (default)** | 3.12 | 2.72 | 3.06 |
+| **ZUPT -l 9** | 3.36 | 2.94 | 3.17 |
+| **ZUPT -l 9 --solid** | 3.33 | 2.94 | 4.22 |
+| tar + gzip -6 | 3.11 | 2.74 | 3.48 |
+| tar + gzip -9 | 3.13 | 2.74 | 3.52 |
+| tar + bzip2 -9 | 3.88 | 3.45 | 4.32 |
+| tar + xz -6 | 4.31 | 3.79 | 4.81 |
+| tar + xz -9 | 4.35 | 4.02 | 4.91 |
+| tar + zstd -3 | 3.20 | 2.82 | 3.92 |
+| tar + zstd -19 | 4.01 | 3.71 | 4.75 |
+| tar + brotli -q 9 | 3.75 | 3.37 | 4.52 |
+| tar + lz4 | 2.10 | 1.75 | 2.60 |
+| 7-Zip -mx9 (LZMA2) | 4.35 | 4.03 | 4.93 |
+
+Silesia with all 24 threads (`-t 0`, `-T0`; 7-Zip uses its default threads):
+
+| Tool (24 threads) | Ratio | Compress MB/s | Decompress MB/s |
+| --- | --: | --: | --: |
+| **ZUPT -l 7 (default)** | 3.12 | 95 | 402 |
+| **ZUPT -l 9** | 3.36 | 3.8 | 242 |
+| tar + xz -6 -T0 | 4.28 | 19 | 441 |
+| tar + zstd -19 -T0 | 4.01 | 12 | 1116 |
+| tar + zstd -3 -T0 | 3.20 | 1235 | 1177 |
+| 7-Zip -mx9 (LZMA2) | 4.35 | 5.2 | 112 |
+
+What the numbers show:
+
+- At the default level ZUPT compresses like `gzip -6`/`-9` and restores at a
+  quarter to a third of gzip's speed. `zstd -3` is faster at a better ratio.
+- `-l 9` gives ZUPT's smallest archives but compresses slowly. bzip2, brotli,
+  zstd -19, xz and 7-Zip produce smaller archives on all three inputs.
+- `--solid` matters for many small files: at level 9 it takes the source tree
+  from 3.17 to 4.22.
+- None of the other tools encrypts or authenticates the archive. ZUPT's
+  compression level does not change its encryption, integrity checking or
+  per-member verification; the tables measure the compression cost only.
+
+Up to 5.2.11 the Rust writer emitted plain LZ tokens at every level; on the
+source tree it reached 2.48 at the default level. 5.2.12 restores the codec's
+entropy stages ([changes](CHANGELOG.md)). `zupt bench --compare` runs a quick
+built-in comparison against gzip, lz4 and zstd on a small generated sample.
 
 ## Desktop application and media vault
 
@@ -215,7 +307,7 @@ distinct deliverables; tests for one do not validate the other.
 | 5.2.9 | 2.65.11 |
 | 5.2.10 | 2.65.13 |
 | 5.2.11 | 2.65.13 (Rust port) |
-| 5.2.12 | 2.65.14 (Rust port) |
+| 5.2.12 | 3.0.0 encoder, 2.65.14 decoder port (Rust) |
 
 Source mirrors: [GitHub](https://github.com/cristiancmoises/zupt) ·
 [Security Ops](https://git.securityops.co/cristiancmoises/zupt) ·
