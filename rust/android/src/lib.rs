@@ -414,8 +414,17 @@ mod tests {
         let data = sample();
         let mut bytes = archive(&data, Compression::VaptVupt, DiskEncryption::Plain);
         assert!(extract(&mut Cursor::new(&bytes), None, 1, &mut Vec::new()).is_err());
-        let middle = bytes.len() / 2;
-        bytes[middle] ^= 0x40;
+        // Corrupt the magic of a VaptVupt frame near the middle. An arbitrary
+        // offset can land on a byte the decoder ignores, such as a frame's
+        // mode hint, which leaves the restored data unchanged.
+        let frames: Vec<usize> = bytes
+            .windows(4)
+            .enumerate()
+            .filter(|(_, window)| *window == [0, 1, 0x56, 0x56])
+            .map(|(offset, _)| offset)
+            .collect();
+        assert!(frames.len() > 1);
+        bytes[frames[frames.len() / 2] + 2] ^= 0x40;
         assert!(list(&mut Cursor::new(&bytes), None).is_err());
         assert!(verify(&mut Cursor::new(&bytes), None).is_err());
         assert!(extract(&mut Cursor::new(&bytes), None, 0, &mut Vec::new()).is_err());
