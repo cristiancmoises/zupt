@@ -757,8 +757,12 @@ jobs:
             $qmlProcess.Refresh()
             $qmlOutput = [IO.File]::ReadAllText($qmlLog)
             Write-Output $qmlOutput
-            if ($qmlProcess.ExitCode -ne 0 -or $qmlOutput -notmatch 'Totals: 15 passed, 0 failed, 0 skipped') {
-              throw 'QML interaction tests did not pass all thirteen workflows and their setup/cleanup checks'
+            # Every test_ function plus initTestCase and cleanupTestCase must pass.
+            $qmlWorkflows = @(Select-String -Path (Join-Path $qmlInput '*.qml') -Pattern '^\s*function test_').Count
+            if ($qmlWorkflows -lt 1) { throw 'No QML interaction workflows were found' }
+            $qmlExpected = "Totals: $($qmlWorkflows + 2) passed, 0 failed, 0 skipped"
+            if ($qmlProcess.ExitCode -ne 0 -or -not $qmlOutput.Contains($qmlExpected)) {
+              throw "QML interaction tests did not pass all $qmlWorkflows workflows and their setup/cleanup checks"
             }
           } finally { $qmlProcess.Dispose() }
           & cargo fmt --manifest-path rust/gui/Cargo.toml --check
