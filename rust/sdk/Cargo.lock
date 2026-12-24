@@ -353,6 +353,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "vaptvupt-decoder"
+version = "0.1.0"
+dependencies = [
+ "vaptvupt-xxh64",
+]
+
+[[package]]
+name = "vaptvupt-encoder"
+version = "0.1.0"
+dependencies = [
+ "vaptvupt-decoder",
+ "vaptvupt-xxh64",
+]
+
+[[package]]
+name = "vaptvupt-xxh64"
+version = "0.1.0"
+
+[[package]]
 name = "x25519-dalek"
 version = "3.0.0"
 dependencies = [
@@ -385,6 +404,7 @@ dependencies = [
  "sha2",
  "sha3",
  "shake",
+ "vaptvupt-encoder",
  "x25519-dalek",
  "zeroize",
  "zupt-jasmin",

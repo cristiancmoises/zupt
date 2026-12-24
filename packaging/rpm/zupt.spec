@@ -24,7 +24,7 @@ Version:        5.2.12
 Release:        1%{?dist}
 Summary:        Backup compression with authenticated and post-quantum encryption
 
-License:        AGPL-3.0-or-later AND GPL-3.0-or-later AND BSD-2-Clause AND BSD-3-Clause AND CC0-1.0 AND MIT AND Unicode-3.0
+License:        AGPL-3.0-or-later AND GPL-3.0-or-later AND Apache-2.0 AND BSD-2-Clause AND BSD-3-Clause AND CC0-1.0 AND MIT AND Unicode-3.0
 URL:            https://github.com/cristiancmoises/zupt
 Source0:        %{url}/archive/v%{version}/%{name}-%{version}.tar.gz
 
@@ -52,7 +52,7 @@ BuildRequires:  tar
 # python3 is needed for regression and extracted-package checks.
 # The shipped CLI binary has no Python dependency.
 
-Provides:       bundled(vaptvupt-codec) = 2.65.14
+Provides:       bundled(vaptvupt-codec) = 3.0.0
 
 %description
 ZUPT is a Rust backup compression utility for Linux featuring:
@@ -113,7 +113,8 @@ bash scripts/install-rust-licenses.sh "%{buildroot}%{_datadir}/licenses/%{name}/
 * Sat Dec 12 2026 Cristian Cezar Moisés <sac@securityops.co> - 5.2.12-1
 - Validate secure buffer sizes before reading input and wipe before unlocking.
 - Expand SDK tests and include the Android archive reader in the source.
-- Follow VaptVupt codec 2.65.14; the frame format is unchanged.
+- Write VaptVupt frames with the VaptVupt Codec 3.0.0 Rust encoder, restoring
+  the entropy stages and optimal parse; the frame format is unchanged.
 
 * Sun Dec 06 2026 Cristian Cezar Moisés <sac@securityops.co> - 5.2.11-1
 - Build the command-line tool entirely from the Rust implementation; the C

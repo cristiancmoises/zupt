@@ -71,7 +71,8 @@ and
 for the exact boundary and historical-format limitations.
 .
 .PP
-The bundled compression codec is the Rust port of VaptVupt codec 2.65.14.
+The bundled compression codec writes frames with the VaptVupt Codec 3.0.0
+Rust encoder and reads them with the Rust port of VaptVupt codec 2.65.14.
 Automatic codec selection uses VaptVupt where the supported AVX2 or NEON path
 is available and uses the portable LZHP codec otherwise. Use a codec-selection
 option only when a specific choice is required.

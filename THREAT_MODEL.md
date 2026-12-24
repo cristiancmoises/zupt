@@ -136,8 +136,11 @@ AES-NI and AVX at run time. Other targets use equivalent portable Rust, which
 the tests compare with the assembly. Architecture portability is a source property, not evidence that an unexecuted
 architecture passed.
 
-The bundled compression boundary is the Rust port of VaptVupt codec 2.65.14
-at commit `10a0e30bb9e29dde6d5fe2e83025ee02cb08cc2e`. ZUPT continues to verify decoded
+The bundled compression boundary is the VaptVupt Codec 3.0.0 Rust encoder
+(commit `82373958ca1729990f249b4f4147110b66168cb3`) and ZUPT's Rust port of
+the VaptVupt codec 2.65.14 decoder at commit
+`10a0e30bb9e29dde6d5fe2e83025ee02cb08cc2e`. Every written frame is decoded
+by that port and compared with its block before it is accepted. ZUPT continues to verify decoded
 data with exact-length checks and its own per-block XXH64 outside the codec.
 Encrypted modes additionally authenticate ciphertext and canonical metadata
 with HMAC-SHA256. Codec tests and sanitizers are evidence for exercised paths,

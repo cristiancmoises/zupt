@@ -9,9 +9,10 @@ Since 5.2.11 ZUPT is implemented in Rust. The VaptVupt codec is ported to
 `rust/format/src/checksum.rs` (BSD-2-Clause in addition) and the inverse x86
 BCJ filter to `rust/format/src/vv.rs`. Sections below that name `src/` or
 `include/` files record the C sources of releases up to 5.2.10, from which
-those ports derive. The 5.2.12 port follows VaptVupt codec 2.65.14, tag
-`v2.65.14` at commit `10a0e30bb9e29dde6d5fe2e83025ee02cb08cc2e`; the
-v1 frame format is unchanged. The Jasmin section describes the current
+those ports derive. The 5.2.12 decoder port follows VaptVupt codec 2.65.14,
+tag `v2.65.14` at commit `10a0e30bb9e29dde6d5fe2e83025ee02cb08cc2e`; the
+v1 frame format is unchanged. Since 5.2.12 frames are written by the bundled
+VaptVupt Codec 3.0.0 Rust encoder described below. The Jasmin section describes the current
 `jasmin/` sources.
 
 Rust CLI and SDK installations include the bundled crates' original license,
@@ -79,9 +80,27 @@ It adds no replacement implementation, generated table or runtime dependency;
 the helper and codec provenance above remain unchanged. Its formal result
 covers selected helper ranges, not caller bounds or complete decoder safety.
 
-The openSUSE and RPM packages declare the current Rust port as
-`bundled(vaptvupt-codec) = 2.65.14`. No compiled codec object or library is
+The openSUSE and RPM packages declare the current codec as
+`bundled(vaptvupt-codec) = 3.0.0`. No compiled codec object or library is
 distributed in the source tree or source archive.
+
+## VaptVupt Codec 3.0.0 Rust encoder
+
+ZUPT writes VaptVupt frames with the encoder crates of VaptVupt Codec 3.0.0,
+signed tag `v3.0.0` (tag object `8584a8729901ed22f4654215d9219dfd263fe2be`,
+commit `82373958ca1729990f249b4f4147110b66168cb3`), from
+https://github.com/cristiancmoises/vaptvupt-codec. They are bundled with their
+license and notice files under `rust/vendor`:
+
+| Crate | Version | Upstream directory | License |
+| --- | --- | --- | --- |
+| vaptvupt-encoder | 0.1.0 | `rust/encoder` | Apache-2.0 |
+| vaptvupt-decoder | 0.1.0 | `rust/decoder` | Apache-2.0 |
+| vaptvupt-xxh64 | 0.1.0 | `rust/xxh64` | BSD-2-Clause (derived from xxHash, Copyright (c) 2012-2021 Yann Collet) |
+
+The sources are byte-identical to the tag. Only the encoder and decoder
+manifests change their sibling path dependencies; each `ZUPT-PATCH.md`
+records that change. The crates forbid unsafe code.
 
 ## Jasmin and textual assembly
 

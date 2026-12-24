@@ -84,8 +84,10 @@ process. See [the public header](sdk/include/zuptsdk.h) for ownership rules.
 
 ## Bundled codec boundary
 
-ZUPT 5.2.12 bundles a Rust port of VaptVupt codec 2.65.14 (tag `v2.65.14`,
-commit `10a0e30bb9e29dde6d5fe2e83025ee02cb08cc2e`). Its decoder rejects
+ZUPT 5.2.12 writes frames with the bundled VaptVupt Codec 3.0.0 Rust encoder
+(tag `v3.0.0`, commit `82373958ca1729990f249b4f4147110b66168cb3`, no unsafe
+code) and reads them with its Rust port of VaptVupt codec 2.65.14 (tag
+`v2.65.14`, commit `10a0e30bb9e29dde6d5fe2e83025ee02cb08cc2e`). Its decoder rejects
 truncated frames, size mismatches and bad checksums, which reduces
 malformed-input risk at the compression boundary. These checks and the
 project tests are not a security certification. ZUPT retains its

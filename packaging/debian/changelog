@@ -2,7 +2,9 @@ zupt (5.2.12-1) UNRELEASED; urgency=medium
 
   * Check secure buffer sizes before reading and wipe storage before unlock.
   * Exercise the SDK feature combinations and Android archive reader.
-  * Follow VaptVupt codec 2.65.14; the frame format is unchanged.
+  * Write VaptVupt frames with the VaptVupt Codec 3.0.0 Rust encoder,
+    restoring the entropy stages and optimal parse; the frame format is
+    unchanged.
 
  -- Cristian Cezar Moisés <sac@securityops.co>  Sat, 12 Dec 2026 00:00:00 -0300
 

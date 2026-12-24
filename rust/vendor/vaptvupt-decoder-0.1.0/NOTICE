@@ -1,0 +1,6 @@
+VaptVupt Codec
+Copyright 2026 Cristian Cezar Moisés
+
+The VaptVupt Rust frame decoder is licensed under the Apache License,
+Version 2.0. See LICENSE. It uses the vaptvupt-xxh64 crate, which keeps
+its BSD-2-Clause notice.

@@ -55,13 +55,12 @@ impl Pool {
                 while let Ok(raw) = jobs.recv() {
                     let raw_len = raw.len();
                     let checksum = xxh64(&raw);
-                    let result =
-                        encode_data(compression, &raw, checksum).map(|(codec, encoded)| Block {
-                            raw_len,
-                            checksum,
-                            codec,
-                            payload: encoded.unwrap_or(raw),
-                        });
+                    let result = encode_data(compression, &raw).map(|(codec, encoded)| Block {
+                        raw_len,
+                        checksum,
+                        codec,
+                        payload: encoded.unwrap_or(raw),
+                    });
                     if results.send(result).is_err() {
                         break;
                     }
