@@ -149,6 +149,8 @@ cmp demo/input/leia.txt demo/restored/demo/input/leia.txt
 ```
 
 A extração preserva o caminho arquivado `demo/input` dentro do diretório de destino.
+O arquivo registra arquivos e os diretórios que os contêm; um diretório vazio
+não é armazenado nem recriado na extração.
 Para usar uma única thread na extração, acrescente `-t 1` a `zupt extract`. Execute `zupt test` sem essa opção.
 
 Use `zupt --help` e `man zupt` para consultar todas as opções. Mantenha

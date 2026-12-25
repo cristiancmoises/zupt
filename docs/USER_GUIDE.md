@@ -144,6 +144,8 @@ cmp demo/input/readme.txt demo/restored/demo/input/readme.txt
 ```
 
 Extraction preserves the archived path `demo/input` under the output directory.
+Archives record files and the directories that contain them; an empty
+directory is not stored and is not recreated by extraction.
 For single-threaded extraction, add `-t 1` to `zupt extract`. Run `zupt test` without a thread option.
 
 Use `zupt --help` and `man zupt` for the complete option set. Keep passwords
