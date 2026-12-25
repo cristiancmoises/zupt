@@ -1,6 +1,6 @@
 [package]
 name = "zupt-jasmin"
-version = "5.2.11"
+version = "5.2.12"
 edition = "2021"
 rust-version = "1.93"
 license = "AGPL-3.0-or-later"

@@ -53,11 +53,12 @@ curve25519-donna-derived X25519 portions, so the RPM uses:
 AGPL-3.0-or-later AND GPL-3.0-or-later AND BSD-2-Clause AND BSD-3-Clause AND CC0-1.0
 ```
 
-The bundled codec is VaptVupt codec tag `v2.65.13` at commit
-`e30dc9329be7cf9f233b1ac0b1fc9ed31f530391` and is declared as
-`bundled(vaptvupt-codec) = 2.65.13`. The refresh preserves ZUPT's wrapper
-defaults and the downstream ANS reserve, platform wipe, BCJ attribution, and
-XXH64 notice changes recorded in `THIRD-PARTY-NOTICES.md`. The package retains
+The bundled codec is the VaptVupt Codec 3.0.0 Rust encoder (tag `v3.0.0` at
+commit `82373958ca1729990f249b4f4147110b66168cb3`, under `rust/vendor`) with
+ZUPT's Rust decoder port of tag `v2.65.14` at commit
+`10a0e30bb9e29dde6d5fe2e83025ee02cb08cc2e`. It is declared as
+`bundled(vaptvupt-codec) = 3.0.0`. The integration keeps ZUPT's wrapper defaults,
+BCJ attribution and XXH64 notice recorded in `THIRD-PARTY-NOTICES.md`. The package retains
 all license and notice files and does not claim that the codec is unbundled.
 
 ## Optional SDK and PQBOX integrations

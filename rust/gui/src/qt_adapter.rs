@@ -6,7 +6,7 @@
 )]
 
 use qmetaobject::{
-    qt_base_class, qt_method, qt_property, qt_signal, QObject, QString, QStringList, QUrl,
+    qt_base_class, qt_method, qt_property, qt_signal, QObject, QString, QStringList, QUrl, QVariant,
 };
 use std::{
     cell::Cell,
@@ -24,6 +24,7 @@ use zupt_gui::{
     job::JobEvent,
     launch::Selection,
     operations::{self, Codec, Compress},
+    vault::{Event, Member, Session},
 };
 
 #[derive(QObject, Default)]
@@ -36,6 +37,30 @@ pub struct Backend {
     jobFinished: qt_signal!(slot:i32,code:i32,message:QString),
     keysPrepared: qt_signal!(slot:i32,privatePath:QString,publicPath:QString),
     archivePrepared: qt_signal!(archive:QString),
+    vaultChanged: qt_signal!(),
+    vaultMedia: qt_signal!(index:i32,thumbnail:bool,success:bool),
+    pub(crate) vaultCount: qt_property!(i32; NOTIFY vaultChanged),
+    vaultReady: qt_property!(bool; NOTIFY vaultChanged),
+    vaultError: qt_property!(QString; NOTIFY vaultChanged),
+    openVault:
+        qt_method!(fn(&mut self, archive: QString, mode: i32, key: QString, password: QString)),
+    lockVault: qt_method!(fn(&mut self)),
+    vaultName: qt_method!(fn(&self, index: i32) -> QString),
+    vaultKind: qt_method!(fn(&self, index: i32) -> QString),
+    vaultSize: qt_method!(fn(&self, index: i32) -> f64),
+    requestMedia: qt_method!(fn(&mut self, index: i32, thumbnail: bool) -> bool),
+    clearMedia: qt_method!(fn(&mut self, all: bool)),
+    mediaFrame: qt_method!(fn(&self) -> i32),
+    mediaText: qt_method!(fn(&self) -> QString),
+    mediaPages: qt_method!(fn(&self) -> i32),
+    mediaPage: qt_method!(fn(&self, page: i32) -> bool),
+    playVideo: qt_method!(fn(&self, player: QVariant) -> bool),
+    pub engine: std::rc::Weak<qmetaobject::QmlEngine>,
+    vault: Option<Session>,
+    members: Arc<Vec<Member>>,
+    reading: bool,
+    discard: bool,
+    vaultDeadline: Option<Instant>,
     version: qt_property!(QString; NOTIFY changed),
     versionNumber: qt_property!(QString; NOTIFY changed),
     executable: qt_property!(QString; NOTIFY changed),
@@ -107,13 +132,22 @@ pub struct Backend {
 
 fn path(value: &QString) -> PathBuf {
     #[cfg(windows)]
-    {
+    let typed: PathBuf = {
         use std::os::windows::ffi::OsStringExt;
         std::ffi::OsString::from_wide(value.to_slice()).into()
-    }
+    };
     #[cfg(not(windows))]
-    {
-        PathBuf::from(value.to_string())
+    let typed = PathBuf::from(value.to_string());
+    expand_home(typed)
+}
+
+/// Fields suggest "~/name"; no shell expands it before the CLI runs.
+fn expand_home(typed: PathBuf) -> PathBuf {
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
+        .filter(|home| Path::new(home).is_absolute());
+    match (home, typed.strip_prefix("~")) {
+        (Some(home), Ok(rest)) => Path::new(&home).join(rest),
+        _ => typed,
     }
 }
 
@@ -372,7 +406,188 @@ impl Backend {
         super::qt_platform::local_path(url)
     }
 
+    fn openVault(&mut self, archive: QString, mode: i32, key: QString, password: QString) {
+        self.lockVault();
+        let session = (|| {
+            let cli = self
+                .cli
+                .as_ref()
+                .ok_or_else(|| io::Error::other("CLI unavailable"))?;
+            let credentials = ReadCredentials {
+                mode: if mode == -1 {
+                    None
+                } else {
+                    Some(recipient(mode)?)
+                },
+                key: optional_path(&key),
+                password: secret(&password)?,
+            };
+            Session::open(Arc::clone(cli), path(&archive), credentials)
+        })();
+        match session {
+            Ok(session) => {
+                self.vault = Some(session);
+                self.vaultDeadline = Some(Instant::now() + Duration::from_secs(7200));
+            }
+            Err(error) => self.vaultError = error.to_string().into(),
+        }
+        self.vaultChanged();
+    }
+
+    fn lockVault(&mut self) {
+        self.vault = None;
+        self.vaultDeadline = None;
+        self.members = Arc::default();
+        self.vaultReady = false;
+        self.vaultCount = 0;
+        self.vaultError = QString::default();
+        self.reading = false;
+        self.clearMedia(true);
+        self.vaultChanged();
+    }
+
+    fn vaultName(&self, index: i32) -> QString {
+        self.members
+            .get(index as usize)
+            .map(|m| m.name.as_str().into())
+            .unwrap_or_default()
+    }
+
+    fn vaultKind(&self, index: i32) -> QString {
+        self.members
+            .get(index as usize)
+            .map(|m| m.kind().into())
+            .unwrap_or_default()
+    }
+
+    fn vaultSize(&self, index: i32) -> f64 {
+        self.members
+            .get(index as usize)
+            .map_or(0.0, |m| m.size as f64)
+    }
+
+    fn requestMedia(&mut self, index: i32, thumbnail: bool) -> bool {
+        if self.reading
+            || !self
+                .members
+                .get(index as usize)
+                .is_some_and(|m| m.previewable(thumbnail))
+        {
+            return false;
+        }
+        self.discard = false;
+        self.reading = self
+            .vault
+            .as_ref()
+            .is_some_and(|s| s.request(index as usize, thumbnail));
+        self.reading
+    }
+
+    fn clearMedia(&mut self, all: bool) {
+        self.discard = self.reading;
+        if let Some(engine) = self.engine.upgrade() {
+            super::qt_platform::vault_clear(&engine, all);
+        }
+    }
+
+    fn playVideo(&self, player: QVariant) -> bool {
+        self.engine
+            .upgrade()
+            .is_some_and(|engine| super::qt_platform::vault_video(&engine, player))
+    }
+
+    fn mediaFrame(&self) -> i32 {
+        self.engine
+            .upgrade()
+            .map_or(-1, |engine| super::qt_platform::vault_frame(&engine))
+    }
+
+    fn mediaText(&self) -> QString {
+        self.engine
+            .upgrade()
+            .map_or_else(QString::default, |engine| {
+                super::qt_platform::vault_text(&engine)
+            })
+    }
+
+    fn mediaPages(&self) -> i32 {
+        self.engine
+            .upgrade()
+            .map_or(0, |engine| super::qt_platform::vault_pages(&engine))
+    }
+
+    fn mediaPage(&self, page: i32) -> bool {
+        self.engine
+            .upgrade()
+            .is_some_and(|engine| super::qt_platform::vault_page(&engine, page))
+    }
+
+    fn pollVault(&mut self) {
+        let Some(session) = &self.vault else { return };
+        if self
+            .vaultDeadline
+            .is_some_and(|deadline| Instant::now() >= deadline)
+        {
+            self.lockVault();
+            self.vaultError = "Session expired. Unlock the vault again.".into();
+            self.vaultChanged();
+            return;
+        }
+        match session.poll() {
+            Ok(Event::Opened(members)) => {
+                self.members = members;
+                self.vaultCount = self.members.len() as i32;
+                self.vaultReady = true;
+                self.vaultChanged();
+            }
+            Ok(Event::Media(index, thumbnail, data)) => {
+                self.reading = false;
+                let ok = !self.discard
+                    && self.engine.upgrade().is_some_and(|engine| {
+                        let kind = self.members[index].kind();
+                        // Office documents are rendered to plain text in memory
+                        // and shown by the text viewer.
+                        let office = (kind == "office")
+                            .then(|| zupt_gui::office::render(&self.members[index].name, &data));
+                        let (kind, bytes): (&str, &[u8]) = match &office {
+                            Some(Some(text)) => ("text", text.as_bytes()),
+                            Some(None) => return false,
+                            None => (kind, &data),
+                        };
+                        let valid = match kind {
+                            "video" => zupt_gui::vault::video_container(bytes),
+                            "audio" => zupt_gui::vault::audio_container(bytes),
+                            "pdf" => zupt_gui::vault::pdf_document(bytes),
+                            "text" => zupt_gui::vault::text_document(bytes).is_some(),
+                            _ => true,
+                        };
+                        valid
+                            && super::qt_platform::vault_load(
+                                &engine,
+                                index as i32,
+                                thumbnail,
+                                kind,
+                                bytes,
+                            )
+                    });
+                self.vaultMedia(index as i32, thumbnail, ok);
+            }
+            Err(mpsc::TryRecvError::Empty) => {}
+            Err(mpsc::TryRecvError::Disconnected) => {
+                let message = if self.vaultReady {
+                    "Vault locked. The file could not be verified or the reader stopped."
+                } else {
+                    "Unable to unlock. Check the encrypted archive, credentials and CLI version."
+                };
+                self.lockVault();
+                self.vaultError = message.into();
+                self.vaultChanged();
+            }
+        }
+    }
+
     fn poll(&mut self) {
+        self.pollVault();
         if let Some(rx) = self.discovery.as_ref() {
             let result = match rx.try_recv() {
                 Ok(result) => Some(result),
@@ -500,6 +715,8 @@ mod signal_tests {
             ptr::addr_of!(backend.jobFinished).cast::<u8>(),
             ptr::addr_of!(backend.keysPrepared).cast::<u8>(),
             ptr::addr_of!(backend.archivePrepared).cast::<u8>(),
+            ptr::addr_of!(backend.vaultChanged).cast::<u8>(),
+            ptr::addr_of!(backend.vaultMedia).cast::<u8>(),
         ];
         // QObject's derive returns an immutable static meta-object. IndexOfMethod
         // needs only the two live argument slots and does not access an object.

@@ -39,6 +39,48 @@ pub fn public_key_path(private: &Path) -> PathBuf {
     }
 }
 
+/// Identify a key file from its header so a selected mode cannot contradict
+/// the key. Native keys use role 0/1 and zero bytes 6-7; SDK keys use role
+/// 1/2 and start their payload at byte 6.
+pub fn key_mode(path: &Path) -> Option<Recipient> {
+    use std::io::Read;
+    let mut header = [0u8; 9];
+    std::fs::File::open(path)
+        .ok()?
+        .read_exact(&mut header)
+        .ok()?;
+    let native = header[6..8] == [0, 0];
+    match (&header[..4], header[4], header[5]) {
+        (b"PQVV", ..) if &header[4..8] == b"BOX1" && matches!(header[8], b'P' | b'S') => {
+            Some(Recipient::Box)
+        }
+        (b"ZPQK", 1 | 2, 0 | 1) if native => Some(Recipient::Full),
+        (b"ZKEY", 2, 0 | 1) if native => Some(Recipient::Hybrid),
+        (b"ZKEY", 1, 0 | 1) if native => Some(Recipient::Hybrid),
+        (b"ZKEY", 1, 1 | 2) => Some(Recipient::Sdk),
+        _ => None,
+    }
+}
+
+/// Native v1 keys (`ZKEY`/`ZPQK` version 1, zero bytes 6-7) use ML-KEM-768
+/// and need `--ml-kem-768` when exporting their public key.
+pub fn is_legacy_key(path: &Path) -> bool {
+    use std::io::Read;
+    let mut header = [0u8; 8];
+    if std::fs::File::open(path)
+        .and_then(|mut f| f.read_exact(&mut header))
+        .is_err()
+    {
+        return false;
+    }
+    let native = header[6..8] == [0, 0];
+    native
+        && matches!(
+            (&header[..4], header[4], header[5]),
+            (b"ZKEY" | b"ZPQK", 1, 0 | 1)
+        )
+}
+
 fn require_mode(mode: Recipient, caps: &Capabilities) -> ActionResult<()> {
     if caps.supports(mode) {
         Ok(())
@@ -91,9 +133,13 @@ pub fn export(
     public: &Path,
     caps: &Capabilities,
 ) -> ActionResult<Command> {
+    let mode = key_mode(private).unwrap_or(mode);
     require_mode(mode, caps)?;
     let mut args = vec!["keygen".into(), "--pub".into()];
     args.extend(mode.keygen_flag().map(OsString::from));
+    if matches!(mode, Recipient::Hybrid | Recipient::Full) && is_legacy_key(private) {
+        args.push("--ml-kem-768".into());
+    }
     args.extend([
         "-o".into(),
         path_arg(public)?,
@@ -158,6 +204,7 @@ impl Compress<'_> {
             args.push("--solid".into());
         }
         if let Some((mode, key)) = self.key {
+            let mode = key_mode(key).unwrap_or(mode);
             require_mode(mode, caps)?;
             if password.is_some() {
                 return Err("Choose either a password or a recipient key.");
@@ -187,6 +234,7 @@ pub struct Credentials<'a> {
 pub enum ReadAction<'a> {
     Extract(Option<&'a Path>),
     Verify,
+    Vault,
 }
 
 impl ReadAction<'_> {
@@ -214,6 +262,12 @@ impl ReadAction<'_> {
                 }
                 args
             }
+            Self::Vault => {
+                if !matches!(protection, Protection::Password | Protection::Recipient(_)) {
+                    return Err("Select an encrypted archive for the vault.");
+                }
+                vec!["vault".into()]
+            }
             Self::Verify => {
                 if matches!(protection, Protection::Plain | Protection::Password) {
                     supplied.key = None;
@@ -227,7 +281,7 @@ impl ReadAction<'_> {
         if let Some(key) = supplied.key {
             let mode = match protection {
                 Protection::Recipient(mode) => mode,
-                _ => supplied.mode.unwrap_or(Recipient::Hybrid),
+                _ => key_mode(key).or(supplied.mode).unwrap_or(Recipient::Hybrid),
             };
             require_mode(mode, caps)?;
             if supplied.password.is_some() {
@@ -282,4 +336,70 @@ pub fn disk_restore(
         ],
         password,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn export_uses_ml_kem_768_only_for_v1_native_keys() {
+        let dir = std::env::temp_dir().join(format!("zupt-ops-key-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let caps = Capabilities {
+            pq_only: true,
+            sdk: true,
+            pq_box: true,
+            vv_level: true,
+            default_kdf: "Argon2id",
+        };
+        let cases = [
+            (
+                "v1_hyb.key",
+                [b'Z', b'K', b'E', b'Y', 1, 1, 0, 0, 0],
+                Recipient::Hybrid,
+                true,
+            ),
+            (
+                "v2_hyb.key",
+                [b'Z', b'K', b'E', b'Y', 2, 1, 0, 0, 0],
+                Recipient::Hybrid,
+                false,
+            ),
+            (
+                "v1_pq.key",
+                [b'Z', b'P', b'Q', b'K', 1, 1, 0, 0, 0],
+                Recipient::Full,
+                true,
+            ),
+            (
+                "v2_pq.key",
+                [b'Z', b'P', b'Q', b'K', 2, 1, 0, 0, 0],
+                Recipient::Full,
+                false,
+            ),
+            (
+                "sdk.key",
+                [b'Z', b'K', b'E', b'Y', 1, 2, 42, 99, 0],
+                Recipient::Sdk,
+                false,
+            ),
+            ("box.key", *b"PQVVBOX1S", Recipient::Box, false),
+        ];
+        for (name, header, expected_mode, expect_legacy) in cases {
+            let private = dir.join(name);
+            let public = dir.join(format!("{name}.pub"));
+            std::fs::write(&private, header).unwrap();
+            assert_eq!(key_mode(&private), Some(expected_mode), "{name}");
+            assert_eq!(is_legacy_key(&private), expect_legacy, "{name}");
+            let cmd = export(expected_mode, &private, &public, &caps).unwrap();
+            assert_eq!(
+                cmd.args.iter().any(|a| a == "--ml-kem-768"),
+                expect_legacy,
+                "{name}: {:?}",
+                cmd.args
+            );
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

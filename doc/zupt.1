@@ -1,6 +1,6 @@
 .\" SPDX-License-Identifier: AGPL-3.0-or-later
 .\" Copyright (c) 2025-2026 Cristian Cezar Moisés
-.TH ZUPT 1 "2026-12-06" "ZUPT 5.2.11" "User Commands"
+.TH ZUPT 1 "2026-12-12" "ZUPT 5.2.12" "User Commands"
 .
 .SH NAME
 zupt \- source-built backup compression and authenticated-encryption utility
@@ -71,7 +71,8 @@ and
 for the exact boundary and historical-format limitations.
 .
 .PP
-The bundled compression codec is VaptVupt codec 2.65.13.
+The bundled compression codec writes frames with the VaptVupt Codec 3.0.0
+Rust encoder and reads them with the Rust port of VaptVupt codec 2.65.14.
 Automatic codec selection uses VaptVupt where the supported AVX2 or NEON path
 is available and uses the portable LZHP codec otherwise. Use a codec-selection
 option only when a specific choice is required.

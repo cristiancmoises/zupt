@@ -240,26 +240,20 @@ fn write_data(
     chunk: &[u8],
     checksum: u64,
 ) -> io::Result<u64> {
-    let (codec, encoded) = encode_data(compression, chunk, checksum)?;
+    let (codec, encoded) = encode_data(compression, chunk)?;
     let encoded = encoded.map(Zeroizing::new);
     let payload = encoded.as_ref().map_or(chunk, |bytes| bytes.as_slice());
     frames.write(0, codec, chunk.len(), payload, checksum)
 }
 
-fn encode_data(
-    compression: Compression,
-    chunk: &[u8],
-    checksum: u64,
-) -> io::Result<(u8, Option<Vec<u8>>)> {
+fn encode_data(compression: Compression, chunk: &[u8]) -> io::Result<(u8, Option<Vec<u8>>)> {
     let (codec, encoded) = match compression {
         Compression::Store => (0, None),
         Compression::Lz { level } => (8, crate::lz_encode::compress(chunk, level)?),
         Compression::Lzh { level } => (9, crate::lzh::encode::compress(chunk, level)?),
         Compression::Lzhp { level } => (10, crate::lzh::predict::compress(chunk, level)?),
-        Compression::VaptVupt => (16, crate::vv_encode::compress(chunk, checksum, 7)?),
-        Compression::VaptVuptLevel { level } => {
-            (16, crate::vv_encode::compress(chunk, checksum, level)?)
-        }
+        Compression::VaptVupt => (16, crate::vv_encode::compress(chunk, 7)?),
+        Compression::VaptVuptLevel { level } => (16, crate::vv_encode::compress(chunk, level)?),
     };
     Ok((if encoded.is_some() { codec } else { 0 }, encoded))
 }

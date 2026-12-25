@@ -1,5 +1,64 @@
 # ZUPT Changelog
 
+## [5.2.12] — 2026-12-23
+
+- Restore the compact desktop layout and tab highlights from 5.2.10.
+  Display the complete ZUPT “Compress & Protect” logo in the header
+  and CLI readiness in the bottom bar. Keep file and directory labels
+  visible after selection.
+- Open a read-only media vault from the desktop Extract tab with a password
+  or private key. The matching CLI authenticates the catalog and verifies
+  each requested member before sending its bytes through a private pipe.
+  The gallery displays images, animated GIF/WebP and video via Qt Multimedia.
+- Take the recipient type from the selected key file. Compressing to a
+  Full PQ, SDK or PQBox key, or exporting its public key, no longer fails
+  with "invalid recipient key header or role" when the menu still shows
+  Hybrid. Paths typed as `~/name` now resolve to the home directory.
+  `make check-gui` drives key generation, export, compression, extraction,
+  verification, information, disk backup and restore, and the vault through
+  the real window, backend and CLI.
+- Add `make check-vault` for native playback and `make bench-gui` for repeated
+  measurements of unlock, gallery, playback, lock and peak memory. Check
+  credential rejection, diagnostic privacy and temporary files on each run.
+  `make vault-screenshots` captures every supported vault format; the README
+  shows the gallery and each image and video format.
+- Check every bundled Rust source and patch notice against its inventory
+  in CI and before release. Correct the file hashes for the existing
+  Jasmin integrations in curve25519-dalek and ml-kem.
+- Validate secure buffer lengths before accessing the source. Wipe the
+  complete allocation in one pass before unlocking secret-bearing pages.
+- Preserve the base SDK's failure convention when all features are enabled.
+  Exercise invalid lengths, independent copies and the supported feature
+  combinations. The native ABI tests now use complete function signatures
+  and keep password parameters alive through the last file operation.
+- Include the Android reader for plain and password-protected desktop
+  archives. It verifies every member before returning a listing or publishing
+  extracted files. Recipient archives still require a desktop reader.
+- Write VaptVupt 2.65.14 frames with the Rust encoder of VaptVupt Codec 3.0.0
+  (signed tag `v3.0.0`, bundled under `rust/vendor`), whose output is
+  byte-identical to the 2.65.14 C encoder. The 5.2.11 Rust writer emitted only
+  plain LZ tokens at every level, so archives compressed far worse than with
+  5.2.10: the Silesia `xml` file reached 4.94:1 at level 9 instead of 9.82:1.
+  This restores the Huffman/ANS entropy stages at levels 3-9, the optimal
+  parse at levels 8-9 and the automatic x86/ARM64 branch filter. Frames no longer carry their own
+  checksum footer, as in 5.2.10; the block XXH64 and MAC still cover the data.
+  The v1 frame format is unchanged. ZUPT 5.2.10 and 5.2.11 read the new
+  archives, and the decoder still follows VaptVupt 2.65.14.
+- Keep the desktop archive formats at 1.6 for plain data and 1.7 for new
+  encrypted archives. The SDK changes require no key or archive migration.
+- Preview PDF pages (with Qt PDF), audio, UTF-8 text and Office documents in
+  the vault. DOCX, XLSX, PPTX, OpenDocument, RTF and the binary DOC, XLS and
+  PPT formats are parsed in memory by ZUPT with fixed size limits; no
+  converter runs and no file is written. The format is detected from the
+  content, so RTF or OOXML saved as `.doc` still opens. PDF pages are shown on
+  a white page. `make check-vault-documents` and
+  `make vault-document-screenshots` cover these formats.
+- Keep the vault read-only. It never changes the archive: the CLI cannot edit
+  in place, and rebuilding would decrypt to disk, replace the only copy and
+  lose file dates and permissions.
+- ML-KEM-1024 remains the default for new keys; legacy ML-KEM-768 keys still
+  open archives and export their public key.
+
 ## [5.2.11] — Rust implementation
 
 ZUPT 5.2.11 is implemented entirely in Rust. Archive formats 1.6 and 1.7, the

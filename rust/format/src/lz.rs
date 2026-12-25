@@ -23,10 +23,10 @@ fn length(input: &mut &[u8], nibble: u8) -> io::Result<usize> {
 }
 
 pub(super) fn decode(input: &[u8], size: usize) -> io::Result<Vec<u8>> {
-    let mut output = Vec::new();
+    let mut output = zeroize::Zeroizing::new(Vec::new());
     output.try_reserve_exact(size)?;
     decode_tokens(input, None, &mut output, size, 0, 16, 3)?;
-    Ok(output)
+    Ok(std::mem::take(&mut *output))
 }
 
 /// Append one bounded block. VaptVupt permits matches into earlier blocks of

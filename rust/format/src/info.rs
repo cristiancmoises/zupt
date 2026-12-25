@@ -63,6 +63,17 @@ pub(super) fn find_footer(
 /// Read the descriptive metadata used by the C info command, even when only a
 /// recognizable header survives. Neither the index nor the payload is verified.
 pub fn read_info(input: &mut (impl Read + Seek)) -> io::Result<ArchiveInfo> {
+    read_info_with(input, false)
+}
+
+/// As [`read_info`], but take the block count and trailer state only from a
+/// footer of the supported version, as the historical SDK did. An unknown
+/// footer version leaves `blocks` empty instead of trusting its layout.
+pub fn read_info_strict(input: &mut (impl Read + Seek)) -> io::Result<ArchiveInfo> {
+    read_info_with(input, true)
+}
+
+fn read_info_with(input: &mut (impl Read + Seek), strict_footer: bool) -> io::Result<ArchiveInfo> {
     input.rewind()?;
     let mut bytes = [0; 64];
     input.read_exact(&mut bytes).map_err(|err| {
@@ -77,7 +88,7 @@ pub fn read_info(input: &mut (impl Read + Seek)) -> io::Result<ArchiveInfo> {
     }
     let header = Header::decode(&bytes);
     let size = input.seek(SeekFrom::End(0))?;
-    let footer = find_footer(input, size, false)?;
+    let footer = find_footer(input, size, strict_footer)?;
     let off = header.encryption_header_offset;
     let encryption_type = if header.flags & 1 != 0 && off != 0 && size.saturating_sub(off) > 7 {
         input.seek(SeekFrom::Start(off + 7))?;

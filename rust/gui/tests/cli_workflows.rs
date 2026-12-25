@@ -15,6 +15,7 @@ use zupt_gui::desktop::{Desktop, DesktopEvent, ReadCredentials, ReadKind, ReadRe
 use zupt_gui::discovery::{self, Cli};
 use zupt_gui::job::{Job, JobEvent, JoinOutcome};
 use zupt_gui::operations::{self, Codec, Command, Compress, Credentials, ReadAction};
+use zupt_gui::vault::{Event, Session};
 
 const WORKFLOW_TIMEOUT: Duration = Duration::from_secs(120);
 
@@ -70,6 +71,51 @@ fn create_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let mut file = OpenOptions::new().write(true).create_new(true).open(path)?;
     file.write_all(bytes)?;
     file.sync_all()
+}
+
+fn verify_vault(
+    cli: &Arc<Cli>,
+    archive: &Path,
+    credentials: ReadCredentials,
+    payload: &[u8],
+) -> io::Result<()> {
+    let session = Session::open(Arc::clone(cli), archive.to_owned(), credentials)?;
+    let deadline = Instant::now() + WORKFLOW_TIMEOUT;
+    let receive = || loop {
+        assert!(Instant::now() < deadline, "vault response timed out");
+        match session.poll() {
+            Ok(event) => break event,
+            Err(std::sync::mpsc::TryRecvError::Empty) => thread::sleep(Duration::from_millis(10)),
+            Err(_) => panic!("vault reader stopped"),
+        }
+    };
+    let Event::Opened(entries) = receive() else {
+        panic!("expected an authenticated catalog");
+    };
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].size, payload.len() as u64);
+    for thumbnail in [true, false] {
+        assert!(session.request(0, thumbnail));
+        let Event::Media(0, thumb, bytes) = receive() else {
+            panic!("expected member data");
+        };
+        assert_eq!(thumbnail, thumb);
+        assert_eq!(bytes.as_slice(), payload);
+    }
+    Ok(())
+}
+
+fn expect_denied(cli: &Arc<Cli>, archive: &Path, credentials: ReadCredentials) -> io::Result<()> {
+    let session = Session::open(Arc::clone(cli), archive.to_owned(), credentials)?;
+    let deadline = Instant::now() + WORKFLOW_TIMEOUT;
+    loop {
+        assert!(Instant::now() < deadline, "vault rejection timed out");
+        match session.poll() {
+            Ok(_) => panic!("a rejected vault returned catalog or media data"),
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => return Ok(()),
+            Err(std::sync::mpsc::TryRecvError::Empty) => thread::sleep(Duration::from_millis(10)),
+        }
+    }
 }
 
 fn regular_file(path: &Path) -> bool {
@@ -381,7 +427,7 @@ fn plaintext_nested_unicode_options_names_info_extract_and_verify() -> io::Resul
 fn password_stdin_roundtrip_never_appears_in_events() -> io::Result<()> {
     let cli = cli();
     let fixture = Fixture::new()?;
-    let input = fixture.path("private input.bin");
+    let input = fixture.path("private input.png");
     let payload = b"password-protected GUI workflow\0payload";
     create_file(&input, payload)?;
     let archive = fixture.path("password.zupt");
@@ -410,6 +456,28 @@ fn password_stdin_roundtrip_never_appears_in_events() -> io::Result<()> {
         "password leaked in events"
     );
 
+    verify_vault(
+        &cli,
+        &archive,
+        ReadCredentials {
+            password: Some(Zeroizing::new(PASSWORD.to_owned())),
+            key: None,
+            mode: None,
+        },
+        payload,
+    )?;
+    let damaged = fixture.path("incomplete.zupt");
+    let mut bytes = fs::read(&archive)?;
+    bytes.pop().expect("nonempty encrypted fixture");
+    create_file(&damaged, &bytes)?;
+    expect_denied(
+        &cli,
+        &damaged,
+        ReadCredentials {
+            password: Some(Zeroizing::new(PASSWORD.to_owned())),
+            ..Default::default()
+        },
+    )?;
     let output = fixture.path("password-restored");
     fs::create_dir(&output)?;
     desktop
@@ -458,7 +526,7 @@ fn password_stdin_roundtrip_never_appears_in_events() -> io::Result<()> {
 fn all_supported_post_quantum_keypair_compress_and_decrypt_modes() -> io::Result<()> {
     let cli = cli();
     let fixture = Fixture::new()?;
-    let source = fixture.path("post-quantum payload.bin");
+    let source = fixture.path("post-quantum payload.webp");
     let payload = b"GUI recipient workflow\0exact bytes";
     create_file(&source, payload)?;
     let desktop = Desktop::new(Arc::clone(&cli));
@@ -491,6 +559,31 @@ fn all_supported_post_quantum_keypair_compress_and_decrypt_modes() -> io::Result
             finish_operation(&desktop, Slot::Compress, vec![compression]),
             "recipient compression",
         );
+        verify_vault(
+            &cli,
+            &archive,
+            ReadCredentials {
+                password: None,
+                key: Some(private.clone()),
+                mode: None,
+            },
+            payload,
+        )?;
+        let unrelated = fixture.path(&format!("other-{mode:?}.key"));
+        let second = operations::generate(mode, &unrelated, None, &cli.capabilities)
+            .expect("could not create second recipient");
+        assert_success(
+            finish_operation(&desktop, Slot::Generate, second.commands),
+            "second recipient generation",
+        );
+        expect_denied(
+            &cli,
+            &archive,
+            ReadCredentials {
+                key: Some(unrelated),
+                ..Default::default()
+            },
+        )?;
         let output = fixture.path(&format!("restored-{mode:?}"));
         fs::create_dir(&output)?;
         desktop

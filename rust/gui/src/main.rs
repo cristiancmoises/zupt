@@ -9,8 +9,9 @@
 )]
 mod qt_adapter;
 mod qt_platform;
+mod ui;
 
-use qmetaobject::{qrc, single_shot, QObjectBox, QString, QUrl, QmlEngine};
+use qmetaobject::{single_shot, QObjectBox, QString, QUrl, QmlEngine};
 use std::{
     cell::Cell,
     ffi::OsString,
@@ -66,13 +67,6 @@ fn try_xcb_reexec(arguments: &[OsString]) -> std::io::Result<()> {
     }
 }
 
-qrc!(ui_resources, "ui" as "/zupt" {
-    "Main.qml",
-    "PathPicker.qml",
-}, "../../gui/assets" as "/zupt/icons" {
-    "zupt-icon.png",
-});
-
 fn main() -> ExitCode {
     let args = std::env::args_os().skip(1);
     let (selection, self_test) = match Launch::parse(args) {
@@ -102,12 +96,13 @@ fn main() -> ExitCode {
         self_test,
         shown.clone(),
     ));
-    ui_resources();
+    ui::register();
     let mut engine = QmlEngine::new();
     if !qt_platform::set_application_icon() {
         eprintln!("Could not load the embedded ZUPT icon.");
         return ExitCode::FAILURE;
     }
+    qt_platform::install_vault(&engine);
     engine.set_object_property("zuptBackend".into(), backend.pinned());
     engine.load_url(QUrl::from(QString::from("qrc:/zupt/Main.qml")));
     if !qt_platform::loaded(&engine) {
@@ -115,6 +110,7 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
     let engine = Rc::new(engine);
+    backend.pinned().borrow_mut().engine = Rc::downgrade(&engine);
     let platform = qt_platform::platform_name().to_string();
     if !self_test {
         qt_platform::place_xcb_window(&engine);

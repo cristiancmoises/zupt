@@ -24,19 +24,23 @@ fn relation(left: &[u16], right: &[u16], compare: Compare) -> io::Result<(Orderi
     }
 }
 
-pub(super) fn check(keys: Vec<Vec<u8>>, compare: Compare) -> io::Result<()> {
+pub(super) fn check(keys: &[Vec<u8>], compare: Compare) -> io::Result<()> {
     if keys.len() < 2 {
         return Ok(());
     }
-    let keys: Vec<Vec<u16>> = keys
-        .into_iter()
-        .map(|bytes| {
-            let name = std::str::from_utf8(&bytes)
-                .map_err(|_| crate::invalid("archive path is not UTF-8"))?;
-            Ok(name.encode_utf16().collect())
-        })
-        .collect::<io::Result<_>>()?;
-    let mut order: Vec<_> = keys.iter().map(Vec::as_slice).collect();
+    let mut wide_keys = zeroize::Zeroizing::new(Vec::new());
+    wide_keys.try_reserve_exact(keys.len())?;
+    for bytes in keys {
+        let name =
+            std::str::from_utf8(bytes).map_err(|_| crate::invalid("archive path is not UTF-8"))?;
+        let mut wide = Vec::new();
+        // UTF-16 needs at most one code unit per UTF-8 byte. Reserve once
+        // so a growing allocation cannot leave part of a vault name behind.
+        wide.try_reserve_exact(bytes.len())?;
+        wide.extend(name.encode_utf16());
+        wide_keys.push(wide);
+    }
+    let mut order: Vec<_> = wide_keys.iter().map(Vec::as_slice).collect();
     let mut scratch = order.clone();
     // A fallible merge sort propagates the first operating-system comparison
     // failure. Both pointer arrays are bounded by the index entry limit.
@@ -89,10 +93,10 @@ mod tests {
     }
     #[test]
     fn folded_ancestor_stays_adjacent_and_comparison_errors_propagate() -> io::Result<()> {
-        assert!(check(names(&["Å-b", "å/b", "Å"]), test_compare).is_err());
-        assert!(check(names(&["å/x", "Å/x"]), test_compare).is_err());
-        check(names(&["å/y", "Å/x", "Å-b"]), test_compare)?;
-        let failure = check(names(&["a", "b"]), |_, _| {
+        assert!(check(&names(&["Å-b", "å/b", "Å"]), test_compare).is_err());
+        assert!(check(&names(&["å/x", "Å/x"]), test_compare).is_err());
+        check(&names(&["å/y", "Å/x", "Å-b"]), test_compare)?;
+        let failure = check(&names(&["a", "b"]), |_, _| {
             Err(io::ErrorKind::PermissionDenied.into())
         })
         .unwrap_err();

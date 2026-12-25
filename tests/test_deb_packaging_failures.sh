@@ -21,6 +21,7 @@ for name in rust/format/Cargo.toml packaging/build-deb.sh packaging/build-gui-de
     DISTRIBUTION.md AUDIT.md INSTALL.md THREAT_MODEL.md NOTICE THIRD-PARTY-NOTICES.md LICENSE \
     LICENSE-AGPL-3.0 LICENSE-GPL-3.0 LICENSE-BSD-2-Clause LICENSE-BSD-3-Clause \
     LICENSE-CC0-1.0 docs/USER_GUIDE.md docs/GUIA_USUARIO.pt-BR.md \
+    docs/images/vault-{gallery,gif,webp,mp4,webm}.png \
     SECURITY.md DISTRIBUTION.md AUDIT.md INSTALL.md THREAT_MODEL.md; do
     mkdir -p -- "$source/$(dirname -- "$name")"
     cp -- "$root/$name" "$source/$name"

@@ -88,7 +88,7 @@ gzip -9n -- "$stage/usr/share/man/man1/zupt-gui.1"
 
 installed_kib=$(du -sk "$stage/usr" | awk '{print $1}')
 # dpkg-shlibdeps sees ELF links, not QML modules loaded by the engine.
-qml_runtime_deps='qt6-qpa-plugins, qml6-module-qtqml, qml6-module-qtqml-models, qml6-module-qtqml-workerscript,
+qml_runtime_deps='qt6-qpa-plugins, qt6-image-formats-plugins, qml6-module-qtmultimedia, qml6-module-qtqml, qml6-module-qtqml-models, qml6-module-qtqml-workerscript,
  qml6-module-qtquick, qml6-module-qtquick-controls, qml6-module-qtquick-dialogs, qml6-module-qtquick-layouts, qml6-module-qtquick-templates, qml6-module-qtquick-window'
 cat >"$stage/DEBIAN/control" <<EOF
 Package: zupt-gui

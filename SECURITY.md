@@ -1,4 +1,19 @@
-# Security Policy — ZUPT 5.2.11
+# Security Policy — ZUPT 5.2.12
+
+## Desktop media vault
+
+The vault accepts encrypted file archives. The CLI verifies the index before
+returning names. It verifies a requested member completely before releasing
+its bytes to Qt. Previewing one item does not verify every other member.
+Run `zupt test` with the matching credentials to check the whole archive.
+
+The viewer passes bytes to in-memory Qt devices and uses numeric image URLs.
+The application writes no preview files and launches no external viewer.
+Keep local media codecs up to date. Decrypted frames, names and credentials
+can exist in process memory, Qt buffers and graphics memory. OS swap, crash
+dumps and screen capture are outside the archive's protection. Locking
+closes the reader and releases the gallery. The application cannot guarantee
+erasure of every Qt or platform copy.
 
 ## Reporting vulnerabilities
 
@@ -53,14 +68,31 @@ On Windows, the prompt requires a real console input handle before entering
 `_getch`; redirected input and console EOF fail instead of blocking a native
 release gate.
 
+## SDK secret storage
+
+The C ABI accepts 1 through 65,536 bytes per secure buffer. The SDK rejects
+invalid lengths before reading the source and locks the destination pages
+before copying. If locking fails, the operation fails. Destroying the handle
+wipes the backing allocation, including alignment padding, before unlocking
+and freeing the memory.
+
+Use a live, readable source for the entire call. Wipe caller-owned copies
+separately. A pointer from `zuptsdk_secure_buf_get` is borrowed and expires
+when the buffer is destroyed. Serialize access with destruction. Locking
+these pages does not protect other copies, process dumps or a compromised
+process. See [the public header](sdk/include/zuptsdk.h) for ownership rules.
+
 ## Bundled codec boundary
 
-ZUPT 5.2.10 bundles VaptVupt codec 2.65.13 from commit
-`e30dc9329be7cf9f233b1ac0b1fc9ed31f530391`. Its decoder hardening and
-capacity/accounting corrections reduce malformed-input and undersized-buffer
-risk at the compression boundary; they do not turn ordinary project tests into
-a security certification. ZUPT retains its fail-closed encode readback check,
-exact destination-length checks, and outer archive authentication behavior.
+ZUPT 5.2.12 writes frames with the bundled VaptVupt Codec 3.0.0 Rust encoder
+(tag `v3.0.0`, commit `82373958ca1729990f249b4f4147110b66168cb3`, no unsafe
+code) and reads them with its Rust port of VaptVupt codec 2.65.14 (tag
+`v2.65.14`, commit `10a0e30bb9e29dde6d5fe2e83025ee02cb08cc2e`). Its decoder rejects
+truncated frames, size mismatches and bad checksums, which reduces
+malformed-input risk at the compression boundary. These checks and the
+project tests are not a security certification. ZUPT retains its
+fail-closed encode readback check, exact destination-length checks, and
+outer archive authentication behavior.
 
 ## Native key files
 
@@ -331,7 +363,8 @@ release assets. Trust an artifact only when its exact format has recorded
 content/metadata inspection, extracted or installed smoke tests and applicable
 archive round trips. Never treat an unexecuted platform as passing.
 
-AppImage is not promoted for 5.2.10. Bare executables, unbuilt GUI installers
+AppImage is excluded until the exact runtime, redistribution evidence and
+installed smoke test are verified. Bare executables, unbuilt GUI installers
 and untested Windows/macOS binaries are outside this release claim. Existing
 packaging recipes and historical platform results do not establish new builds.
 

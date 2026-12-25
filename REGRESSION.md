@@ -39,6 +39,29 @@ all framing to 1.6, even with a recomputed legacy AIT, must fail frame
 authentication. The password writer test independently checks HKDF, AIT,
 frame HMAC, AES-CTR and decoded checksums with Python/OpenSSL.
 
+## Media vault acceptance
+
+Run the CLI vault integration and unit tests with the locked, offline
+`rust/format` manifest, then `make check-gui` with the matching CLI. Verify
+that a wrong credential or a modified catalog yields no listing and that
+a corrupt requested member yields no frame. Check flat, deduplicated and
+solid layouts with password and recipient credentials.
+
+Run `make check-vault` with Qt Multimedia and FFmpeg. Inspect the header, gallery,
+GIF, animated WebP, MP4 and WebM captures in the printed workspace.
+Require ten thumbnails, frame changes for both animations and advancing
+video playback. Check pause and seeking on each target. Close the gallery during
+a read, reopen a different archive, and verify lock on minimize, Esc and
+window close. Check that the output directory stays empty. Capture only
+synthetic material from the running desktop on the target platform.
+
+Run `make bench-gui` for the [desktop performance and privacy checks](gui/README.md#benchmark-the-gui-and-check-vault-privacy).
+Retain the measurement report, build identifiers and platform details.
+Use approved p95 limits for comparable hosts. Fail on missing samples,
+credentials or synthetic filenames in captured diagnostics, blank preview
+frames, failed controls, unexpected output files or a changed archive.
+A skipped platform or missing formal proof remains a release blocker.
+
 ## In-tree SDK and GUI
 
 Downstream consumers: C ABI callers, Python CFFI users and packaged applications.
@@ -49,6 +72,7 @@ Regression acceptance commands:
 
 ```sh
 make test-rust-sdk
+cargo test --locked --offline --manifest-path rust/sdk/Cargo.toml --all-features --lib
 make sdk-verify-symbols
 python3 -m unittest discover -s sdk/tests -p test_python_loader.py -v
 ZUPTSDK_LIBRARY="${RUST_SDK_LIBRARY:?select the built Rust SDK}" python3 -B sdk/tests/test_python.py
@@ -59,6 +83,30 @@ Run native Linux, macOS and Windows jobs for a changed ABI or platform adapter.
 Check original symbol versions and Windows ordinals, allocator ownership,
 error handling, actual Qt signals and installed CLI/GUI identity. A Rust GUI
 with a selected C backend does not satisfy the migration contract.
+
+**SDK-MEM-01** covers rejected sizes, the 1 and 65,536 byte boundaries,
+embedded zero bytes and independent storage. Run the Rust memory tests in
+the default, base, preview and combined configurations. The base profile
+takes precedence when Cargo unifies both features. Only the standalone
+preview preserves the caller's handle slot on a failed creation.
+The isolated `tests/test_sdk_secure_storage.py` process installs an allocator
+before the first SDK call. Deny the backing allocation and then the handle
+allocation. Require balanced frees and zeroed backing storage, including
+alignment padding, on rollback and normal destruction. Reject zero and
+65,537 bytes before calling the allocator.
+
+On Linux, run `make test-rust-sdk` without `CAP_IPC_LOCK`. Each isolated
+storage test temporarily sets its own soft `RLIMIT_MEMLOCK` to zero.
+Require a failed copy, no handle allocation, one wiped allocation returned
+and the correct output slot for each ABI. Restore the limit and require
+a successful retry. A privileged skip leaves this check outstanding.
+
+**SDK-ABI-02** checks the detached and file APIs, error codes and untouched
+outputs. A truncated header, short tag or modified tag must leave no output
+or staging file. A valid retry must restore the original bytes. On Linux,
+`make test-rust-sdk-fields` runs the native preview
+through `tests/test_native_sdk_preview.py`. Run the same script against
+the native macOS and Windows builds with Python assertions enabled.
 
 ## Independent libvuptsdk
 
@@ -334,6 +382,15 @@ Actual device tests must exercise native decoding for all supported ABIs and
 retain 16 KiB page alignment checks. JVM bounds tests do not qualify JNI decoding.
 
 ## Propagation and release
+
+Run `make audit-vendor` on a complete checkout before building release
+artifacts. CI and `make release-check` require an exact inventory of the
+regular files under `rust/vendor` and `rust/gui/vendor`. Each tree has its
+own `SOURCE-SHA256SUMS` covering all other files, including patch notes
+and `UPSTREAM-SHA256SUMS`. The upstream hashes identify the original
+packages. Review each local change against its source before updating the
+corresponding file hashes. A passing inventory check alone cannot establish
+the origin or safety of a dependency.
 
 An externally visible engine, format, ABI or CLI change requires the affected
 consumer commands above. An internal change may omit a consumer only with

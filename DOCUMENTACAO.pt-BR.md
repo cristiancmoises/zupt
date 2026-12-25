@@ -3,10 +3,28 @@
 # Documentação operacional do ZUPT
 
 Este documento reúne instalação, uso seguro, distribuição e validação do
-ZUPT 5.2.11, com formato desktop 1.6. O [guia de usuário em português](docs/GUIA_USUARIO.pt-BR.md)
+ZUPT. O formato desktop é 1.6 para arquivos sem criptografia e 1.7 para
+novos arquivos criptografados. O [guia de usuário em português](docs/GUIA_USUARIO.pt-BR.md)
 detalha os fluxos da CLI e da GUI. [INSTALL.md](INSTALL.md),
 [DISTRIBUTION.md](DISTRIBUTION.md), [SECURITY.md](SECURITY.md) e
 [THREAT_MODEL.md](THREAT_MODEL.md) complementam a referência técnica.
+
+### O que testar na 5.2.12
+
+A versão em validação mantém a compatibilidade dos arquivos. Os exemplos de
+download abaixo usam a versão publicada 5.2.11. Antes de substituir a CLI,
+teste uma restauração em um diretório vazio e compare os arquivos com os
+originais. Preserve a cópia anterior até concluir a conferência.
+
+No SDK, `zuptsdk_secure_buf_from_data` copia de 1 a 65.536 bytes. Informe o
+tamanho em bytes, inclusive se a entrada contiver zeros. Confira o código
+de retorno antes de usar o resultado. Limpe a entrada original assim que
+possível e use `zuptsdk_secure_buf_destroy` para liberar a cópia. O ponteiro
+obtido por `zuptsdk_secure_buf_get` perde a validade com a destruição.
+
+O leitor para Android aceita arquivos de até 512 MiB e 100.000 entradas.
+Ele verifica todos os membros, inclusive ao listar. Para arquivos protegidos
+por chaves de destinatários, use a versão de desktop.
 
 Escolha os pacotes, tags e checksums na
 [página de releases](https://github.com/cristiancmoises/zupt/releases).
@@ -58,6 +76,13 @@ O alias histórico `vaptvupt` é opcional e fica desativado por padrão. Ative
 propriedade dos caminhos.
 
 ### Interface gráfica
+
+Na candidata 5.2.12, use **Extract → Open vault** para abrir a galeria
+com senha ou chave privada. Compile a CLI e a interface da mesma revisão.
+Instale Qt Image Formats para WebP e Qt Multimedia com os cabeçalhos,
+o módulo QML e o backend de reprodução para vídeos e áudio. PDFs exigem
+Qt PDF; sem ele, o cofre recusa o PDF e informa o motivo.
+[Guia do cofre](docs/GUIA_USUARIO.pt-BR.md#cofre-de-mídia)
 
 A GUI Rust/Qt executa a CLI local para compactar, verificar e restaurar
 arquivos. Use Rust 1.93 ou posterior, um compilador C++, Qt 6 com os módulos
@@ -183,14 +208,14 @@ unidades de rede/mapeadas e namespaces de dispositivo ou caminho estendido não
 são declarados suportados nesta release. Resultado de compilação cruzada ou
 Wine não substitui o teste nativo obrigatório.
 
-O log da GUI oculta os valores de `-p` e `--password`, mas a CLI ainda recebe
-esses valores nos argumentos do processo. Essa ocultação não protege contra
-inspeção local. Fora da GUI, prefira `--pass-file`, `--pass-fd` ou
-`--password-prompt` para evitar essa exposição.
+A GUI envia a senha por um canal anônimo com `--pass-fd 0`. Ao usar a
+CLI diretamente, prefira `--pass-file`, `--pass-fd` ou `--password-prompt`
+para manter a senha fora dos argumentos do processo.
 
 ## 5. Codec VaptVupt incluído
 
-A fonte 5.2.11 inclui o porte em Rust do VaptVupt 2.65.13; a versão histórica 5.2.9 inclui
+A fonte 5.2.12 inclui o codificador Rust do VaptVupt Codec 3.0.0 e o porte
+em Rust do decodificador 2.65.14; a versão histórica 5.2.9 inclui
 2.65.11. O adaptador mantém:
 
 - quadros independentes e janela automática;

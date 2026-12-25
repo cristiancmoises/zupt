@@ -6,6 +6,7 @@ pub(super) mod predict;
 
 use crate::invalid;
 use std::io::{self, Read};
+use zeroize::Zeroizing;
 
 fn short() -> io::Error {
     invalid("invalid or truncated LZH index")
@@ -134,7 +135,7 @@ pub(super) fn decode(mut input: &[u8], size: usize) -> io::Result<Vec<u8>> {
     let literal_tree = Tree::read(&mut input, literals)?;
     let distance_tree = Tree::read(&mut input, distances)?;
     let mut bits = Bits { input, position: 0 };
-    let mut out = Vec::new();
+    let mut out = Zeroizing::new(Vec::new());
     out.try_reserve_exact(size)?;
     loop {
         match literal_tree.symbol(&mut bits)? {
@@ -150,16 +151,17 @@ pub(super) fn decode(mut input: &[u8], size: usize) -> io::Result<Vec<u8>> {
                     return Err(short());
                 }
                 for _ in 0..length {
-                    out.push(out[out.len() - distance]);
+                    let byte = out[out.len() - distance];
+                    out.push(byte);
                 }
             }
             _ => return Err(short()),
         }
     }
     if flags == 1 {
-        let mut expanded = Vec::new();
+        let mut expanded = Zeroizing::new(Vec::new());
         expanded.try_reserve_exact(size)?;
-        let mut it = out.into_iter();
+        let mut it = out.iter().copied();
         while let Some(byte) = it.next() {
             let count = if byte == 0 {
                 usize::from(it.next().unwrap_or(0)).max(1)
@@ -169,14 +171,15 @@ pub(super) fn decode(mut input: &[u8], size: usize) -> io::Result<Vec<u8>> {
             if count > size - expanded.len() {
                 return Err(short());
             }
-            expanded.resize(expanded.len() + count, byte);
+            let end = expanded.len() + count;
+            expanded.resize(end, byte);
         }
         out = expanded;
     }
     if out.len() != size {
         return Err(short());
     }
-    Ok(out)
+    Ok(std::mem::take(&mut *out))
 }
 
 fn take<const N: usize>(input: &mut &[u8]) -> io::Result<[u8; N]> {

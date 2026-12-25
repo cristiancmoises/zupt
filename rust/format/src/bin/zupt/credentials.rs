@@ -77,6 +77,7 @@ pub(super) enum Source {
     Argument(OsString),
     File(OsString),
     Fd(i32),
+    VaultStdin,
     Prompt,
 }
 
@@ -134,6 +135,7 @@ impl Source {
     }
 
     pub(super) fn resolve(self, confirm: bool) -> io::Result<Resolved> {
+        let require_lf = matches!(self, Self::VaultStdin);
         let file = match self {
             Self::Argument(value) => {
                 let password = validate_argument(value)?;
@@ -145,6 +147,7 @@ impl Source {
             }
             Self::File(path) => open_credential_file(path.as_ref())?,
             Self::Fd(fd) => duplicate(fd)?,
+            Self::VaultStdin => duplicate(0)?,
             Self::Prompt => {
                 return Ok(Resolved {
                     password: prompt(confirm)?,
@@ -155,7 +158,7 @@ impl Source {
         };
         #[cfg(any(target_os = "linux", target_os = "macos", windows))]
         let identity = identity(&file)?;
-        let password = read_line(file, false)?;
+        let password = password_line(file, false, require_lf)?;
         Ok(Resolved {
             password,
             #[cfg(any(target_os = "linux", target_os = "macos", windows))]
@@ -234,7 +237,16 @@ fn validate_argument(value: OsString) -> io::Result<Zeroizing<Vec<u8>>> {
     Ok(password)
 }
 
-fn read_line(mut input: impl Read, terminal: bool) -> io::Result<Zeroizing<Vec<u8>>> {
+#[cfg(any(unix, test))]
+fn read_line(input: impl Read, terminal: bool) -> io::Result<Zeroizing<Vec<u8>>> {
+    password_line(input, terminal, false)
+}
+
+fn password_line(
+    mut input: impl Read,
+    terminal: bool,
+    require_lf: bool,
+) -> io::Result<Zeroizing<Vec<u8>>> {
     // Reserve the entire supported length so growing a buffer never releases
     // an allocation containing part of the password.
     let mut password = Zeroizing::new(Vec::with_capacity(255));
@@ -242,6 +254,7 @@ fn read_line(mut input: impl Read, terminal: bool) -> io::Result<Zeroizing<Vec<u
     let mut rejected = None;
     loop {
         match input.read(&mut *byte) {
+            Ok(0) if require_lf => return Err(invalid("unterminated vault password line")),
             Ok(0) => break,
             Ok(_) if byte[0] == b'\n' => break,
             Ok(_) => {}

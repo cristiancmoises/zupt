@@ -120,6 +120,14 @@ impl EncryptedBlocks {
         &self,
         input: &mut (impl Read + Seek),
     ) -> io::Result<(Vec<Entry>, crate::ArchiveComment)> {
+        self.read_index_bounded(input, usize::MAX)
+    }
+
+    pub(crate) fn read_index_bounded(
+        &self,
+        input: &mut (impl Read + Seek),
+        max_entries: usize,
+    ) -> io::Result<(Vec<Entry>, crate::ArchiveComment)> {
         let meta = &self.metadata;
         if meta.flags == (1 | 64 | 128) {
             return Err(io::Error::new(
@@ -146,7 +154,7 @@ impl EncryptedBlocks {
                     (4096, 4096 + self.package_overhead()),
                     u64::MAX - 1,
                 )?
-                .decode()?;
+                .decode_private()?;
             crate::ArchiveComment::from_bytes(&bytes)
         } else {
             crate::ArchiveComment::default()
@@ -160,7 +168,7 @@ impl EncryptedBlocks {
                 (LIMIT, LIMIT + self.package_overhead()),
                 u64::MAX,
             )?
-            .decode()?;
+            .decode_private()?;
         if self.flags & super::v17::FLAG != 0 && input.stream_position()? != end {
             return Err(invalid("encrypted index does not end at footer"));
         }
@@ -168,7 +176,7 @@ impl EncryptedBlocks {
             return Err(invalid("legacy encrypted index does not end at footer"));
         }
         Ok((
-            index::parse(&data, meta.flags & (64 | 2048) == 64)?,
+            index::parse_bounded(&data, meta.flags & (64 | 2048) == 64, max_entries)?,
             comment,
         ))
     }
@@ -252,6 +260,7 @@ impl EncryptedBlocks {
                         end,
                         self,
                         ((number + 1) as u64) << 32,
+                        |_| Ok(()),
                     )
                 });
                 record(&entry.path, result);
@@ -318,7 +327,7 @@ impl EncryptedBlocks {
         {
             return Err(invalid("invalid authenticated dedup reference"));
         }
-        let (checksum, mut plain) =
+        let (checksum, plain) =
             self.decrypt_block_with_checksum(&header, sequence, &package, limits.1 - overhead)?;
         if reference {
             if plain.len() != 16 {
@@ -363,7 +372,7 @@ impl EncryptedBlocks {
             stored: header.stored_size as usize,
             codec: header.codec,
             checksum,
-            data: std::mem::take(&mut *plain),
+            data: plain,
             frame,
         })
     }

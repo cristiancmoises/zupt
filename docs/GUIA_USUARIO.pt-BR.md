@@ -29,10 +29,21 @@ registra achados, hipóteses de análise e cobertura pendente.
 
 ## Status da versão
 
-Este guia descreve o ZUPT 5.2.11 e o formato de arquivos desktop 1.6. A
-[página de releases](https://github.com/cristiancmoises/zupt/releases) reúne tags
-assinadas, pacotes, notas e checksums. Escolha a release e o asset da sua
-plataforma e siga as [instruções de verificação](../INSTALL.md#5210-bundle-formats-and-verification).
+O ZUPT 5.2.12 é a versão atual. Os exemplos de download usam os pacotes
+dela. As versões 5.2.11 e 5.2.12 gravam arquivos sem criptografia no
+formato 1.6 e arquivos criptografados no formato 1.7. Guarde um leitor
+compatível e as chaves originais até restaurar uma cópia em um diretório
+novo e comparar o conteúdo com os originais.
+
+O SDK 5.2.12 verifica o tamanho do buffer seguro antes da cópia. O aplicativo
+ainda precisa limpar suas próprias cópias e liberar o buffer após o uso.
+O leitor de arquivos de desktop para Android aceita arquivos sem criptografia
+ou protegidos por senha. Para arquivos criptografados com chaves de
+destinatários, use o aplicativo de desktop.
+
+A [página de releases](https://github.com/cristiancmoises/zupt/releases)
+reúne tags assinadas, pacotes, notas e somas de verificação. Escolha o
+pacote da sua plataforma e siga as [instruções de verificação](../INSTALL.md#5211-bundle-formats-and-verification).
 
 O ZUPT Web está disponível em <https://zupt-web.securityops.co> para exemplos
 descartáveis e sem dados sensíveis. É uma implantação separada, com versão,
@@ -138,6 +149,8 @@ cmp demo/input/leia.txt demo/restored/demo/input/leia.txt
 ```
 
 A extração preserva o caminho arquivado `demo/input` dentro do diretório de destino.
+O arquivo registra arquivos e os diretórios que os contêm; um diretório vazio
+não é armazenado nem recriado na extração.
 Para usar uma única thread na extração, acrescente `-t 1` a `zupt extract`. Execute `zupt test` sem essa opção.
 
 Use `zupt --help` e `man zupt` para consultar todas as opções. Mantenha
@@ -194,11 +207,11 @@ Os bundles de release usam o contêiner próprio `.zupt`. Eles não são tarball
 e devem ser verificados antes da extração:
 
 ```sh
-zupt test zupt-5.2.11-linux-x86_64.zupt
+zupt test zupt-5.2.12-linux-x86_64.zupt
 mkdir -p linux-check
-zupt extract -o linux-check zupt-5.2.11-linux-x86_64.zupt
-chmod u+x linux-check/zupt-5.2.11-linux-x86_64/zupt
-linux-check/zupt-5.2.11-linux-x86_64/zupt --version
+zupt extract -o linux-check zupt-5.2.12-linux-x86_64.zupt
+chmod u+x linux-check/zupt-5.2.12-linux-x86_64/zupt
+linux-check/zupt-5.2.12-linux-x86_64/zupt --version
 ```
 
 A extração restaura conteúdos, não modos executáveis. Aplique `chmod u+x`
@@ -206,8 +219,8 @@ somente a executáveis já verificados. Para um bundle de fonte, inspecione a
 árvore antes de compilar:
 
 ```sh
-zupt test zupt-5.2.11-source.zupt
-zupt extract -o source-check zupt-5.2.11-source.zupt
+zupt test zupt-5.2.12-source.zupt
+zupt extract -o source-check zupt-5.2.12-source.zupt
 find source-check -maxdepth 2 -type f -print | sort
 ```
 
@@ -215,7 +228,7 @@ Antes de compilar e executar os testes dessa fonte extraída, entre na árvore
 verificada e restaure somente a permissão exigida pelo checker:
 
 ```sh
-cd source-check/zupt-5.2.11-source
+cd source-check/zupt-5.2.12-source
 chmod u+x scripts/check-source-only.sh
 ```
 
@@ -243,6 +256,77 @@ Confirme que `info` informa `Encrypted: no`; `test` não aceita `-t`.
 A comparação verifica conteúdos, não permissões executáveis. Restaure somente
 modos conhecidos e verificados da fonte antes de executar helpers de build.
 ## Interface gráfica
+
+### Cofre de mídia
+
+Use a CLI e a GUI da mesma versão 5.2.12. Arraste o arquivo `.zupt`
+criptografado para a janela ou escolha-o na aba **Extract**. Informe a senha
+ou escolha a chave privada correspondente e deixe **PQ mode** em
+**Auto-detect**. Clique em **Open vault**. A pasta de destino serve apenas
+para a extração.
+
+A CLI autentica o catálogo antes de mostrar nomes. Clique em uma miniatura
+para abrir o arquivo verificado. Use **Previous** e **Next** para navegar e
+**Gallery** para voltar. **Lock vault**, Esc, minimizar ou fechar a janela
+encerra a sessão. O limite da sessão é de duas horas. Para conferir o
+arquivo inteiro, inclusive itens que você não abriu, use a aba **Verify**.
+
+As capturas mostram o cofre com mídia sintética. O README do projeto mostra
+todos os formatos suportados.
+
+[![Galeria aberta no ZUPT-GUI com arquivos sintéticos](images/vault-gallery.png)](images/vault-gallery.png)
+
+[![Vídeo MP4 em reprodução na interface do cofre](images/vault-mp4.png)](images/vault-mp4.png)
+
+| Mídia | Suporte |
+| --- | --- |
+| Imagens | JPEG, PNG, BMP, GIF e WebP. As animações GIF e WebP dependem dos plugins de imagem do Qt. |
+| Vídeos | MP4, MOV, M4V, WebM, MKV, AVI, OGV e MPEG com assinaturas de contêiner compatíveis e codecs instalados. Use Play, Pause, Mute e a barra de posição quando o vídeo permitir. |
+| Demais arquivos | Nome e tamanho. Para usar outro aplicativo, faça a extração normal. |
+
+Arquivos de áudio (MP3, M4A, AAC, FLAC, WAV, OGG, OGA e Opus) usam os
+controles do Qt Multimedia e os codecs instalados. PDFs exigem Qt PDF na
+compilação; navegue com **Previous page** e **Next page**. TXT, TEXT, MD,
+LOG, CSV, TSV, JSON, XML, YAML, YML, TOML, INI, CONF, CFG e SRT aparecem
+como texto UTF-8 somente leitura, com limite de 4 MiB. A marcação aparece
+literalmente; textos com outra codificação ou bytes NUL são rejeitados.
+
+Documentos Office são lidos em memória como texto simples, sem arquivo
+temporário nem conversor externo: Word (DOCX, DOCM, DOTX, DOC, DOT), Excel
+(XLSX, XLSM, XLTX, XLS, XLT), PowerPoint (PPTX, PPTM, PPSX, POTX, PPT, PPS,
+POT), OpenDocument (ODT, ODS, ODP e modelos) e RTF, até 64 MiB, com o texto exibido limitado a 4 MiB. Planilhas
+mostram cada aba como `=== Nome ===` com células separadas por tabulação,
+apresentações mostram os slides na ordem da apresentação e as tabelas mantêm
+as linhas. Layout, imagens, gráficos, fórmulas, formatos de número e de data,
+cabeçalhos, rodapés, comentários e notas do apresentador não aparecem; por
+isso as datas de uma planilha surgem como o número de série armazenado.
+Arquivos protegidos por senha, danificados ou que excedam os limites de
+segurança são recusados com uma mensagem. O formato é detectado pelo conteúdo,
+então um RTF ou OOXML salvo como `.doc` também abre. Nos formatos binários
+antigos só o texto principal aparece: Word sem cabeçalhos, rodapés, notas e
+comentários; Excel 97-2003 (BIFF8) sem estilos; PowerPoint com o texto dos
+slides, sem mestres nem notas. Arquivos do Excel 5/95, protegidos por senha
+e `.xls` que na verdade são HTML ou texto simples são recusados.
+
+**O cofre apenas lê.** Ele nunca altera o arquivo nem grava os arquivos que
+mostra. Para renomear, apagar, adicionar ou copiar arquivos, use **Extract**,
+altere os arquivos extraídos e compacte-os em um arquivo novo. O ZUPT não edita
+um arquivo no lugar: isso exigiria decifrar tudo em disco a cada mudança,
+arriscando a única cópia e perdendo datas e permissões dos arquivos.
+
+Cada página exibe até 12 itens. Imagens acima de 16 MiB aparecem sem
+miniatura automática. A visualização individual aceita até 512 MiB por
+arquivo. Os itens maiores continuam listados. As imagens podem ter até
+32 milhões de pixels e 16.384 pixels por lado. O cofre aceita até 50 mil
+itens. O modo sólido exige a leitura de todo o fluxo a cada solicitação
+e admite até 4 GiB de dados descompactados. Para galerias, prefira a
+compactação comum com o modo sólido desativado. Use os fluxos normais
+de restauração e extração para imagens de disco e arquivos sem criptografia.
+
+Os dados ficam em memória durante a visualização. Use um computador de
+confiança e bloqueie o cofre ao se afastar. [Limites de privacidade](../SECURITY.md#desktop-media-vault)
+
+### Instalação da interface
 
 A interface gráfica Rust/Qt executa a CLI local. Instale Rust 1.93 ou
 posterior, um compilador C++ e os arquivos de desenvolvimento do Qt 6 com
@@ -464,7 +548,7 @@ make audit-rust-varint
 
 O alvo executa os testes debug e release com resolução offline e locked. A
 compatibilidade no nível de arquivo é coberta pela comparação diferencial com o
-executável 5.2.10. Consulte o [escopo e os comandos Rust](../AUDIT.md#experimental-rust-varint)
+executável 5.2.10. Consulte o [escopo e os comandos Rust](../AUDIT.md#rust-varint)
 para os requisitos e as verificações que ficam fora desse perfil.
 
 ## Solução de problemas

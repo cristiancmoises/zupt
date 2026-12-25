@@ -74,6 +74,18 @@ Copyright: 1991-2023 Unicode, Inc.
 License: MIT and Unicode-3.0
 Comment: Original notices are installed with the crate's license texts.
 
+Files: rust/vendor/vaptvupt-decoder-0.1.0/*
+       rust/vendor/vaptvupt-encoder-0.1.0/*
+Copyright: 2026 Cristian Cezar Moisés
+License: Apache-2.0
+Comment: VaptVupt Codec 3.0.0, signed tag v3.0.0. Each ZUPT-PATCH.md records
+ the local path-dependency change.
+
+Files: rust/vendor/vaptvupt-xxh64-0.1.0/*
+Copyright: 2012-2021 Yann Collet
+License: BSD-2-Clause
+Comment: XXH64 from VaptVupt Codec 3.0.0, derived from xxHash.
+
 License: AGPL-3.0-or-later
  This program is free software: you can redistribute it and/or modify
  it under the terms of the GNU Affero General Public License as
@@ -206,3 +218,7 @@ License: Unicode-3.0
  not be used in advertising or otherwise to promote the sale, use or other
  dealings in these Data Files or Software without prior written
  authorization of the copyright holder.
+
+License: Apache-2.0
+ On Debian systems, the complete text of the Apache License, Version 2.0
+ can be found in "/usr/share/common-licenses/Apache-2.0".

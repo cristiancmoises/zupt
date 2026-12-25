@@ -28,10 +28,19 @@ records findings, analysis assumptions and remaining coverage.
 
 ## Release status
 
-This guide covers ZUPT 5.2.11 and desktop archive format 1.6. The
-[release page](https://github.com/cristiancmoises/zupt/releases) provides signed
+ZUPT 5.2.12 is the current release. The download examples use its
+packages. ZUPT 5.2.11 and 5.2.12 write plain archives in format 1.6 and encrypted
+archives in format 1.7. Keep a compatible reader and the original keys
+until you have restored and compared a backup in a new directory.
+
+The 5.2.12 SDK checks secure buffer sizes before copying. Applications
+must still wipe their own copies and destroy the SDK handle after use.
+The Android desktop archive reader accepts plain and password-protected
+archives. Use the desktop application for recipient-encrypted data.
+
+The [release page](https://github.com/cristiancmoises/zupt/releases) provides signed
 tags, packages, release notes and checksums. Select the release and asset for
-your platform and follow the [verification instructions](../INSTALL.md#5210-bundle-formats-and-verification).
+your platform and follow the [verification instructions](../INSTALL.md#5211-bundle-formats-and-verification).
 
 ZUPT Web is available at <https://zupt-web.securityops.co> for disposable,
 non-sensitive examples. It is a separate deployment with its own version,
@@ -135,6 +144,8 @@ cmp demo/input/readme.txt demo/restored/demo/input/readme.txt
 ```
 
 Extraction preserves the archived path `demo/input` under the output directory.
+Archives record files and the directories that contain them; an empty
+directory is not stored and is not recreated by extraction.
 For single-threaded extraction, add `-t 1` to `zupt extract`. Run `zupt test` without a thread option.
 
 Use `zupt --help` and `man zupt` for the complete option set. Keep passwords
@@ -189,11 +200,11 @@ Release bundles use ZUPT's own `.zupt` container. They are not tarballs and
 must be checked before extraction:
 
 ```sh
-zupt test zupt-5.2.11-linux-x86_64.zupt
+zupt test zupt-5.2.12-linux-x86_64.zupt
 mkdir -p linux-check
-zupt extract -o linux-check zupt-5.2.11-linux-x86_64.zupt
-chmod u+x linux-check/zupt-5.2.11-linux-x86_64/zupt
-linux-check/zupt-5.2.11-linux-x86_64/zupt --version
+zupt extract -o linux-check zupt-5.2.12-linux-x86_64.zupt
+chmod u+x linux-check/zupt-5.2.12-linux-x86_64/zupt
+linux-check/zupt-5.2.12-linux-x86_64/zupt --version
 ```
 
 `.zupt` extraction restores file contents, not executable modes. Apply execute
@@ -201,8 +212,8 @@ permission only to verified executables. For a source bundle, inspect
 the extracted tree before building:
 
 ```sh
-zupt test zupt-5.2.11-source.zupt
-zupt extract -o source-check zupt-5.2.11-source.zupt
+zupt test zupt-5.2.12-source.zupt
+zupt extract -o source-check zupt-5.2.12-source.zupt
 find source-check -maxdepth 2 -type f -print | sort
 ```
 
@@ -232,6 +243,75 @@ Confirm that `info` reports `Encrypted: no`; `test` does not accept `-t`.
 The comparison checks contents, not executable permissions. Restore only known,
 verified source modes before running build helpers.
 ## GUI workflow
+
+### Media vault
+
+Use the matching 5.2.12 CLI and GUI. Drop an encrypted file archive onto
+the window or select it in **Extract**. Enter its password or select its
+corresponding private key and leave **PQ mode** on **Auto-detect**.
+Choose **Open vault**. The output directory is used only for extraction.
+
+The CLI authenticates the catalog first. Click a tile to open a verified
+file, **Previous** or **Next** to browse, and **Gallery** to return.
+**Lock vault**, Esc, minimizing the window or closing it ends the session.
+The session also expires after two hours. Select **Verify** separately to
+check every member, including files you did not open.
+
+These vault screenshots use synthetic media. The project README shows every
+supported format.
+
+[![ZUPT-GUI vault gallery with synthetic media](images/vault-gallery.png)](images/vault-gallery.png)
+
+[![MP4 playback in the vault](images/vault-mp4.png)](images/vault-mp4.png)
+
+| Media | Support |
+| --- | --- |
+| Images | JPEG, PNG, BMP, GIF and WebP. Animated GIF and WebP require the appropriate Qt plugins. |
+| Video | MP4, MOV, M4V, WebM, MKV, AVI, OGV and MPEG with compatible container signatures and installed codecs. Use Play, Pause, Mute and the position slider when seeking is available. |
+| Other files | Name and size. Use normal extraction for applications outside ZUPT. |
+
+Audio files (MP3, M4A, AAC, FLAC, WAV, OGG, OGA and Opus) use the Qt
+Multimedia controls and installed codecs. PDF documents require Qt PDF at
+build time; use **Previous page** and **Next page** to navigate. TXT, TEXT,
+MD, LOG, CSV, TSV, JSON, XML, YAML, YML, TOML, INI, CONF, CFG and SRT are
+shown as read-only UTF-8 text up to 4 MiB. Markup stays literal; non-UTF-8
+text and text containing NUL bytes are rejected.
+
+Office documents are read in memory as plain text, with no temporary file and
+no external converter: Word (DOCX, DOCM, DOTX, DOC, DOT), Excel (XLSX, XLSM,
+XLTX, XLS, XLT), PowerPoint (PPTX, PPTM, PPSX, POTX, PPT, PPS, POT),
+OpenDocument (ODT, ODS, ODP and their templates) and RTF, up to 64 MiB, and the text shown is capped at 4 MiB.
+Spreadsheets list each sheet as `=== Name ===` with tab-separated cells,
+presentations list each slide in presentation order, and tables keep their
+rows. Layout, images, charts, formulas, number and date formats, headers,
+footers, comments and speaker notes are not shown, so dates in a spreadsheet
+appear as their stored serial number. Password-protected or damaged files,
+and files that expand beyond the safety limits, are refused with a message.
+The format is detected from the content, so an RTF or OOXML file saved as
+`.doc` still opens. For the older binary formats only the main text is shown:
+Word without headers, footers, footnotes and comments, Excel 97-2003 (BIFF8)
+cells without styles, and PowerPoint slide text without masters or notes.
+Excel 5/95 files, files protected with a password, and `.xls` files that are
+really HTML or plain text are refused.
+
+**The vault only reads.** It never changes the archive and never writes the
+files it shows. To rename, delete, add or copy files, use **Extract**, change
+the extracted files, and compress them into a new archive. ZUPT cannot edit an
+archive in place: doing it would mean decrypting everything to disk for each
+change, risking the only copy and losing file dates and permissions.
+
+Each gallery page holds up to 12 items. Images above 16 MiB skip automatic
+thumbnails. Open individual media up to 512 MiB. Larger entries stay listed.
+Image previews are limited to 32 million pixels and 16,384 pixels per side.
+The vault accepts up to 50,000 entries. Solid archives require a full
+stream pass for each request and are limited to 4 GiB of uncompressed data.
+For galleries, prefer ordinary compression with solid mode off.
+Disk images and plain archives use the usual restore and extraction workflows.
+
+The viewer holds decoded content in memory. Use a trusted computer and lock
+the vault before leaving the screen. [Privacy limits](../SECURITY.md#desktop-media-vault)
+
+### Desktop setup
 
 The Rust desktop frontend runs the local `zupt` executable. Install Rust
 1.93 or later, a C++ compiler and Qt 6 development files with Quick Controls,
@@ -449,7 +529,7 @@ make audit-rust-varint
 
 The test target runs the offline, locked debug and release tests. Archive-level
 compatibility is covered by the differential checks against the 5.2.10
-executable. See the [Rust scope and commands](../AUDIT.md#experimental-rust-varint)
+executable. See the [Rust scope and commands](../AUDIT.md#rust-varint)
 for prerequisites and checks outside that profile.
 
 ## Troubleshooting

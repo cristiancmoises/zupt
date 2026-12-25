@@ -99,6 +99,8 @@ done
 install -m 0644 LICENSE "$docdir/copyright"
 install -d -- "$docdir/docs"
 install -m 0644 docs/USER_GUIDE.md docs/GUIA_USUARIO.pt-BR.md "$docdir/docs/"
+install -d "$docdir/docs/images"
+install -m 0644 docs/images/vault-{gallery,gif,webp,mp4,webm}.png "$docdir/docs/images/"
 install -m 0644 DISTRIBUTION.md "$docdir/"
 
 mkdir -p -- "$work/debian" "$stage/DEBIAN"

@@ -85,7 +85,10 @@
      "Builds the Rust CLI from a fixed, source-only public revision using its
 locked, in-tree Cargo dependencies offline. The existing signed C v5.2.10
 package and full reference checks remain available separately.")
-    (license (package-license zupt))))
+    ;; The Rust build also bundles MIT/Apache-2.0 crates, the Apache-2.0
+    ;; VaptVupt Codec encoder and unicode-ident's Unicode-3.0 data.
+    (license (list license:agpl3+ license:gpl3+ license:asl2.0 license:bsd-2
+                   license:bsd-3 license:cc0 license:expat license:unicode))))
 
 (define-public zupt-rust-gui
   (package

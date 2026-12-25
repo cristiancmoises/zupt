@@ -5,7 +5,7 @@ pkgrel=1
 pkgdesc='Development snapshot of the Rust ZUPT CLI and C ABI SDK'
 arch=('x86_64')
 url='https://github.com/cristiancmoises/zupt'
-license=('AGPL-3.0-or-later AND GPL-3.0-or-later AND BSD-2-Clause AND BSD-3-Clause AND CC0-1.0 AND MIT AND Unicode-3.0')
+license=('AGPL-3.0-or-later AND GPL-3.0-or-later AND Apache-2.0 AND BSD-2-Clause AND BSD-3-Clause AND CC0-1.0 AND MIT AND Unicode-3.0')
 depends=('glibc' 'libgcc')
 makedepends=('rust>=1.93' 'make' 'gcc')
 checkdepends=('git' 'python')

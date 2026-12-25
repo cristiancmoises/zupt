@@ -5,7 +5,7 @@ class ZuptRustDev < Formula
   url "https://codeload.github.com/cristiancmoises/zupt/tar.gz/f63172cb1bc63607e8770dee4ef483e1747d97dd"
   version "5.2.10-rust.f63172cb"
   sha256 "53ac9aa6417b5f720c06bff8e2dded609b95c126e776561ee9e12f22ec21f6e4"
-  license all_of: ["AGPL-3.0-or-later", "GPL-3.0-or-later", "BSD-2-Clause", "BSD-3-Clause", "CC0-1.0", "MIT", "Unicode-3.0"]
+  license all_of: ["AGPL-3.0-or-later", "GPL-3.0-or-later", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "CC0-1.0", "MIT", "Unicode-3.0"]
 
   depends_on "make" => :build
   depends_on "rust" => :build

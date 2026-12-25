@@ -1,4 +1,4 @@
-# ZUPT 5.2.11 threat model
+# ZUPT 5.2.12 threat model
 
 This document defines the security boundary of the ZUPT archive tool. It is
 not a certification, a guarantee against every hostile input, or a substitute
@@ -14,6 +14,15 @@ remain secret.
 It is not a network protocol, a full-disk encryption system, a multi-party or
 threshold scheme, a password manager, or a way to make an archive's existence
 plausibly deniable.
+
+## SDK caller boundary
+
+The SDK checks sizes and null pointers. It cannot establish the lifetime
+or capacity of a non-null pointer supplied by native code. Callers must
+provide valid, disjoint storage and keep handles live until calls finish.
+The secure buffer owns a separate locked copy. Its destruction cannot
+erase the original input or other copies made by the calling language.
+The regression cases are listed in [REGRESSION.md](REGRESSION.md).
 
 ## Current Rust native PQ profile
 
@@ -127,8 +136,11 @@ AES-NI and AVX at run time. Other targets use equivalent portable Rust, which
 the tests compare with the assembly. Architecture portability is a source property, not evidence that an unexecuted
 architecture passed.
 
-The bundled compression boundary is VaptVupt codec 2.65.13 at commit
-`e30dc9329be7cf9f233b1ac0b1fc9ed31f530391`. ZUPT continues to verify decoded
+The bundled compression boundary is the VaptVupt Codec 3.0.0 Rust encoder
+(commit `82373958ca1729990f249b4f4147110b66168cb3`) and ZUPT's Rust port of
+the VaptVupt codec 2.65.14 decoder at commit
+`10a0e30bb9e29dde6d5fe2e83025ee02cb08cc2e`. Every written frame is decoded
+by that port and compared with its block before it is accepted. ZUPT continues to verify decoded
 data with exact-length checks and its own per-block XXH64 outside the codec.
 Encrypted modes additionally authenticate ciphertext and canonical metadata
 with HMAC-SHA256. Codec tests and sanitizers are evidence for exercised paths,

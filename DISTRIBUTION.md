@@ -8,11 +8,26 @@ executed, `BLOCKED` for missing prerequisites with a recorded reason, and
 `SKIP` for intentional optional or platform exclusions. An unexecuted or
 blocked required gate still blocks publication.
 
-ZUPT 5.2.11 uses desktop archive format 1.6. The
+ZUPT 5.2.12 writes plain desktop archives in format 1.6 and encrypted
+archives in format 1.7. The
 [release page](https://github.com/cristiancmoises/zupt/releases) identifies the
 signed tag, assets and checksums. Public bundles use genuine unencrypted
 level-9 `.zupt` containers; DEB/RPM/SRPM keep their native package formats.
 Record the signed runtime tag and actual build commit for each artifact.
+
+### 5.2.12 candidate
+
+Use a clean checkout and record the commit, toolchain and exit status of
+`make release-check`. Require native package installation, a restore and
+byte comparison on each platform, then check the signed manifest against
+the exact files to publish. A branch build does not approve a release.
+The examples for published downloads still refer to 5.2.11.
+
+Keep the AppImage outside the signed inventory pending verification of the
+type-2 runtime and its matching license, source and relinking materials.
+Run the offline helper with checks enabled. Test both launch and extraction
+on a clean Linux host and verify a CLI archive round trip before promotion.
+Record the digests of the tool, runtime, compliance notice and final image.
 
 The canonical repository is:
 

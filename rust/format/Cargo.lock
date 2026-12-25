@@ -353,6 +353,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "vaptvupt-decoder"
+version = "0.1.0"
+dependencies = [
+ "vaptvupt-xxh64",
+]
+
+[[package]]
+name = "vaptvupt-encoder"
+version = "0.1.0"
+dependencies = [
+ "vaptvupt-decoder",
+ "vaptvupt-xxh64",
+]
+
+[[package]]
+name = "vaptvupt-xxh64"
+version = "0.1.0"
+
+[[package]]
 name = "x25519-dalek"
 version = "3.0.0"
 dependencies = [
@@ -367,7 +386,7 @@ version = "1.9.0"
 
 [[package]]
 name = "zupt-format"
-version = "5.2.11"
+version = "5.2.12"
 dependencies = [
  "aes",
  "argon2",
@@ -385,6 +404,7 @@ dependencies = [
  "sha2",
  "sha3",
  "shake",
+ "vaptvupt-encoder",
  "x25519-dalek",
  "zeroize",
  "zupt-jasmin",
@@ -394,15 +414,15 @@ dependencies = [
 
 [[package]]
 name = "zupt-jasmin"
-version = "5.2.11"
+version = "5.2.12"
 
 [[package]]
 name = "zupt-linux-io"
-version = "5.2.11"
+version = "5.2.12"
 dependencies = [
  "libc",
 ]
 
 [[package]]
 name = "zupt-varint"
-version = "5.2.11"
+version = "5.2.12"

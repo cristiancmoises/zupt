@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Selected bundled sources; verify from the repository root with sha256sum -c.
-# Cargo cache checksum maps and this inventory itself are outside this source inventory.
+# Bundled sources and patch notices. Verify with make audit-vendor.
+# This inventory covers every other regular file in rust/vendor.
 1e1c92566c5ab6dba8dc10e05e259fa5ed188ee45dcf42abd38a644321777867  rust/vendor/UPSTREAM-SHA256SUMS
 aab688881c8a5b1a0ba3088156dcca5862f7888520fbc6c2ce13987b9386ad57  rust/vendor/aead-0.6.1/.cargo_vcs_info.json
 449fbb0fbfbf401b5e1d4b8383d1938b981d2bb03940109993b9e1811cdbe4f3  rust/vendor/aead-0.6.1/CHANGELOG.md
@@ -345,10 +345,11 @@ b54cbfb5dfc2710dc54838b657866135fd6c78e0877806b2f1cfb923d1c23829  rust/vendor/cu
 32e1c1a46afc28f996f7c3d83337f6b15669f56bbd4378f6a8942026563214df  rust/vendor/curve25519-dalek-5.1.0/ACKNOWLEDGEMENTS.md
 9a1018572466968a091f64eb616610073fe5d72d141a64447c23b28fd81038f0  rust/vendor/curve25519-dalek-5.1.0/CHANGELOG.md
 7c6aeb9f43e23e42f0ecab71a88d7894f2f58316c3acf3157fdef031835b2944  rust/vendor/curve25519-dalek-5.1.0/Cargo.lock
-b9ffc2227204d95c4c217e2b5c1de6daca08911a9676fcc382a6ceea6da4f877  rust/vendor/curve25519-dalek-5.1.0/Cargo.toml
+503a9bd504efe896aa5be39ca49eb330148b64c0919e7a423d7aaa1431a8974a  rust/vendor/curve25519-dalek-5.1.0/Cargo.toml
 adf6148006c79b9c435195df3f236abbbbad554c53a7bbc3178e7a152d887d2d  rust/vendor/curve25519-dalek-5.1.0/Cargo.toml.orig
 9a4eec2812a40c48df5d728f1829c7ca081178ff4baad9ba2c5ff424bf656077  rust/vendor/curve25519-dalek-5.1.0/LICENSE
 0b0b2a3a7383afcd9dd086e488a51409400daef330502a96b2de37c834f357f8  rust/vendor/curve25519-dalek-5.1.0/README.md
+6903877a9ce437dab975a50b04c6a4237f2caa65ad0227079bf36d3da09db7f1  rust/vendor/curve25519-dalek-5.1.0/ZUPT-PATCH.md
 c951108295e85b3b931977158b4ba204551dfd85f0189f1f49a3a3fc0c3e611e  rust/vendor/curve25519-dalek-5.1.0/benches/dalek_benchmarks.rs
 f13e2e0acd42c676532e115850473120531beec43439b335e1753a2f026f3713  rust/vendor/curve25519-dalek-5.1.0/build.rs
 47e41778044529299f78906d99d6dfe9c0400acf5ad32e519fa54b6d6bea36dc  rust/vendor/curve25519-dalek-5.1.0/docs/avx2-notes.md
@@ -374,7 +375,7 @@ b9bc69189d5a9339a4c05882b736ac65176b6e98eb93008bc5e200b090e386b6  rust/vendor/cu
 2f2a3ed1d0f80d8d3921cbee46b4af9fd6c98dfe6627558adb2eec9825a4029a  rust/vendor/curve25519-dalek-5.1.0/src/backend/serial/u32/scalar.rs
 b4aab9c62cf39bafc976b2e03bea503f120b125c30eb0e9e5d5f257b08a3eda4  rust/vendor/curve25519-dalek-5.1.0/src/backend/serial/u64.rs
 285e15d3696628dbd05712af0ce6fea88b100ca25c3f783a114abb45a4234711  rust/vendor/curve25519-dalek-5.1.0/src/backend/serial/u64/constants.rs
-744a8cb698bd7c97a9b54bbd01ee9b3dca6a140b49b926562868302ea5f791d0  rust/vendor/curve25519-dalek-5.1.0/src/backend/serial/u64/field.rs
+1ef720ed4d4222b47bc3f0cbc49010534874d46ff9153a7bf7553160c83eefc0  rust/vendor/curve25519-dalek-5.1.0/src/backend/serial/u64/field.rs
 4f4a4ade0cad10f810448cf5ffeb56861b65470afe73e28c8dc4a2f9a44117fb  rust/vendor/curve25519-dalek-5.1.0/src/backend/serial/u64/scalar.rs
 6f8a5e8315f1a19c5c26a3b6c312022876dc3ceadc90e463e055762a59598061  rust/vendor/curve25519-dalek-5.1.0/src/backend/util.rs
 435dc479e2d30412e07d2c13947042ec3380cf668527907e65acca01cbda32a4  rust/vendor/curve25519-dalek-5.1.0/src/backend/vector.rs
@@ -1052,17 +1053,17 @@ cee2e2d028fc9598837311aa08e30f3a0585d6291cf041a1cfeb586955d455d4  rust/vendor/li
 4ac8d2e76b8c8b0a72ae48e0855001c6d195359cd15109f79fb698034acbf473  rust/vendor/ml-kem-0.3.4/.cargo_vcs_info.json
 a4578fa0b1889ab3f8eac494b5200dd1d6977d8030f9606c4d157575120a9730  rust/vendor/ml-kem-0.3.4/CHANGELOG.md
 7f4eafd317463fd5b8b75d2f62270c288ae89881c253c685cd75bbbb3248c845  rust/vendor/ml-kem-0.3.4/Cargo.lock
-efd10b8ebc9c8eec9845a0221fad74e7943e4f848fdf57022d8eacc737793c51  rust/vendor/ml-kem-0.3.4/Cargo.toml
+0d04c6b696cee344ad37f60fbee87d56ff8b4446c34fe6a72addfc263ce3c5e8  rust/vendor/ml-kem-0.3.4/Cargo.toml
 8355b2c07adba47242115d211ebf6744a88084a869797b205d68c87d5f9589e1  rust/vendor/ml-kem-0.3.4/Cargo.toml.orig
 a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5  rust/vendor/ml-kem-0.3.4/LICENSE-APACHE
 d0fb27c23e807f1fc6f506d161984b294a1f05c9888ae31f056d1712685948ad  rust/vendor/ml-kem-0.3.4/LICENSE-MIT
 2c6828e14f5a519b944fff936e318fccb8d6b7c2a09aee116022464aea5b3c32  rust/vendor/ml-kem-0.3.4/README.md
-5e47879526a0d057a6bfcba5e80729e7409d15b2af9ad33c9a10236c89cf35bc  rust/vendor/ml-kem-0.3.4/ZUPT-PATCH.md
+88fd1fc50f94f35d808fbe38a9f2bfc92edfa6c2bddba979715959a54848da20  rust/vendor/ml-kem-0.3.4/ZUPT-PATCH.md
 cd7ec5f28ea09e8adca0e8a3223bc8d7982ea707d4bd0828fe415f0291a9c669  rust/vendor/ml-kem-0.3.4/benches/mlkem.rs
 00c06d3f870ab154625be498669ab9a7f25f60af53dc05cda7f049048d620f1b  rust/vendor/ml-kem-0.3.4/src/algebra.rs
 866c6ce13fcc9a553506df719e24146e310b432f4f730b393ed4612b10271d7b  rust/vendor/ml-kem-0.3.4/src/compress.rs
 af0a5e45f05e550b46d38c320e7524d5e9f4303bb5233f12a68a033832197516  rust/vendor/ml-kem-0.3.4/src/crypto.rs
-1fb9e69b607923a76c21f97fd55b6afce4bbfb2209ff442c00b05ebd57b0ad30  rust/vendor/ml-kem-0.3.4/src/decapsulation_key.rs
+d5e2e58f218071acc151f9179ee895271e041c9a56613328086dd963836b4e13  rust/vendor/ml-kem-0.3.4/src/decapsulation_key.rs
 7a6406970b357a75b35e584b7fa7075d7ce78dc5990852665d74c0fbec4ec2e5  rust/vendor/ml-kem-0.3.4/src/encapsulation_key.rs
 d9b2e5b6361c382b803ed8dcaea26dc9e939feea1053f1f3603fb32dc3066044  rust/vendor/ml-kem-0.3.4/src/lib.rs
 7cfbe4f1da6415f64ff2562e82419a11a10ed3ab1f04f1e68b22168f99edbfa8  rust/vendor/ml-kem-0.3.4/src/param.rs
@@ -1504,6 +1505,30 @@ a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5  rust/vendor/un
 efa52eb70a774b62c50cf50f5e57e2625c29d375d09b91132f4f020e47b9944e  rust/vendor/universal-hash-0.6.1/LICENSE-MIT
 6290e8f2a30b29750f6b8ef2d10b82f48488a4d8bdb4d61dabba78738bb01628  rust/vendor/universal-hash-0.6.1/README.md
 cad44f5f1d638794920c22884981eacf259bda876231491042acf42d1bc0d60f  rust/vendor/universal-hash-0.6.1/src/lib.rs
+72ef3f5301d8a1e4f9fd9f302ce6c8b40a3b90585aceb6c6e2ee4a375fa05846  rust/vendor/vaptvupt-decoder-0.1.0/Cargo.lock
+e516653ab24758c711ef92acd71d7c51ff32fbbbedf260de0054dad454abe972  rust/vendor/vaptvupt-decoder-0.1.0/Cargo.toml
+c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4  rust/vendor/vaptvupt-decoder-0.1.0/LICENSE
+d8fa6f8fb4c58e04b4f9805dabc879f8b09cf174a2abd0f9e3d467da85273008  rust/vendor/vaptvupt-decoder-0.1.0/NOTICE
+0eb22de9da565ee0b17fb88b2a9b1d83be8a63c8711f35653850620b434ac524  rust/vendor/vaptvupt-decoder-0.1.0/ZUPT-PATCH.md
+5221400c58a8e781bab9ffc1f27dea5e36c9254aa356ac028a92e5f143c27810  rust/vendor/vaptvupt-decoder-0.1.0/src/bcj.rs
+bfa3b49419f3b16ce4f78b979d0522a7e1ac921025810eff4f5df2c30077ad69  rust/vendor/vaptvupt-decoder-0.1.0/src/entropy.rs
+627195993ba2de95ff5cbd3942acab9b64fc124e144d4765cf0830dd67d07740  rust/vendor/vaptvupt-decoder-0.1.0/src/legacy.rs
+f5d52a677e896cfcce3f5a415136fcdbcd95263984dbf9c5b8b603d5c249f5c7  rust/vendor/vaptvupt-decoder-0.1.0/src/lib.rs
+53737ad82714c790fca108f51679a4aedb5304ad98c6d8c6876e12d97c0572d0  rust/vendor/vaptvupt-decoder-0.1.0/src/stream.rs
+1c1ed250a521cccc0e19ddf48d7ac08253b0ebb0c5888229d45969e468db4229  rust/vendor/vaptvupt-encoder-0.1.0/Cargo.lock
+9e9771a6cfe82050599124fa3cfe014ec7f366b1b72f6fe273d9c6a2b097b0cf  rust/vendor/vaptvupt-encoder-0.1.0/Cargo.toml
+c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4  rust/vendor/vaptvupt-encoder-0.1.0/LICENSE
+83d2f8206a16315543cd9c229369b729b4521ad76db2313e2f8fafe31f837847  rust/vendor/vaptvupt-encoder-0.1.0/NOTICE
+96ede648388c7f721fa47c6fa3557eb551bcc7586680d0d69eb7fc1b4d2272a0  rust/vendor/vaptvupt-encoder-0.1.0/ZUPT-PATCH.md
+728e3998879e3ac74b7d7aaddeff17a387c289b3cc6b075c6e736c3dea6c87ee  rust/vendor/vaptvupt-encoder-0.1.0/src/entropy.rs
+37f5667d28d61a39753ac0c0cc4f10366f3b170b8e7e3911ad6489059cb05e20  rust/vendor/vaptvupt-encoder-0.1.0/src/lib.rs
+af57873a1707eb0d5e58c913e8dd86cfa13d0ae78729356ca25d5b1bb97a0c79  rust/vendor/vaptvupt-encoder-0.1.0/src/lz.rs
+e326e0fb4afa3aa2f397d8f9d4aa03eb76fe73fb6db1ba5e9a84915ec9c2c2de  rust/vendor/vaptvupt-encoder-0.1.0/src/optimal.rs
+eed90490a7ef914cbaa0c4b9aeb51514c923e0f2c4542bb4835f2490be8cf252  rust/vendor/vaptvupt-encoder-0.1.0/src/page.rs
+921b9bc4290e78ebf59c0a5c385595a0f05745a1232541b4342fe7e4327402af  rust/vendor/vaptvupt-encoder-0.1.0/src/stream.rs
+7ec8e66ff599fd01eab9d22255714959e89f49604b13296195287c31ee28b4c7  rust/vendor/vaptvupt-xxh64-0.1.0/Cargo.toml
+0d0a05afa31b392b90a031784a25efc39b2f093fddbc80826aa43b9f27c64a61  rust/vendor/vaptvupt-xxh64-0.1.0/LICENSE
+9ed232a54cf595f03fa49fafa41a2d91109ff5ee5088203ef85f34fdb22b3975  rust/vendor/vaptvupt-xxh64-0.1.0/src/lib.rs
 f54dc51d6e96461ebb49e66f0b02882d0d0cecfc5ff2cca344f1b69e2ad57b71  rust/vendor/x25519-dalek-3.0.0/.cargo_vcs_info.json
 e86eccf0faa46f7c53cb8ddede4b003991d6cc814e7c5dbdb15bb49c3f179092  rust/vendor/x25519-dalek-3.0.0/CHANGELOG.md
 2aa7614f82758223e5c4d7eafe6d3d7297edbc169d5ecdb1444c41f6227042d3  rust/vendor/x25519-dalek-3.0.0/Cargo.lock

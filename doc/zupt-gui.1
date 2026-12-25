@@ -1,6 +1,6 @@
 .\" SPDX-License-Identifier: AGPL-3.0-or-later
 .\" Copyright (c) 2025-2026 Cristian Cezar Moisés
-.TH ZUPT-GUI 1 "2026-12-06" "ZUPT 5.2.11" "User Commands"
+.TH ZUPT-GUI 1 "2026-12-15" "ZUPT 5.2.12" "User Commands"
 .SH NAME
 zupt-gui \- Qt interface for the ZUPT backup utility
 .SH SYNOPSIS
@@ -77,6 +77,17 @@ The GUI uses
 to auto-detect supported archive protection modes. That framing inspection is
 unauthenticated and is only a mode-selection hint; the subsequent CLI extract
 or test operation performs the required AIT and content validation.
+For an encrypted file archive, select
+.B Open\ vault
+with the password or matching private key to browse authenticated media in memory.
+The vault ignores the output directory. Previewing one member does not verify
+other members. Use Verify to check the entire archive.
+Select
+.B Lock\ vault
+or press Escape to close the reader.
+The viewer accepts up to 50,000 entries and previews files up to 512 MiB.
+WebP needs the Qt image format plugin. Video playback requires Qt Multimedia
+and suitable codecs. Frames and names may remain in system or graphics memory.
 .TP
 .B Verify
 Inspect an archive header or run the CLI integrity test with the detected

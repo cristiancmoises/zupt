@@ -78,6 +78,11 @@ Source: "..\..\INSTALL.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\THREAT_MODEL.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\docs\USER_GUIDE.md"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "..\..\docs\GUIA_USUARIO.pt-BR.md"; DestDir: "{app}\docs"; Flags: ignoreversion
+Source: "..\..\docs\images\vault-gallery.png"; DestDir: "{app}\docs\images"; Flags: ignoreversion
+Source: "..\..\docs\images\vault-gif.png"; DestDir: "{app}\docs\images"; Flags: ignoreversion
+Source: "..\..\docs\images\vault-webp.png"; DestDir: "{app}\docs\images"; Flags: ignoreversion
+Source: "..\..\docs\images\vault-mp4.png"; DestDir: "{app}\docs\images"; Flags: ignoreversion
+Source: "..\..\docs\images\vault-webm.png"; DestDir: "{app}\docs\images"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\ZUPT GUI"; Filename: "{app}\zupt-gui.exe"; IconFilename: "{app}\zupt.ico"

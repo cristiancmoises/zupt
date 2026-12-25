@@ -27,6 +27,8 @@ mod writer_args;
 mod credentials;
 #[path = "zupt/reporting.rs"]
 mod reporting;
+#[path = "zupt/vault.rs"]
+mod vault;
 
 use std::{
     env,
@@ -64,6 +66,7 @@ fn run() -> io::Result<bool> {
         Some("extract" | "x") => return extract::run(args).map(|()| true),
         #[cfg(any(target_os = "linux", target_os = "macos", windows))]
         Some("keygen") => return keygen::run(args).map(|()| true),
+        Some("vault") => return vault::run(args).map(|()| true),
         Some("info" | "i") => return info::run(args.next()),
         Some("test" | "t") => false,
         Some("list" | "l") => true,

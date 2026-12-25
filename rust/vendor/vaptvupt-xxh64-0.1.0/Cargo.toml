@@ -1,0 +1,11 @@
+[package]
+name = "vaptvupt-xxh64"
+version = "0.1.0"
+edition = "2021"
+license = "BSD-2-Clause"
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]

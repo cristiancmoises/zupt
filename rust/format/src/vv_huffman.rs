@@ -125,16 +125,16 @@ pub(super) fn literals(encoded: &[u8], count: usize, four: bool) -> io::Result<V
     }
 
     let (table, header_len) = header(encoded)?;
-    let mut output = Vec::new();
+    let mut output = zeroize::Zeroizing::new(Vec::new());
     output.try_reserve_exact(count)?;
     output.resize(count, 0);
 
     if !four {
         let mut bits = BitReader::new(&encoded[header_len..]);
-        for byte in &mut output {
+        for byte in output.iter_mut() {
             *byte = table.decode(&mut bits)?;
         }
-        return Ok(output);
+        return Ok(std::mem::take(&mut *output));
     }
 
     let size_header_end = header_len.checked_add(9).ok_or_else(invalid)?;
@@ -158,7 +158,7 @@ pub(super) fn literals(encoded: &[u8], count: usize, four: bool) -> io::Result<V
             *byte = table.decode(&mut bits)?;
         }
     }
-    Ok(output)
+    Ok(std::mem::take(&mut *output))
 }
 
 #[cfg(test)]

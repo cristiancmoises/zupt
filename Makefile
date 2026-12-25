@@ -89,13 +89,13 @@ REFERENCE  ?= build/reference/zupt-5.2.10
 ZUPT_REFERENCE ?=
 
 .DELETE_ON_ERROR:
-.PHONY: all clean install uninstall test test-all release-check check check-gui \
-        help audit-licenses source-audit dist test-dist-source-state test-quick-harness \
+.PHONY: all clean install uninstall test test-all release-check check check-gui check-vault check-vault-documents vault-screenshots vault-document-screenshots bench-gui \
+        help audit-licenses audit-vendor source-audit dist test-dist-source-state test-quick-harness \
         test-packaging-failures rust rust-platform force-selection audit-rust-format \
         gui install-gui audit-rust-gui test-rust-gui-install reference \
         rust-sdk rust-sdk-shared test-rust-sdk audit-rust-sdk \
         test-rust-units test-rust-format test-rust-varint audit-rust-varint \
-        test-rust-jasmin audit-rust-jasmin test-jasmin \
+        test-rust-jasmin audit-rust-jasmin test-jasmin test-rust-android audit-rust-android \
         check-cli test-threaded-harness test-ci-credentials test-installed-docs \
         test-installed-smoke-harness test-portable-gui test-mutation-smoke
 
@@ -159,6 +159,7 @@ endif
 # Rust API tests; the exported ABI is also exercised by the Python callers
 # (sdk/tests/test_python.py, which needs cffi) and the ctypes checks below.
 test-rust-sdk: rust-sdk-shared
+	$(PYTHON) -B tests/test_sdk_secure_storage.py "$(RUST_RELEASE_DIR)/$(SDK_SHARED_NAME)"
 	$(CARGO) test --locked --offline $(RUST_TARGET_FLAG) --jobs $(RUST_BUILD_JOBS) \
 		--manifest-path rust/sdk/Cargo.toml --target-dir "$(RUST_TARGET_DIR)" --all-targets
 	$(CARGO) test --locked --offline $(RUST_TARGET_FLAG) --jobs $(RUST_BUILD_JOBS) \
@@ -183,7 +184,10 @@ test-rust-sdk-fields: rust-sdk-fields
 		--features full-sdk-fields --lib --target-dir "$(RUST_FIELDS_DIR)" -- sdk_fields:: pq::sdk::
 	$(CARGO) test --locked --offline $(RUST_TARGET_FLAG) --jobs $(RUST_BUILD_JOBS) --manifest-path rust/sdk/Cargo.toml \
 		--features full-sdk-fields --lib --target-dir "$(RUST_FIELDS_DIR)"
+	$(CARGO) test --locked --offline $(RUST_TARGET_FLAG) --jobs $(RUST_BUILD_JOBS) --manifest-path rust/sdk/Cargo.toml \
+		--all-features --lib --target-dir "$(RUST_FIELDS_DIR)"
 	$(PYTHON) -B tests/test_rust_base_sdk.py --fields "$(RUST_FIELDS_LIB)"
+	$(PYTHON) -B tests/test_sdk_secure_storage.py --preview "$(RUST_FIELDS_LIB)"
 	$(PYTHON) -B tests/test_native_sdk_preview.py --library "$(RUST_FIELDS_LIB)"
 else
 rust-sdk-fields test-rust-sdk-fields:
@@ -204,6 +208,7 @@ test-rust-sdk-base: rust-platform
 		"$(RUST_BASE_RELEASE_DIR)/libzuptsdk.a" -Wl,--no-whole-archive \
 		$(SDK_RUST_SYSTEM_LIBS) $(LDLIBS) -o "$(RUST_BASE_RELEASE_DIR)/libvuptsdk-base.so.2"
 	$(PYTHON) -B tests/test_rust_base_sdk.py "$(RUST_BASE_RELEASE_DIR)/libvuptsdk-base.so.2" rust/sdk/tests/base/zuptsdk.map
+	$(PYTHON) -B tests/test_sdk_secure_storage.py "$(RUST_BASE_RELEASE_DIR)/libvuptsdk-base.so.2"
 else
 test-rust-sdk-base:
 	@echo "The libvuptsdk-base ELF contract requires a native Linux toolchain" >&2; exit 2
@@ -486,10 +491,21 @@ audit-rust-jasmin:
 	$(CARGO) clippy --locked --offline --jobs $(RUST_BUILD_JOBS) \
 		--manifest-path rust/jasmin/Cargo.toml --target-dir "$(RUST_TARGET_DIR)" --features std --all-targets -- -D warnings
 
+# Desktop archive reader for the Android app (rust/android). Its JNI layer
+# needs bindgen output for the target's jni.h and is built by the Android project.
+test-rust-android:
+	$(CARGO) test --locked --offline $(RUST_TARGET_FLAG) --jobs $(RUST_BUILD_JOBS) \
+		--manifest-path rust/android/Cargo.toml --target-dir "$(RUST_TARGET_DIR)"
+
+audit-rust-android:
+	$(CARGO) fmt --manifest-path rust/android/Cargo.toml --check
+	$(CARGO) clippy --locked --offline --jobs $(RUST_BUILD_JOBS) \
+		--manifest-path rust/android/Cargo.toml --target-dir "$(RUST_TARGET_DIR)" --all-targets -- -D warnings
+
 # Formal gate: needs Jasmin 2026.09.0 (JASMINC, JASMIN_CT, JASMIN_SAFETY) and
 # EasyCrypt with the Jasmin library for the functional-correctness proofs.
 test-jasmin: $(TARGET)
-	$(Q)bash tests/test_jasmin_source.sh ./$(TARGET)
+	$(Q)CARGO_TARGET_DIR="$(abspath $(RUST_TARGET_DIR))" bash tests/test_jasmin_source.sh ./$(TARGET)
 
 audit-rust-varint:
 	$(Q)CARGO="$(CARGO)" bash tests/test_rust_varint.sh --audit
@@ -520,6 +536,80 @@ check-gui: gui
 		$(QMLTESTRUNNER) -input rust/gui/tests/qml
 	$(Q)QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QT_QPA_PLATFORMTHEME= \
 		ZUPT_BIN="$(CURDIR)/$(TARGET)" "$(RUST_GUI_BINARY)" --selftest
+	$(Q)set -eu; work=$$(mktemp -d "$${TMPDIR:-/tmp}/zupt-gui-workflows.XXXXXXXX"); \
+		QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QT_QPA_PLATFORMTHEME= \
+		ZUPT_BIN="$(CURDIR)/$(TARGET)" ZUPT_WORKFLOW_DIR="$$work/run" \
+		$(CARGO) run --locked --offline $(RUST_TARGET_FLAG) --jobs $(RUST_BUILD_JOBS) \
+		--manifest-path rust/gui/Cargo.toml --target-dir "$(RUST_TARGET_DIR)" --features desktop \
+		--example gui_workflows; \
+		rm -rf -- "$$work"
+
+# Reuse one encrypted fixture across fresh processes and report distributions.
+GUI_BENCH_RUNS ?= 5
+bench-gui: gui
+	$(Q)$(PYTHON) -B rust/gui/tests/test_bench_gui.py
+	$(CARGO) build --locked --offline --release $(RUST_TARGET_FLAG) --jobs $(RUST_BUILD_JOBS) \
+		--manifest-path rust/gui/Cargo.toml --target-dir "$(RUST_TARGET_DIR)" --example vault_playback
+	$(Q)set -eu; work=$$(mktemp -d "$${TMPDIR:-/tmp}/zupt-gui-bench.XXXXXXXX"); \
+		printf 'GUI benchmark workspace %s\n' "$$work"; \
+		export ZUPT_BIN="$(CURDIR)/$(TARGET)"; \
+		sh rust/gui/tests/media-fixture.sh "$$work/demo"; \
+		set --; if [ -n "$${ZUPT_GUI_LIMITS:-}" ]; then set -- --limits "$$ZUPT_GUI_LIMITS"; fi; \
+		$(PYTHON) -B rust/gui/tests/bench_gui.py \
+			--runner "$(RUST_RELEASE_DIR)/examples/vault_playback" --runs "$(GUI_BENCH_RUNS)" \
+			--archive "$$work/demo/demo.zupt" --output "$$work/measurements" "$$@"
+
+# Exercise real decoders in a separate process. Keep the captures for review.
+check-vault: gui
+	$(Q)set -eu; work=$$(mktemp -d "$${TMPDIR:-/tmp}/zupt-vault.XXXXXXXX"); \
+		printf 'Vault playback workspace %s\n' "$$work"; \
+		export ZUPT_BIN="$(CURDIR)/$(TARGET)"; \
+		sh rust/gui/tests/media-fixture.sh "$$work/demo"; \
+		QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QT_QPA_PLATFORMTHEME= \
+		ZUPT_DEMO_ARCHIVE="$$work/demo/demo.zupt" ZUPT_DEMO_OUTPUT="$$work/captures" \
+		$(CARGO) run --locked --offline --release $(RUST_TARGET_FLAG) --jobs $(RUST_BUILD_JOBS) \
+		--manifest-path rust/gui/Cargo.toml --target-dir "$(RUST_TARGET_DIR)" --features desktop \
+		--example vault_playback
+
+# Open encrypted PDF, UTF-8 text and audio members in the vault (synthetic fixture).
+check-vault-documents: gui
+	$(Q)set -eu; work=$$(mktemp -d "$${TMPDIR:-/tmp}/zupt-documents.XXXXXXXX"); \
+		trap 'rm -rf -- "$$work"' EXIT HUP INT TERM; \
+		export ZUPT_BIN="$(CURDIR)/$(TARGET)"; \
+		$(PYTHON) -B rust/gui/tests/document-fixture.py "$$work/fixture" --cli "$$ZUPT_BIN"; \
+		QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QT_QPA_PLATFORMTHEME= \
+		ZUPT_DOCUMENT_FIXTURE="$$work/fixture" ZUPT_DOCUMENT_OUTPUT="$$work/result" \
+		$(CARGO) run --locked --offline $(RUST_TARGET_FLAG) --jobs $(RUST_BUILD_JOBS) \
+		--manifest-path rust/gui/Cargo.toml --target-dir "$(RUST_TARGET_DIR)" --features desktop \
+		--example vault_documents
+
+# Capture documents, audio and a mixed gallery for the documentation.
+VAULT_DOCUMENT_FORMATS := gallery,pdf,docx,xlsx,pptx,txt,wav,doc,xls,ppt,odt,rtf,ods
+vault-document-screenshots: gui
+	$(Q)set -eu; work=$$(mktemp -d "$${TMPDIR:-/tmp}/zupt-vault-docs.XXXXXXXX"); \
+		printf 'Vault document screenshot workspace %s\n' "$$work"; \
+		export ZUPT_BIN="$(CURDIR)/$(TARGET)" PYTHON="$(PYTHON)"; \
+		sh rust/gui/tests/media-fixture.sh "$$work/demo" documents; \
+		QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QT_QPA_PLATFORMTHEME= \
+		ZUPT_DEMO_ARCHIVE="$$work/demo/demo.zupt" ZUPT_DEMO_OUTPUT="$$work/captures" \
+		ZUPT_DEMO_FORMATS="$(VAULT_DOCUMENT_FORMATS)" ZUPT_DEMO_THUMBNAILS=2 \
+		$(CARGO) run --locked --offline --release $(RUST_TARGET_FLAG) --jobs $(RUST_BUILD_JOBS) \
+		--manifest-path rust/gui/Cargo.toml --target-dir "$(RUST_TARGET_DIR)" --features desktop \
+		--example vault_playback
+
+# Capture one view of every supported vault format for the documentation.
+VAULT_FORMATS := gallery,jpg,png,bmp,gif,webp,mp4,mov,m4v,mkv,webm,avi,ogv,mpeg
+vault-screenshots: gui
+	$(Q)set -eu; work=$$(mktemp -d "$${TMPDIR:-/tmp}/zupt-vault-shots.XXXXXXXX"); \
+		printf 'Vault screenshot workspace %s\n' "$$work"; \
+		export ZUPT_BIN="$(CURDIR)/$(TARGET)"; \
+		sh rust/gui/tests/media-fixture.sh "$$work/demo" formats; \
+		QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QT_QPA_PLATFORMTHEME= \
+		ZUPT_DEMO_ARCHIVE="$$work/demo/demo.zupt" ZUPT_DEMO_OUTPUT="$$work/captures" \
+		ZUPT_DEMO_FORMATS="$(VAULT_FORMATS)" ZUPT_DEMO_THUMBNAILS=7 \
+		$(CARGO) run --locked --offline --release $(RUST_TARGET_FLAG) --jobs $(RUST_BUILD_JOBS) \
+		--manifest-path rust/gui/Cargo.toml --target-dir "$(RUST_TARGET_DIR)" --features desktop \
+		--example vault_playback
 
 test-all: check test-mutation-smoke
 	$(Q)bash tests/regression.sh ./$(TARGET)
@@ -533,10 +623,13 @@ test-all: check test-mutation-smoke
 test-mutation-smoke: $(TARGET)
 	$(Q)$(PYTHON) -B tests/test_mutation_smoke.py ./$(TARGET)
 
+audit-vendor: tests/test_vendor_sources.py
+	$(Q)$(PYTHON) -B tests/test_vendor_sources.py
+
 # Release-only gates need a committed Git checkout and packaging metadata.
 # Keep them out of downstream %check, which intentionally has no dist rebuild.
-release-check: test-all audit-licenses audit-rust-format audit-rust-sdk audit-rust-varint \
-		audit-rust-jasmin test-jasmin test-dist-source-state test-quick-harness \
+release-check: audit-vendor test-all audit-licenses audit-rust-format audit-rust-sdk audit-rust-varint \
+		audit-rust-jasmin audit-rust-android test-jasmin test-dist-source-state test-quick-harness \
 		test-packaging-failures test-portable-gui
 	$(Q)bash tests/test_packaging_syntax.sh
 	$(Q)bash scripts/test-installed-zupt.sh ./$(TARGET)
@@ -562,7 +655,7 @@ release-check: test-all audit-licenses audit-rust-format audit-rust-sdk audit-ru
 #
 # This is the recommended target for OBS %check sections.
 
-check: check-cli test-rust-units test-rust-varint test-rust-jasmin test-rust-sdk test-threaded-harness \
+check: check-cli test-rust-units test-rust-varint test-rust-jasmin test-rust-android test-rust-sdk test-threaded-harness \
 		test-ci-credentials test-installed-docs test-installed-smoke-harness
 	@echo ""
 	@echo "  ═════════════════════════════════════════"
@@ -615,6 +708,7 @@ help:
 	@echo "  make reference    Fetch the pinned ZUPT 5.2.10 executable (network)"
 	@echo "  make test-rust-format Differential archive checks against that reference"
 	@echo "  make audit-rust-format Rust formatting and Clippy checks"
+	@echo "  make audit-vendor Verify all bundled Rust source hashes and inventory coverage"
 	@echo "  make rust-sdk     Build the Rust static C-ABI SDK (offline)"
 	@echo "  make rust-sdk-shared Build the versioned Rust SDK shared library"
 	@echo "  make test-rust-sdk Check the Rust SDK and its exported ABI"
@@ -624,6 +718,10 @@ help:
 	@echo "  make gui               Build the native Rust Qt GUI"
 	@echo "  make install-gui       Install the GUI and dependency notices"
 	@echo "  make check-gui         Qt interaction and real CLI workflow tests"
+	@echo "  make check-vault       Qt vault playback and captures with synthetic media"
+	@echo "  make check-vault-documents  Encrypted PDF, text and audio workflows (requires Qt PDF/Multimedia)"
+	@echo "  make vault-screenshots Vault captures of every supported format"
+	@echo "  make bench-gui         Native Qt latency, memory and vault regression checks"
 	@echo "  make test-portable-gui  Portable GUI .zupt packaging regressions (no Qt)"
 	@echo "  make test-packaging-failures  DEB/RPM tool-failure regressions (no native build)"
 	@echo "  make test-all     Complete runtime suite; unavailable integrations SKIP"

@@ -20,14 +20,41 @@ APPLICATION = (
     "src/launch.rs",
     "src/lib.rs",
     "src/main.rs",
+    "src/office.rs",
+    "src/office_legacy.rs",
     "src/operations.rs",
     "src/qt_adapter.rs",
     "src/qt_platform.rs",
+    "src/ui.rs",
+    "src/vault.rs",
+    "src/vault_media.h",
+    "examples/gui_workflows.rs",
+    "examples/vault_playback.rs",
+    "examples/vault_documents.rs",
     "tests/actions.rs",
     "tests/cli_workflows.rs",
+    "tests/legacy.rs",
+    "tests/legacy_fixtures.rs",
+    "tests/legacy-fixtures.py",
+    "tests/office.rs",
+    "tests/office_fixtures.rs",
+    "tests/office-fixtures.py",
     "tests/qml/tst_workflows.qml",
+    "tests/GuiWorkflows.qml",
+    "tests/VaultPlayback.qml",
+    "tests/VaultDocuments.qml",
+    "tests/vault_documents.cpp",
+    "tests/document-fixture.py",
+    "tests/document-samples.py",
+    "tests/media-fixture.sh",
+    "tests/bench_gui.py",
+    "tests/test_bench_gui.py",
     "ui/Main.qml",
     "ui/PathPicker.qml",
+    "ui/ZuptButton.qml",
+    "ui/ZuptField.qml",
+    "ui/Vault.qml",
+    "ui/VaultVideo.qml",
 )
 
 
@@ -41,7 +68,7 @@ def regular(root, name):
 def gui_sources(root):
     gui = Path("rust/gui")
     sources = {str(gui / name) for name in APPLICATION}
-    sources.add("gui/assets/zupt-icon.png")
+    sources.update(("gui/assets/zupt-icon.png", "gui/assets/zupt.png", "gui/assets/zupt-wordmark.png"))
     lock = tomllib.loads(regular(root, gui / "Cargo.lock").read_text(encoding="utf-8"))
     dependencies = set()
     for package in lock["package"]:

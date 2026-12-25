@@ -212,7 +212,7 @@ impl Secure {
         let data = NonNull::new_unchecked(raw.as_ptr().add(offset));
         data.as_ptr().write_bytes(0, len);
         if let Err(error) = lock_pages(data, len) {
-            zuptsdk_secure_zero(data.as_ptr().cast(), len);
+            zuptsdk_secure_zero(raw.as_ptr().cast(), allocation_len);
             zuptsdk_free(raw.as_ptr().cast());
             return Err(Error::new(
                 -2,
@@ -233,11 +233,10 @@ impl Secure {
 impl Drop for Secure {
     fn drop(&mut self) {
         unsafe {
-            zuptsdk_secure_zero(self.data.as_ptr().cast(), self.len);
-            unlock_pages(self.data, self.len);
-            // Alignment slack never held caller data, but the complete
-            // allocation is returned to the caller's free hook wiped.
+            // Wipe the payload and alignment slack in one pass while the
+            // pages containing the caller's secret are still locked.
             zuptsdk_secure_zero(self.allocation.as_ptr().cast(), self.allocation_len);
+            unlock_pages(self.data, self.len);
             zuptsdk_free(self.allocation.as_ptr().cast());
         }
     }
@@ -249,7 +248,10 @@ pub unsafe extern "C" fn zuptsdk_secure_buf_create(len: usize, out: *mut *mut Se
 /// The full SDK leaves the caller's slot unchanged on failure, as the
 /// historical C runtime did; other profiles clear it first.
 unsafe fn secure_out(out: *mut *mut Secure, value: impl FnOnce() -> Result<Secure>) -> Result<()> {
-    if cfg!(feature = "full-sdk-fields") {
+    if cfg!(all(
+        feature = "full-sdk-fields",
+        not(feature = "libvuptsdk-base")
+    )) {
         if out.is_null() {
             return Err(invalid("null output pointer"));
         }
@@ -268,9 +270,13 @@ pub unsafe extern "C" fn zuptsdk_secure_buf_from_data(
 ) -> i32 {
     guard(|| {
         secure_out(out, || {
-            let data = bytes(data, len)?;
+            if data.is_null() {
+                return Err(invalid("invalid pointer or length"));
+            }
+            // Check the size and lock the destination before accessing the
+            // caller's memory. No Rust slice is needed for this copy.
             let value = Secure::new(len)?;
-            ptr::copy_nonoverlapping(data.as_ptr(), value.data.as_ptr(), len);
+            ptr::copy_nonoverlapping(data, value.data.as_ptr(), len);
             Ok(value)
         })
     })
@@ -321,7 +327,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(feature = "full-sdk-fields")]
+    #[cfg(all(feature = "full-sdk-fields", not(feature = "libvuptsdk-base")))]
     fn full_sdk_secure_buffers_preserve_failed_outputs_and_round_trip() {
         let marker = ptr::dangling_mut::<Secure>();
         let mut output = marker;
@@ -373,7 +379,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(not(feature = "full-sdk-fields"))]
+    #[cfg(any(not(feature = "full-sdk-fields"), feature = "libvuptsdk-base"))]
     fn invalid_secure_buffer_requests_clear_outputs() {
         let mut output = ptr::dangling_mut::<Secure>();
         assert_eq!(unsafe { zuptsdk_secure_buf_create(0, &mut output) }, -1);
@@ -386,5 +392,42 @@ mod tests {
         );
         assert!(output.is_null());
         assert_eq!(unsafe { zuptsdk_secure_buf_create(1, ptr::null_mut()) }, -1);
+    }
+
+    #[test]
+    fn secure_copy_checks_size_before_reading_input() {
+        let marker = ptr::dangling_mut::<Secure>();
+        for len in [0, 65_537, isize::MAX as usize, usize::MAX] {
+            let mut output = marker;
+            // Rejected lengths must require no readable input bytes.
+            let rc = unsafe { zuptsdk_secure_buf_from_data(ptr::dangling(), len, &mut output) };
+            assert_eq!(rc, -1);
+            if cfg!(feature = "libvuptsdk-base") || !cfg!(feature = "full-sdk-fields") {
+                assert!(output.is_null());
+            } else {
+                assert_eq!(output, marker);
+            }
+        }
+    }
+
+    #[test]
+    fn secure_copy_owns_independent_storage() {
+        let mut source = *b"test input";
+        let mut output = ptr::null_mut();
+        assert_eq!(
+            unsafe { zuptsdk_secure_buf_from_data(source.as_ptr(), source.len(), &mut output) },
+            0
+        );
+        source.fill(0);
+        let mut data = ptr::null_mut();
+        let mut len = 0;
+        assert_eq!(
+            unsafe { zuptsdk_secure_buf_get(output, &mut data, &mut len) },
+            0
+        );
+        assert_eq!(len, source.len());
+        assert!(!data.is_null());
+        assert_eq!(unsafe { slice::from_raw_parts(data, len) }, b"test input");
+        unsafe { zuptsdk_secure_buf_destroy(output) };
     }
 }

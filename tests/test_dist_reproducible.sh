@@ -94,7 +94,10 @@ for required in rust/format/src/bin/zupt.rs rust/format/Cargo.toml Makefile scri
         exit 1
     }
 done
-if grep -Eq '/(\.git|build|dist|out|target)(/|$)' "$members_file"; then
+# Bundled crates may name source directories like this (cc's src/target/);
+# their files are pinned by the vendor SHA-256 inventories instead.
+if grep -Ev "^${prefix}rust/(gui/)?vendor/" "$members_file" |
+        grep -Eq '/(\.git|build|dist|out|target)(/|$)'; then
     printf 'FAIL: source archive contains an internal/generated directory\n' >&2
     exit 1
 fi

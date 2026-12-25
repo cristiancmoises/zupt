@@ -15,6 +15,11 @@ Use the same Qt installation at build time and at runtime. Qt Quick Controls,
 Dialogs, Layouts and a platform plugin are required. Select the Qt 6 qmake
 using QMAKE if multiple Qt installations share the machine.
 
+For the media vault, add Qt Image Formats for WebP, Qt Multimedia headers
+at build time, its QML module and a playback backend with the desired codecs.
+Open an encrypted archive under Extract, enter the password or select the
+matching private key, then choose Open vault. Lock vault closes the reader.
+
   cargo build --locked --offline --manifest-path rust/gui/Cargo.toml --features desktop --bin zupt-gui --release --target-dir build/rust
 
 The vendor licenses accompany the Rust sources. The GUI dependency checksums
@@ -24,7 +29,7 @@ inventory also records shared crates used by the rest of ZUPT.
 Run
 ---
 
-Install the matching ZUPT CLI (5.2.11), place its executable next to the
+Install the matching ZUPT CLI (5.2.12), place its executable next to the
 launcher or set ZUPT_BIN to its absolute path. Run the launcher for this host:
 
   Windows:  zupt-gui.bat
