@@ -7,12 +7,18 @@ class Zupt < Formula
   url "https://github.com/cristiancmoises/zupt/archive/refs/tags/v5.2.12.tar.gz"
   version "5.2.12"
   sha256 "b355e0ba7573b8b63b21b2a7c64ebfe99b852b61ef09b97473172565ece7d44e"
-  license all_of: ["AGPL-3.0-or-later", "GPL-3.0-or-later", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "CC0-1.0", "MIT", "Unicode-3.0"]
+  license all_of: [
+    "AGPL-3.0-or-later", "GPL-3.0-or-later", "Apache-2.0", "BSD-2-Clause",
+    "BSD-3-Clause", "CC0-1.0", "MIT", "Unicode-3.0"
+  ]
 
   depends_on "make" => :build
   depends_on "rust" => :build
 
   def install
+    # Homebrew adds target-cpu=native to source builds. The vendored
+    # curve25519-dalek does not compile that way on AVX-512 IFMA processors.
+    ENV["HOMEBREW_RUSTFLAGS"] = ""
     flags = %W[IMPLEMENTATION=rust WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0 INSTALL_LEGACY_ALIAS=0 PREFIX=#{prefix}]
     system "gmake", *flags, "all", "sdk"
     system "gmake", *flags, "test-rust-sdk", "sdk-verify-symbols"
