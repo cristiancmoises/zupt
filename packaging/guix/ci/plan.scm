@@ -8,9 +8,9 @@
    (unless (member mode '("prepare" "check")) (error "invalid planning mode" mode))
    (unless (member scope '("probe" "channel" "product")) (error "invalid target scope" scope))
    (let* ((target-drv (read-derivation-from-file target))
-          (source "zupt-f63172cb1bc63607e8770dee4ef483e1747d97dd")
+          (source "zupt-5.2.12")
           (allowed (list "module-import.drv" "module-import-compiled.drv"
-                         "zupt-rust-5.2.10.drv" "zupt-rust-gui-5.2.10.drv"
+                         "zupt-5.2.12.drv" "zupt-gui-5.2.12.drv"
                          (string-append source ".tar.gz.drv")
                          (string-append source ".tar.zst.drv"))))
      (with-store store

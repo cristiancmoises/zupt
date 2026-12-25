@@ -1,10 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # From this directory: nix build .#zupt or nix build .#zupt-gui.
-# Both development packages use the reviewed migration source below. The
-# signed 5.2.10 release predates the Rust implementation.
-# RELEASE_RECIPE_STATE=verified-legacy-5.2.10
+# Both packages use the signed v5.2.12 source below.
 {
-  description = "ZUPT Rust CLI and Qt desktop development packages";
+  description = "ZUPT Rust CLI and Qt desktop packages";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/02c2b5b48355961ddce5bb2b7d5dd1a56449ed65";
 
@@ -12,12 +10,12 @@
     let
       system = "x86_64-linux";
       pkgs = import nixpkgs { inherit system; };
-      version = "5.2.10";
-      revision = "f63172cb1bc63607e8770dee4ef483e1747d97dd";
+      version = "5.2.12";
+      revision = "b126974e9cd22b267d26eb4ec4aa98b77a038667";
       src = pkgs.fetchurl {
         name = "zupt-${revision}.tar.gz";
         url = "https://codeload.github.com/cristiancmoises/zupt/tar.gz/${revision}";
-        hash = "sha256-U6yapkF7X3IMBr/44t3tYJuVwSbndlYe6eEvIuwh9uQ=";
+        hash = "sha256-nJOfdZWcNPbOBpYFfwiAMryfTWHN1MtupGsojU9sFAY=";
       };
       tools = with pkgs; [ rustc cargo gnumake python3 ];
       meta = {
@@ -63,15 +61,19 @@
         '';
         meta = meta // { mainProgram = "zupt"; description = "ZUPT post-quantum archive and disk image utility"; };
       };
-      qt = pkgs.qt6.env "zupt-gui-qt" [ pkgs.qt6.qtdeclarative pkgs.qt6.qtwayland ];
+      qt = pkgs.qt6.env "zupt-gui-qt" [ pkgs.qt6.qtdeclarative pkgs.qt6.qtwayland pkgs.qt6.qtmultimedia pkgs.qt6.qtimageformats pkgs.qt6.qtwebengine ];
       gui = pkgs.stdenv.mkDerivation {
         pname = "zupt-gui";
         inherit version src;
         nativeBuildInputs = tools ++ [ qt pkgs.qt6.wrapQtAppsHook ];
-        buildInputs = [ pkgs.qt6.qtbase pkgs.qt6.qtdeclarative pkgs.qt6.qtwayland ];
+        # Qt Multimedia, Image Formats and Qt PDF serve the read-only vault.
+        buildInputs = with pkgs.qt6; [ qtbase qtdeclarative qtwayland qtmultimedia qtimageformats qtwebengine ];
         dontConfigure = true;
         doCheck = true;
         QMAKE = "${qt}/bin/qmake6";
+        ZUPT_QT_MULTIMEDIA_INCLUDE = "${pkgs.lib.getDev pkgs.qt6.qtmultimedia}/include";
+        ZUPT_QT_PDF_INCLUDE = "${pkgs.lib.getDev pkgs.qt6.qtwebengine}/include";
+        ZUPT_QT_PDF_LIBRARY = "${pkgs.lib.getLib pkgs.qt6.qtwebengine}/lib";
         postPatch = ''
           patchShebangs gui/install.sh scripts/install-rust-licenses.sh
           substituteInPlace rust/gui/src/discovery.rs --replace-fail '#!/bin/sh' '#!${pkgs.runtimeShell}'

@@ -6,7 +6,7 @@
 The desktop application in this source tree uses Rust and Qt Quick. It starts
 the local ZUPT CLI for archive, disk and key operations. The About tab shows
 the selected CLI's version and capabilities. Historical release packages and
-their checksums are available from the [5.2.11 release page](https://github.com/cristiancmoises/zupt/releases/tag/v5.2.11).
+their checksums are available from the [5.2.12 release page](https://github.com/cristiancmoises/zupt/releases/tag/v5.2.12).
 
 ## Requirements
 

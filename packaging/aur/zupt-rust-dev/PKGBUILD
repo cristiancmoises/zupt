@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 pkgname=zupt-rust-dev
-pkgver=5.2.10.rust.f63172cb
+pkgver=5.2.12.rust.b126974e
 pkgrel=1
 pkgdesc='Development snapshot of the Rust ZUPT CLI and C ABI SDK'
 arch=('x86_64')
@@ -12,9 +12,9 @@ checkdepends=('git' 'python')
 provides=('zupt')
 conflicts=('zupt')
 
-_revision=f63172cb1bc63607e8770dee4ef483e1747d97dd
+_revision=b126974e9cd22b267d26eb4ec4aa98b77a038667
 source=("zupt-${_revision}.tar.gz::https://codeload.github.com/cristiancmoises/zupt/tar.gz/${_revision}")
-sha256sums=('53ac9aa6417b5f720c06bff8e2dded609b95c126e776561ee9e12f22ec21f6e4')
+sha256sums=('9c939f75959c34f6ce0696057f088032bc9f4d61cdd4cb6ea46b288d4f6c1406')
 _flags=(IMPLEMENTATION=rust WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0 INSTALL_LEGACY_ALIAS=0)
 
 build() {

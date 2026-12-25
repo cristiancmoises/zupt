@@ -3,8 +3,8 @@
 ZUPT 5.2.12 is implemented entirely in Rust. Building from source requires
 Rust/Cargo 1.93 or later on Linux and macOS; native Windows builds use the MSVC
 script below. Release downloads below describe the published 5.2.12 artifacts.
-Downstream AUR, Homebrew, Guix and Nix recipes remain pinned to the signed
-5.2.10 source until their 5.2.12 pins follow the signed tag.
+The AUR, Homebrew, Guix and Nix recipes on `master` build the signed 5.2.12
+source. The copies inside the v5.2.12 tag still name 5.2.10.
 
 This guide covers the ZUPT 5.2.12 CLI and optional desktop GUI, using desktop
 archive format 1.6 (1.7 for encrypted archives). The canonical source is
@@ -254,17 +254,16 @@ recipe. Verify the recipe source URL,
 checksum and exact signed source commit, then build and test it with the
 target package manager.
 
-The Rust development recipes for Arch, Homebrew, Guix and Nix pin the same
-source archive at commit `f63172cb1bc63607e8770dee4ef483e1747d97dd`.
-The Arch and Homebrew development packages install the Rust CLI and C ABI SDK,
-including the bundled dependency notices. Their development package versions
-append the short source revision to the CLI version. The signed v5.2.10
-release recipes remain available separately.
+The Arch, Homebrew, Guix and Nix recipes build the signed v5.2.12 source,
+commit `b126974e9cd22b267d26eb4ec4aa98b77a038667`. The Arch and Homebrew
+packages install the Rust CLI and C ABI SDK, including the bundled dependency
+notices. The separate `zupt-rust-dev` recipes pin the same commit and append
+the short source revision to the CLI version.
 
 On x86_64 Arch Linux, install the PKGBUILD dependencies and build the package.
 
 ```sh
-cd packaging/aur/zupt-rust-dev
+cd packaging/aur
 makepkg --cleanbuild
 ```
 
@@ -272,10 +271,10 @@ For Homebrew, put the formula in a local tap. From the repository root,
 create the tap once, then install and test its source build.
 
 ```sh
-brew tap-new local/zupt-dev
-install -m 0644 packaging/homebrew/zupt-rust-dev.rb "$(brew --repo local/zupt-dev)/Formula/zupt-rust-dev.rb"
-brew install --build-from-source local/zupt-dev/zupt-rust-dev
-brew test local/zupt-dev/zupt-rust-dev
+brew tap-new local/zupt
+install -m 0644 packaging/homebrew/zupt.rb "$(brew --repo local/zupt)/Formula/zupt.rb"
+brew install --build-from-source local/zupt/zupt
+brew test local/zupt/zupt
 ```
 
 The Guix entry point selects the Qt desktop GUI

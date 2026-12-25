@@ -214,10 +214,12 @@ shutil.copyfile("download.tar.gz", args[args.index("--output") + 1])
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
-class RustDevelopmentRecipes(unittest.TestCase):
-    def test_four_recipes_and_build_plan_pin_the_same_source_archive(self):
-        revision = "f63172cb1bc63607e8770dee4ef483e1747d97dd"
-        sha = "53ac9aa6417b5f720c06bff8e2dded609b95c126e776561ee9e12f22ec21f6e4"
+class PinnedRecipes(unittest.TestCase):
+    def test_recipes_and_build_plan_pin_the_signed_source(self):
+        # Commit of the signed v5.2.12 tag, its commit archive and tag archive.
+        revision = "b126974e9cd22b267d26eb4ec4aa98b77a038667"
+        sha = "9c939f75959c34f6ce0696057f088032bc9f4d61cdd4cb6ea46b288d4f6c1406"
+        tag_sha = "b355e0ba7573b8b63b21b2a7c64ebfe99b852b61ef09b97473172565ece7d44e"
         url = f"https://codeload.github.com/cristiancmoises/zupt/tar.gz/{revision}"
         archive = f"zupt-{revision}.tar.gz"
         aur = ROOT / "packaging/aur/zupt-rust-dev/PKGBUILD"
@@ -247,16 +249,21 @@ class RustDevelopmentRecipes(unittest.TestCase):
         )
         self.assertIn(f'hash = "sha256-{base64.b64encode(digest).decode()}";', nix)
 
-        guix = (ROOT / "packaging/guix/zupt-rust-dev.scm").read_text()
+        for recipe in ("packaging/aur/PKGBUILD", "packaging/homebrew/zupt.rb"):
+            self.assertIn(tag_sha, (ROOT / recipe).read_text())
+            self.assertIn(f"v5.2.12 at {revision}.", (ROOT / recipe).read_text())
+
+        guix = (ROOT / "packaging/guix/zupt.scm").read_text()
         alphabet = "0123456789abcdfghijklmnpqrsvwxyz"
-        number = int.from_bytes(digest, "little")
+        number = int.from_bytes(bytes.fromhex(tag_sha), "little")
         base32 = "".join(
             alphabet[(number >> bit) & 31] for bit in reversed(range(0, 256, 5))
         )
-        self.assertIn(f'(define %zupt-rust-revision "{revision}")', guix)
+        self.assertIn('(define %zupt-version "5.2.12")', guix)
+        self.assertIn(f"v5.2.12 at {revision}.", guix)
         self.assertIn(f'(base32 "{base32}")', guix)
         plan = (ROOT / "packaging/guix/ci/plan.scm").read_text()
-        self.assertIn(f'(source "zupt-{revision}")', plan)
+        self.assertIn('(source "zupt-5.2.12")', plan)
 
 
 if __name__ == "__main__":

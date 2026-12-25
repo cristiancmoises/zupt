@@ -1,56 +1,38 @@
 # Maintainer: Cristian Cezar Moisés <sac@securityops.co>
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Source: signed v5.2.10 at 0165fbd78faf78046d49e004622820ef79061f17.
+# Source: signed v5.2.12 at b126974e9cd22b267d26eb4ec4aa98b77a038667.
 # Pin the forge-generated source archive; portable release bundles use .zupt.
-# RELEASE_RECIPE_STATE=verified-legacy-5.2.10
 
 pkgname=zupt
-pkgver=5.2.10
+pkgver=5.2.12
 pkgrel=1
-pkgdesc='Pure-C11 post-quantum backup compression utility (AES-256-CTR + HMAC-SHA256 + ML-KEM-768 + X25519)'
+pkgdesc='Post-quantum backup compression utility and C ABI SDK, implemented in Rust'
 arch=('x86_64')
 url='https://github.com/cristiancmoises/zupt'
-license=('AGPL-3.0-or-later AND GPL-3.0-or-later AND BSD-2-Clause AND BSD-3-Clause AND CC0-1.0')
-depends=('glibc')
-makedepends=('gcc' 'git' 'make')
-checkdepends=('python')
+license=('AGPL-3.0-or-later AND GPL-3.0-or-later AND Apache-2.0 AND BSD-2-Clause AND BSD-3-Clause AND CC0-1.0 AND MIT AND Unicode-3.0')
+depends=('glibc' 'libgcc')
+makedepends=('rust>=1.93' 'make' 'gcc')
+checkdepends=('git' 'python')
 
 source=("${pkgname}-${pkgver}.tar.gz::https://github.com/cristiancmoises/zupt/archive/refs/tags/v${pkgver}.tar.gz")
 # Verified generated archive for the immutable tag above, not an uploaded asset.
-sha256sums=('f755e7459df9d9e227f72fea0c0ba9015261f128af8e3c0276ea7e8f22a494a8')
+sha256sums=('b355e0ba7573b8b63b21b2a7c64ebfe99b852b61ef09b97473172565ece7d44e')
+_flags=(IMPLEMENTATION=rust WITH_SDK=0 WITH_PQBOX=0 WITH_JASMIN=0 INSTALL_LEGACY_ALIAS=0)
 
 build() {
     cd "${pkgname}-${pkgver}"
-    # Source-only build (WITH_SDK=0) with the project's strict warning set.
-    CFLAGS="${CFLAGS:--O2 -std=c11} -Wall -Wextra -Wpedantic" \
-        make WITH_SDK=0 WITH_PQBOX=0 -j"$(nproc)"
+    make "${_flags[@]}" all sdk
 }
 
 check() {
     cd "${pkgname}-${pkgver}"
-    # Distro-safe quick, traversal, integrity, codec and NIST/RFC checks.
-    make WITH_SDK=0 WITH_PQBOX=0 check
+    make "${_flags[@]}" check sdk-verify-symbols
 }
 
 package() {
     cd "${pkgname}-${pkgver}"
-    # Source-only build (no vendored libraries); `make install` places the
-    # binary, man page and shell completions under the public zupt name.
-    make DESTDIR="${pkgdir}" PREFIX=/usr WITH_SDK=0 WITH_PQBOX=0 \
-        INSTALL_LEGACY_ALIAS=0 install
-
-    # Docs that aren't part of `make install`
-    install -Dm644 README.md "${pkgdir}/usr/share/doc/${pkgname}/README.md"
-    install -Dm644 README.pt-BR.md "${pkgdir}/usr/share/doc/${pkgname}/README.pt-BR.md"
-    install -Dm644 DOCUMENTACAO.pt-BR.md "${pkgdir}/usr/share/doc/${pkgname}/DOCUMENTACAO.pt-BR.md"
-    install -Dm644 SECURITY.md "${pkgdir}/usr/share/doc/${pkgname}/SECURITY.md"
-    install -Dm644 CHANGELOG.md "${pkgdir}/usr/share/doc/${pkgname}/CHANGELOG.md"
-    install -Dm644 LICENSE-AGPL-3.0 "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE-AGPL-3.0"
-    install -Dm644 LICENSE-GPL-3.0  "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE-GPL-3.0"
-    install -Dm644 LICENSE-BSD-2-Clause "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE-BSD-2-Clause"
-    install -Dm644 LICENSE-BSD-3-Clause "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE-BSD-3-Clause"
-    install -Dm644 LICENSE-CC0-1.0 "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE-CC0-1.0"
-    install -Dm644 NOTICE           "${pkgdir}/usr/share/licenses/${pkgname}/NOTICE"
-    install -Dm644 THIRD-PARTY-NOTICES.md \
-        "${pkgdir}/usr/share/licenses/${pkgname}/THIRD-PARTY-NOTICES.md"
+    make "${_flags[@]}" PREFIX=/usr DESTDIR="${pkgdir}" install sdk-install
+    install -Dm644 -t "${pkgdir}/usr/share/doc/${pkgname}" \
+        README.md README.pt-BR.md DOCUMENTACAO.pt-BR.md SECURITY.md CHANGELOG.md
+    bash scripts/test-installed-zupt.sh "${pkgdir}/usr/bin/zupt"
 }

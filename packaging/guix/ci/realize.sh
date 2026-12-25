@@ -99,7 +99,7 @@ IFS= read -r output < "$work/$scope.path"
 if [[ $scope == product ]]; then
   [[ -x $output/bin/zupt-gui ]]
   "$guix" gc --references "$output" > "$work/gui-references"
-  mapfile -t cli < <(grep -E '^/gnu/store/[0-9a-df-np-sv-z]{32}-zupt-rust-5[.]2[.]10$' "$work/gui-references")
+  mapfile -t cli < <(grep -E '^/gnu/store/[0-9a-df-np-sv-z]{32}-zupt-5[.]2[.]12$' "$work/gui-references")
   (( ${#cli[@]} == 1 ))
   banner=$("${cli[0]}/bin/zupt" --version)
   [[ $banner == *'Implementation: Rust'* ]]

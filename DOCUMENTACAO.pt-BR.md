@@ -11,8 +11,8 @@ detalha os fluxos da CLI e da GUI. [INSTALL.md](INSTALL.md),
 
 ### O que testar na 5.2.12
 
-A versão em validação mantém a compatibilidade dos arquivos. Os exemplos de
-download abaixo usam a versão publicada 5.2.11. Antes de substituir a CLI,
+A 5.2.12 mantém a compatibilidade dos arquivos. Os exemplos de
+download abaixo usam essa versão publicada. Antes de substituir a CLI,
 teste uma restauração em um diretório vazio e compare os arquivos com os
 originais. Preserve a cópia anterior até concluir a conferência.
 
@@ -103,9 +103,9 @@ conforme a
 [política de distribuição](#7-política-de-distribuição):
 
 ```sh
-zupt test zupt-gui-5.2.11-portable.zupt
-zupt extract -o gui-verificada zupt-gui-5.2.11-portable.zupt
-cd gui-verificada/zupt-gui-5.2.11-portable
+zupt test zupt-gui-5.2.12-portable.zupt
+zupt extract -o gui-verificada zupt-gui-5.2.12-portable.zupt
+cd gui-verificada/zupt-gui-5.2.12-portable
 cargo build --release --locked --offline --manifest-path rust/gui/Cargo.toml --target-dir build/rust
 ZUPT_BIN=/caminho/absoluto/para/zupt bash zupt-gui.sh
 ```
@@ -131,7 +131,7 @@ O SDK fornece derivação de senha ou encapsulamento para o destinatário. O
 payload continua protegido por AES-256-CTR + HMAC-SHA256 no caminho compartilhado
 do Zupt; ativar o SDK não muda essa parte do formato.
 
-Os pacotes oficiais da 5.2.11 não ligam provedores externos;
+Os pacotes oficiais da 5.2.12 não ligam provedores externos;
 a implementação Rust lê os formatos SDK e PQBox diretamente. A versão
 declarada pela biblioteca não substitui uma verificação dos símbolos da API
 easy nem do contrato de memória. Para validar uma compilação opcional, ligue
@@ -267,18 +267,18 @@ receitas e dados necessários. Objetos, executáveis, bibliotecas compiladas,
 pacotes e artefatos de CI ficam fora do histórico Git.
 
 Os binários pertencem às páginas de release, com procedência da tag de runtime
-e do commit efetivo de empacotamento documentadas. A 5.2.11 usa cinco bundles `.zupt`
+e do commit efetivo de empacotamento documentadas. A 5.2.12 usa cinco bundles `.zupt`
 genuínos, sem criptografia, com VaptVupt no nível 9: fonte, CLI Linux x86_64,
 CLI Windows x86_64, DMG CLI macOS **arm64, não universal**, e frontend portátil
 da GUI. O frontend contém fonte/scripts Rust, não Qt ou CLI empacotados.
-DEB/RPM/SRPM da CLI e da GUI e o instalador `ZUPT-Setup-5.2.11.exe` da GUI
+DEB/RPM/SRPM da CLI e da GUI e o instalador `ZUPT-Setup-5.2.12.exe` da GUI
 para Windows mantêm seus formatos nativos. A lista exata está em
 [README.pt-BR.md](README.pt-BR.md); o antigo conjunto de 13 arquivos é histórico.
 
-Em um diretório vazio, salve o pacote, a [lista de hashes SHA-256](https://github.com/cristiancmoises/zupt/releases/download/v5.2.11/SHA256SUMS),
-a [assinatura da lista](https://github.com/cristiancmoises/zupt/releases/download/v5.2.11/SHA256SUMS.asc)
-e a [chave pública](https://github.com/cristiancmoises/zupt/releases/download/v5.2.11/release-key.asc).
-Os mesmos arquivos estão na [release do Codeberg](https://codeberg.org/berkeley/zupt/releases/tag/v5.2.11).
+Em um diretório vazio, salve o pacote, a [lista de hashes SHA-256](https://github.com/cristiancmoises/zupt/releases/download/v5.2.12/SHA256SUMS),
+a [assinatura da lista](https://github.com/cristiancmoises/zupt/releases/download/v5.2.12/SHA256SUMS.asc)
+e a [chave pública](https://github.com/cristiancmoises/zupt/releases/download/v5.2.12/release-key.asc).
+Os mesmos arquivos estão na [release do Codeberg](https://codeberg.org/berkeley/zupt/releases/tag/v5.2.12).
 
 Execute `gpg --show-keys --fingerprint release-key.asc`. Confira se o arquivo contém uma única
 chave pública e confirme a impressão digital completa por um canal independente de confiança. A impressão digital esperada é
@@ -288,7 +288,7 @@ Em seguida, verifique a assinatura da lista e o hash do pacote baixado. Este exe
 ```sh
 gpg --dearmor --output release-key.gpg release-key.asc &&
 gpgv --keyring ./release-key.gpg SHA256SUMS.asc SHA256SUMS &&
-awk '$2 == "zupt-5.2.11-source.zupt"' SHA256SUMS | sha256sum --check -
+awk '$2 == "zupt-5.2.12-source.zupt"' SHA256SUMS | sha256sum --check -
 ```
 
 Para conferir outro pacote com a lista já verificada, repita a última linha com o nome exato do arquivo entre aspas duplas.
@@ -296,23 +296,23 @@ Se baixou todos os pacotes e a chave pública, `sha256sum --check SHA256SUMS` ve
 Quando o pacote de código-fonte retornar `OK`, teste e extraia o arquivo.
 
 ```sh
-zupt test zupt-5.2.11-source.zupt &&
-zupt extract -o fonte-verificada zupt-5.2.11-source.zupt
+zupt test zupt-5.2.12-source.zupt &&
+zupt extract -o fonte-verificada zupt-5.2.12-source.zupt
 ```
 
 O formato restaura conteúdo de arquivos regulares, não permissões executáveis.
 Antes dos helpers de fonte, entre em
-`fonte-verificada/zupt-5.2.11-source` e aplique
+`fonte-verificada/zupt-5.2.12-source` e aplique
 `chmod u+x scripts/check-source-only.sh`. Para a CLI Linux verificada:
 
 ```sh
-zupt test zupt-5.2.11-linux-x86_64.zupt
-zupt extract -o linux-verificado zupt-5.2.11-linux-x86_64.zupt
-chmod u+x linux-verificado/zupt-5.2.11-linux-x86_64/zupt
-linux-verificado/zupt-5.2.11-linux-x86_64/zupt --version
+zupt test zupt-5.2.12-linux-x86_64.zupt
+zupt extract -o linux-verificado zupt-5.2.12-linux-x86_64.zupt
+chmod u+x linux-verificado/zupt-5.2.12-linux-x86_64/zupt
+linux-verificado/zupt-5.2.12-linux-x86_64/zupt --version
 ```
 
-No frontend portátil da versão publicada 5.2.11, use `bash zupt-gui.sh` no
+No frontend portátil da versão publicada 5.2.12, use `bash zupt-gui.sh` no
 diretório extraído, depois de compilar a GUI com Rust e Qt 6, com uma CLI verificada
 externa. Não altere permissões recursivamente.
 
@@ -346,7 +346,7 @@ substitui executar a suíte no construtor Guix nem testar a CLI e a GUI instalad
 A receita também usa o shell da construção nos scripts gerados por quatro
 harnesses de teste; o ajuste padrão de shebangs só corrige suas linhas de entrada.
 
-Publique a 5.2.11 somente como release oficial após os gates obrigatórios.
+Publique cada versão somente como release oficial após os gates obrigatórios.
 Não publique candidata nem pré-release com problemas conhecidos. Falhas
 pendentes ou cobertura crítica ausente bloqueiam a publicação.
 

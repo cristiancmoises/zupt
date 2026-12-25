@@ -15,13 +15,12 @@ signed tag, assets and checksums. Public bundles use genuine unencrypted
 level-9 `.zupt` containers; DEB/RPM/SRPM keep their native package formats.
 Record the signed runtime tag and actual build commit for each artifact.
 
-### 5.2.12 candidate
+### Release gate
 
-Use a clean checkout and record the commit, toolchain and exit status of
+The signed v5.2.12 tag is published. For each release, use a clean checkout and record the commit, toolchain and exit status of
 `make release-check`. Require native package installation, a restore and
 byte comparison on each platform, then check the signed manifest against
 the exact files to publish. A branch build does not approve a release.
-The examples for published downloads still refer to 5.2.11.
 
 Keep the AppImage outside the signed inventory pending verification of the
 type-2 runtime and its matching license, source and relinking materials.
@@ -59,10 +58,10 @@ describe those C artifacts as Rust builds.
 
 Arch and Homebrew have separate development recipes at
 `packaging/aur/zupt-rust-dev/PKGBUILD` and
-`packaging/homebrew/zupt-rust-dev.rb`. They share a fixed source archive with
-the Guix and Nix Rust recipes. Build and installation commands are in
-[INSTALL.md](INSTALL.md#downstream-recipe-validation). The historical Arch
-and Homebrew release recipes continue to identify the signed C source.
+`packaging/homebrew/zupt-rust-dev.rb`. They pin the same commit as the
+release recipes. Build and installation commands are in
+[INSTALL.md](INSTALL.md#downstream-recipe-validation). The Arch,
+Homebrew, Guix and Nix release recipes build the signed Rust source.
 
 ## Historical validation (not 5.2.11 evidence)
 
@@ -98,14 +97,14 @@ Audit the current tree or a generated archive with:
 ```sh
 scripts/check-source-only.sh
 # Internal RPM/OBS or forge-generated source input, not a public upload:
-scripts/check-source-only.sh --archive /path/to/zupt-5.2.11.tar.gz
+scripts/check-source-only.sh --archive /path/to/zupt-5.2.12.tar.gz
 ```
 
 The scanner reports paths, not file contents, and exits nonzero on a violation.
 
 ## Source bundle and reproducible build inputs
 
-The final `zupt-5.2.11-source.zupt` must export every regular Git blob of the
+The final `zupt-5.2.12-source.zupt` must export every regular Git blob of the
 final signed runtime tag, including recipes omitted by `git archive` through
 `export-ignore`.
 It uses unencrypted VaptVupt level 9, passes `zupt test`, and is compared after
@@ -120,8 +119,8 @@ the result before moving it to its destination. Exporting the tree rather than
 the commit omits Git's commit-ID PAX header:
 
 ```sh
-make DIST_TARBALL=/tmp/zupt-5.2.11.tar.gz dist
-sha256sum /tmp/zupt-5.2.11.tar.gz
+make DIST_TARBALL=/tmp/zupt-5.2.12.tar.gz dist
+sha256sum /tmp/zupt-5.2.12.tar.gz
 ```
 
 The canonical release uses the tracked `.source-date-epoch`; an explicit
@@ -171,18 +170,18 @@ private-library RPATH.
 | openSUSE / OBS | `packaging/opensuse/` | source and binary RPM through OBS |
 | Debian / Ubuntu | `packaging/debian/`, `packaging/build-deb.sh` | Debian metadata and binary DEB after the target gate |
 | RPM release artifact | `packaging/opensuse/zupt.spec`, `packaging/build-rpm.sh` | source and binary RPM after the target gate |
-| GUI DEB | `packaging/build-gui-deb.sh` | `zupt-gui_5.2.11_<arch>.deb` after payload/dependency and installed integration gates |
-| GUI RPM | `packaging/build-gui-rpm.sh` | `zupt-gui-5.2.11-1.<arch>.rpm` and matching `.src.rpm` after package and installed integration gates |
-| Linux CLI archive | validated CLI and complete runtime notices | `zupt-5.2.11-linux-x86_64.zupt`; tar.xz CI intermediates are not public uploads |
-| Portable GUI source | `packaging/portable/`, `.github/workflows/ci.yml` | `zupt-gui-5.2.11-portable.zupt`; ZIP is an internal CI artifact |
+| GUI DEB | `packaging/build-gui-deb.sh` | `zupt-gui_5.2.12_<arch>.deb` after payload/dependency and installed integration gates |
+| GUI RPM | `packaging/build-gui-rpm.sh` | `zupt-gui-5.2.12-1.<arch>.rpm` and matching `.src.rpm` after package and installed integration gates |
+| Linux CLI archive | validated CLI and complete runtime notices | `zupt-5.2.12-linux-x86_64.zupt`; tar.xz CI intermediates are not public uploads |
+| Portable GUI source | `packaging/portable/`, `.github/workflows/ci.yml` | `zupt-gui-5.2.12-portable.zupt`; ZIP is an internal CI artifact |
 | Fedora / RPM-based systems | `packaging/rpm/zupt.spec` | downstream RPM starting point |
-| AppImage helper | `packaging/build-appimage.sh` | downstream-only helper; no 5.2.11 AppImage is promoted |
-| Windows | `.github/workflows/cross-platform.yml` | tested ZIP payload rewrapped as `zupt-5.2.11-windows-x86_64.zupt` |
-| macOS | `packaging/build-dmg.sh` | native arm64 DMG inside `zupt-5.2.11-macos-arm64.zupt`, not universal |
+| AppImage helper | `packaging/build-appimage.sh` | downstream-only helper; no AppImage is published |
+| Windows | `.github/workflows/cross-platform.yml` | tested ZIP payload rewrapped as `zupt-5.2.12-windows-x86_64.zupt` |
+| macOS | `packaging/build-dmg.sh` | native arm64 DMG inside `zupt-5.2.12-macos-arm64.zupt`, not universal |
 | Arch Linux | `packaging/aur/PKGBUILD` | AUR package recipe |
 | Homebrew | `packaging/homebrew/zupt.rb` | formula-built package |
-| Guix | `packaging/guix/zupt.scm` | Development Rust CLI and Qt GUI packages, plus signed 5.2.10 reference recipes |
-| Nix | `packaging/nix/flake.nix` | Development Rust CLI and Qt GUI packages for x86_64 Linux |
+| Guix | `packaging/guix/zupt.scm` | Rust CLI and Qt GUI packages from the signed 5.2.12 source |
+| Nix | `packaging/nix/flake.nix` | Rust CLI and Qt GUI packages for x86_64 Linux from the signed 5.2.12 source |
 
 These files are upstream starting points. Use each distribution's isolated
 builder and current policy checks; do not claim support based only on parsing a
@@ -281,7 +280,7 @@ running the helper. It emits the verified `.zupt`, a SHA-256 sidecar and an
 extracted tree for the real Qt workflow suite. It neither signs nor publishes
 a release. See the English and PT-BR user guides for reproduction commands.
 
-AppImage creation is deliberately offline and is not a 5.2.11 release gate.
+AppImage creation is deliberately offline and is not a release gate.
 Supply a locally verified `appimagetool`, type-2 runtime, and the complete
 license/source-relink compliance notice for those exact runtime bytes; the
 helper never downloads any input:
@@ -297,7 +296,7 @@ APPIMAGE_RUNTIME_COMPLIANCE_FILE=/verified/path/runtime-compliance.txt \
 The runtime inspected while preparing 5.2.2 omitted a linked component from
 its notice and did not provide the complete LGPL source/relink handoff required
 by this release policy. No AppImage produced by this helper is promoted by the
-upstream 5.2.11 delivery. AppDir and Flatpak bundles are also excluded. Bare
+upstream delivery. AppDir and Flatpak bundles are also excluded. Bare
 Linux and Windows executables are not promoted; their CLI programs appear only
 inside notice-bearing archives or the natively tested Windows GUI installer.
 The Windows ZIP and macOS DMG remain CLI-only.
@@ -312,8 +311,8 @@ DIST_DIR="$release_dir" RUN_CHECKS=1 packaging/build-dmg.sh
 The Windows ZIP (including its executable and notices) must be built and tested
 by the Windows job in `.github/workflows/cross-platform.yml`; it is not a
 cross-compiled release claim from a Linux build. No Wine result is retained as
-5.2.11 native evidence. Extended-length/device namespace paths, raw UNC output
-roots, and mapped/network-drive output are not supported in 5.2.11. Publish the
+5.2.12 native evidence. Extended-length/device namespace paths, raw UNC output
+roots, and mapped/network-drive output are not supported in 5.2.12. Publish the
 exact architecture recorded by the native job.
 These helpers create binary distribution artifacts for the release page, not
 content to be committed to Git or included in the source archive.
@@ -336,7 +335,7 @@ manager. Previous Guix package checks do not approve the corrected source or
 establish AUR/Homebrew/Nix installation support. See [INSTALL.md](INSTALL.md).
 The check phase must not fetch source or dependencies dynamically.
 
-The signed 5.2.10 Guix CLI recipe runs `make WITH_SDK=0 WITH_PQBOX=0 check`
+The Guix CLI recipe runs `make check`
 with the build compiler. Python and Git are native test inputs, not CLI
 runtime dependencies. Checking a recipe's phases does not replace executing
 the suite in the Guix builder or testing the installed CLI and GUI.
@@ -344,7 +343,7 @@ the suite in the Guix builder or testing the installed CLI and GUI.
 ## Release-page artifacts
 
 The source-only policy applies to Git and the source bundle. The five
-5.2.11 level-9 `.zupt` bundles are source, Linux x86_64 CLI, Windows x86_64 CLI,
+5.2.12 level-9 `.zupt` bundles are source, Linux x86_64 CLI, Windows x86_64 CLI,
 macOS arm64 CLI DMG, and portable GUI frontend. CLI/GUI DEB/RPM/SRPM packages
 and the Windows GUI installer (`ZUPT-Setup-<version>.exe`, built and
 installation-tested by the native Windows GUI job) retain their standard formats. No new tar.gz, tar.xz or ZIP is manually uploaded
@@ -380,11 +379,11 @@ checks against the published 5.2.10 executable and `make release-check`.
 Do not infer multi-architecture compatibility from portable source. Do not add
 precompiled optional libraries to make a package build.
 
-Publish 5.2.11 only as an official release after all required validation gates
+Publish each version only as an official release after all required validation gates
 are satisfied. Do not publish a candidate or known-issues prerelease. Missing
 critical tests or unresolved failures block publication.
 Use `SHA256SUMS`, `SHA256SUMS.asc` and `release-key.asc`; verify the current
-5.2.11 fingerprint independently: `0CFA43B9AA9642EAAF2BE983C4C661C9ECFB46E8`.
+signing key fingerprint independently: `0CFA43B9AA9642EAAF2BE983C4C661C9ECFB46E8`.
 The registered legacy key `CF8BA569591B6E7F4D24B0736C95BFAE0646DCCA` remains
 applicable to earlier artifacts signed with it. Preserve their signatures and
 release-specific verification instructions. Verify the expected key identity
