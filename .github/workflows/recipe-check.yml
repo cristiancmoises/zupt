@@ -1,0 +1,49 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+name: Release recipe check
+on:
+  push:
+    branches: ['release-build/recipes-5.2.12-check']
+permissions:
+  contents: read
+jobs:
+  arch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build, install and test the PKGBUILD as an unprivileged user
+        run: |
+          docker run --rm -v "$PWD/packaging/aur:/in:ro" archlinux:base-devel bash -ec '
+            pacman -Syu --noconfirm --needed rust make gcc git python namcap
+            useradd -m builder; install -d -o builder /w; install -o builder /in/PKGBUILD /w/PKGBUILD
+            su builder -c "cd /w && makepkg --cleanbuild --noconfirm && namcap PKGBUILD"
+            rm -f /w/*-debug-*.pkg.tar.*
+            pacman -U --noconfirm /w/zupt-5*.pkg.tar.*
+            zupt --version; cd "$(mktemp -d)"; head -c 200000 "$(command -v zupt)" > a
+            zupt compress t.zupt a; zupt test t.zupt; zupt extract -o o t.zupt; cmp a "$(find o -type f)"; echo ARCH-OK'
+  homebrew:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build, test and audit the formula
+        run: |
+          set -euo pipefail
+          command -v brew >/dev/null || eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+          git config --global user.email ci@example.invalid; git config --global user.name ci
+          brew tap-new local/zupt
+          install -m 0644 packaging/homebrew/zupt.rb "$(brew --repo local/zupt)/Formula/zupt.rb"
+          brew trust local/zupt 2>/dev/null || true
+          brew install --build-from-source local/zupt/zupt
+          brew test local/zupt/zupt
+          zupt --version
+          brew audit --formula local/zupt/zupt || echo '::warning::brew audit reported notes'
+          echo BREW-OK
