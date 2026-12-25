@@ -15,7 +15,7 @@ jobs:
           persist-credentials: false
       - name: Trace the failing SDK tests inside the Homebrew build
         run: |
-          set -uo pipefail
+          set +e
           eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
           sudo apt-get install -y strace >/dev/null
           git config --global user.email ci@example.invalid; git config --global user.name ci
