@@ -179,7 +179,7 @@ private-library RPATH.
 | Windows | `.github/workflows/cross-platform.yml` | tested ZIP payload rewrapped as `zupt-5.2.12-windows-x86_64.zupt` |
 | macOS | `packaging/build-dmg.sh` | native arm64 DMG inside `zupt-5.2.12-macos-arm64.zupt`, not universal |
 | Arch Linux | `packaging/aur/PKGBUILD` | AUR package recipe |
-| Homebrew | `packaging/homebrew/zupt.rb` | formula-built package |
+| Homebrew (macOS only) | `packaging/homebrew/zupt.rb` | formula-built package |
 | Guix | `packaging/guix/zupt.scm` | Rust CLI and Qt GUI packages from the signed 5.2.12 source |
 | Nix | `packaging/nix/flake.nix` | Rust CLI and Qt GUI packages for x86_64 Linux from the signed 5.2.12 source |
 

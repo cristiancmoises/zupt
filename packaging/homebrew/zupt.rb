@@ -14,6 +14,9 @@ class Zupt < Formula
 
   depends_on "make" => :build
   depends_on "rust" => :build
+  # On Linux, Homebrew's Landlock sandbox denies the cross-directory links and
+  # renames that ZUPT 5.2.12 uses to publish its output, so its tests fail there.
+  depends_on :macos
 
   def install
     # Homebrew adds target-cpu=native to source builds. The vendored
