@@ -6,33 +6,25 @@ on:
 permissions:
   contents: read
 jobs:
-  homebrew-diagnose:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
+  homebrew:
+    runs-on: macos-latest
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Trace the failing SDK tests inside the Homebrew build
+      - name: Build, test and audit both formulas
         run: |
-          set +e
-          eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
-          sudo apt-get install -y strace >/dev/null
+          set -euo pipefail
           git config --global user.email ci@example.invalid; git config --global user.name ci
-          brew tap-new local/zupt >/dev/null
-          F="$(brew --repo local/zupt)/Formula/zupt.rb"; cp packaging/homebrew/zupt.rb "$F"
-          cat > /home/runner/diag.sh <<'D'
-          id; umask; echo "TMPDIR=$TMPDIR"; ls -ld "$TMPDIR" "$PWD"; stat -f "$TMPDIR"
-          grep -E 'NoNewPrivs|Seccomp|CapEff' /proc/self/status; cat /proc/self/uid_map
-          grep -E ' (/|/tmp|/var/tmp|/proc|/home)[^ ]* ' /proc/self/mountinfo
-          T=$(find . -path '*deps/zupt*sdk*' -type f -perm -u+x ! -name '*.so' | head -4); echo "$T"
-          for t in $T; do /usr/bin/strace -f -o /tmp/tr.$$ "$t" exported_extraction_pins --test-threads=1; grep -E '= -1 E' /tmp/tr.$$ | grep -vE 'ENOENT.*(ld.so|/etc|/sys)' | tail -25; done
-          exit 1
-          D
-          python3 - "$F" <<'P'
-          import sys;p=sys.argv[1];t=open(p).read()
-          t=t.replace('    system "gmake", *flags, "test-rust-sdk", "sdk-verify-symbols"\n','    system "sh", "-c", "gmake #{flags.join(\' \')} test-rust-sdk || sh /home/runner/diag.sh"\n');open(p,'w').write(t)
-          P
+          brew tap-new local/zupt
+          install -m 0644 packaging/homebrew/*.rb "$(brew --repo local/zupt)/Formula/"
           brew trust local/zupt 2>/dev/null || true
-          brew install --build-from-source local/zupt/zupt >/dev/null 2>&1
-          tail -n 170 ~/.cache/Homebrew/Logs/zupt/02.sh.log || ls -R ~/.cache/Homebrew/Logs
+          for f in zupt zupt-rust-dev; do
+            brew install --build-from-source "local/zupt/$f"
+            brew test "local/zupt/$f"
+            zupt --version
+            brew audit --formula "local/zupt/$f" || echo '::warning::brew audit reported notes'
+            brew uninstall "local/zupt/$f"
+          done
+          echo BREW-OK
