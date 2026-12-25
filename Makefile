@@ -505,7 +505,7 @@ audit-rust-android:
 # Formal gate: needs Jasmin 2026.09.0 (JASMINC, JASMIN_CT, JASMIN_SAFETY) and
 # EasyCrypt with the Jasmin library for the functional-correctness proofs.
 test-jasmin: $(TARGET)
-	$(Q)bash tests/test_jasmin_source.sh ./$(TARGET)
+	$(Q)CARGO_TARGET_DIR="$(abspath $(RUST_TARGET_DIR))" bash tests/test_jasmin_source.sh ./$(TARGET)
 
 audit-rust-varint:
 	$(Q)CARGO="$(CARGO)" bash tests/test_rust_varint.sh --audit

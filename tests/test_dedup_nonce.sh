@@ -25,7 +25,7 @@ T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 head -c 1048576 /dev/urandom > "$T/f.bin"
 "$ZUPT" compress --dedup -p testpw "$T/a.zupt" "$T/f.bin" >/dev/null 2>&1
 
-python3 - "$T/a.zupt" "$repo_root/tests" <<'PYCODE'
+python3 -B - "$T/a.zupt" "$repo_root/tests" <<'PYCODE'
 import pathlib
 import sys
 

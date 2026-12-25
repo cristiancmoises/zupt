@@ -27,7 +27,7 @@ chmod 600 "$tmp/password"
     "$tmp/format.zupt" "$tmp/input" >/dev/null 2>&1 ||
     fail 'could not create PBKDF2 archive fixture'
 
-python3 - "$tmp/format.zupt" "$repo_root/tests" <<'PY'
+python3 -B - "$tmp/format.zupt" "$repo_root/tests" <<'PY'
 import pathlib
 import struct
 import sys
