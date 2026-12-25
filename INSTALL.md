@@ -267,7 +267,12 @@ cd packaging/aur
 makepkg --cleanbuild
 ```
 
-For Homebrew, put the formula in a local tap. From the repository root,
+The Homebrew formula supports macOS only. On Linux, the Homebrew build sandbox
+denies the cross-directory links and renames that ZUPT 5.2.12 uses to write its
+output; use another Linux package there. A Landlock sandbox that denies them
+stops the ZUPT command line in the same way.
+
+For Homebrew on macOS, put the formula in a local tap. From the repository root,
 create the tap once, then install and test its source build.
 
 ```sh
