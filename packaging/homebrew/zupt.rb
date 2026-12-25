@@ -17,6 +17,10 @@ class Zupt < Formula
     system "gmake", *flags, "all", "sdk"
     system "gmake", *flags, "test-rust-sdk", "sdk-verify-symbols"
     system "gmake", *flags, "install", "sdk-install"
+    doc.install "README.md", "README.pt-BR.md", "DOCUMENTACAO.pt-BR.md", "SECURITY.md", "CHANGELOG.md"
+    %w[LICENSE-BSD-3-Clause LICENSE-CC0-1.0].each do |notice|
+      odie "missing installed license #{notice}" unless (share/"licenses/zupt"/notice).exist?
+    end
   end
 
   test do
