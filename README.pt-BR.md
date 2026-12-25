@@ -19,9 +19,9 @@ desktop em Qt são implementados em Rust.
 
 > **Situação da versão.** A versão atual é o **ZUPT 5.2.12**. Ela adiciona
 > o cofre somente leitura do desktop para imagens, vídeo, áudio, PDF, texto e
-> documentos Office, volta a gravar quadros VaptVupt com os estágios de
-> entropia e o parsing ótimo do 5.2.10, usando o codificador Rust do
-> VaptVupt Codec 3.0.0, e reforça o tratamento de buffers seguros. Arquivos e chaves existentes dispensam
+> documentos Office, volta a gravar quadros do VaptVupt 2.65.14 com os
+> estágios de entropia e o parsing ótimo do 5.2.10 e reforça o tratamento de
+> buffers seguros. Arquivos e chaves existentes dispensam
 > conversão. Veja as [mudanças](CHANGELOG.md). Para reproduzir os pacotes
 > publicados, compile a partir da tag assinada `v5.2.12`.
 
@@ -103,14 +103,16 @@ pacote comunitário para openSUSE.
 O [perfil PQ versionado](THREAT_MODEL.md#current-rust-native-pq-profile)
 documenta migração, compatibilidade e limites de validação.
 
-## Codec VaptVupt 3.0.0
+## Codec VaptVupt 2.65.14
 
-O ZUPT grava quadros VaptVupt com o codificador do VaptVupt Codec 3.0.0
-(tag assinada `v3.0.0`), incluído em `rust/vendor`. Ele produz os mesmos
-bytes que o codec em C; assim, os níveis 3 a 9 recuperam os estágios de
-entropia Huffman/ANS, e os níveis 8 e 9 o parsing ótimo, ausentes no
-gravador Rust do 5.2.11. O decodificador Rust do próprio ZUPT, que acompanha
-o VaptVupt 2.65.14, lê os quadros. O formato de quadros v1 não mudou: o ZUPT
+O ZUPT 5.2.12 grava os quadros do codec VaptVupt 2.65.14. O codificador é o
+codificador Rust do VaptVupt Codec 3.0.0 (tag assinada `v3.0.0`), incluído em
+`rust/vendor`, cuja saída é idêntica byte a byte à do codificador C 2.65.14
+nos três modos, com e sem o filtro de desvios. Assim, os níveis 3 a 9
+recuperam os estágios de entropia Huffman/ANS, e os níveis 8 e 9 o parsing
+ótimo, ausentes no gravador Rust do 5.2.11. O decodificador Rust do próprio
+ZUPT, que acompanha o 2.65.14, lê os quadros. Uma versão futura do ZUPT
+adotará o codec 3.0 completo em Rust. O formato de quadros v1 não mudou: o ZUPT
 lê os quadros gravados pela ferramenta de linha de comando do codec nos três
 modos, com BCJ e com threads, e o ZUPT 5.2.10 e o 5.2.11 leem os novos
 arquivos. Arquivos existentes dispensam migração; arquivos sem
@@ -320,7 +322,7 @@ outro.
 | 5.2.9 | 2.65.11 |
 | 5.2.10 | 2.65.13 |
 | 5.2.11 | 2.65.13 (porte em Rust) |
-| 5.2.12 | codificador 3.0.0, porte do decodificador 2.65.14 (Rust) |
+| 5.2.12 | 2.65.14 (Rust: codificador do codec 3.0.0, porte do decodificador do ZUPT) |
 
 Repositórios: [GitHub](https://github.com/cristiancmoises/zupt) ·
 [Security Ops](https://git.securityops.co/cristiancmoises/zupt) ·

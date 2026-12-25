@@ -18,9 +18,8 @@ application are implemented in Rust.
 
 > **Release status.** The current release is **ZUPT 5.2.12**. It adds the
 > read-only desktop vault for images, video, audio, PDF, text and Office
-> documents, writes VaptVupt frames with the VaptVupt Codec 3.0.0 Rust encoder
-> again with the entropy stages and optimal parse of 5.2.10, and tightens
-> secure buffer handling. Existing archives and keys need no conversion. See the
+> documents, writes VaptVupt 2.65.14 frames again with the entropy stages and
+> optimal parse of 5.2.10, and tightens secure buffer handling. Existing archives and keys need no conversion. See the
 > [changes](CHANGELOG.md). To reproduce published packages, build from the
 > signed `v5.2.12` tag.
 
@@ -99,13 +98,15 @@ community openSUSE package.
 The [versioned PQ profile](THREAT_MODEL.md#current-rust-native-pq-profile)
 documents migration commands, compatibility and validation limits.
 
-## VaptVupt codec 3.0.0
+## VaptVupt codec 2.65.14
 
-ZUPT writes VaptVupt frames with the encoder of VaptVupt Codec 3.0.0 (signed
-tag `v3.0.0`), bundled under `rust/vendor`. It produces the same bytes as the
-C codec, so levels 3-9 regain the Huffman/ANS entropy stages and level 8-9
-optimal parse that the 5.2.11 Rust writer lacked. ZUPT's own Rust decoder,
-which follows VaptVupt 2.65.14, reads the frames. The v1 frame format is
+ZUPT 5.2.12 writes the frames of VaptVupt codec 2.65.14. The encoder is the
+Rust encoder of VaptVupt Codec 3.0.0 (signed tag `v3.0.0`), bundled under
+`rust/vendor`, whose output is byte-identical to the 2.65.14 C encoder in all
+three modes, with and without the branch filter. Levels 3-9 thus regain the
+Huffman/ANS entropy stages and levels 8-9 the optimal parse that the 5.2.11
+Rust writer lacked. ZUPT's own Rust decoder, which follows 2.65.14, reads the
+frames. A later ZUPT release will adopt the complete Rust codec 3.0. The v1 frame format is
 unchanged: ZUPT reads frames written by the codec's command-line tool in all
 three modes, with BCJ and with threads, and ZUPT 5.2.10 and 5.2.11 read the
 new archives. Existing
@@ -307,7 +308,7 @@ distinct deliverables; tests for one do not validate the other.
 | 5.2.9 | 2.65.11 |
 | 5.2.10 | 2.65.13 |
 | 5.2.11 | 2.65.13 (Rust port) |
-| 5.2.12 | 3.0.0 encoder, 2.65.14 decoder port (Rust) |
+| 5.2.12 | 2.65.14 (Rust: codec 3.0.0 encoder, ZUPT decoder port) |
 
 Source mirrors: [GitHub](https://github.com/cristiancmoises/zupt) ·
 [Security Ops](https://git.securityops.co/cristiancmoises/zupt) ·

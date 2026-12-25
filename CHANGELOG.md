@@ -34,13 +34,13 @@
 - Include the Android reader for plain and password-protected desktop
   archives. It verifies every member before returning a listing or publishing
   extracted files. Recipient archives still require a desktop reader.
-- Write VaptVupt frames with the encoder of VaptVupt Codec 3.0.0 (signed tag
-  `v3.0.0`, bundled under `rust/vendor`). The 5.2.11 Rust writer emitted only
+- Write VaptVupt 2.65.14 frames with the Rust encoder of VaptVupt Codec 3.0.0
+  (signed tag `v3.0.0`, bundled under `rust/vendor`), whose output is
+  byte-identical to the 2.65.14 C encoder. The 5.2.11 Rust writer emitted only
   plain LZ tokens at every level, so archives compressed far worse than with
   5.2.10: the Silesia `xml` file reached 4.94:1 at level 9 instead of 9.82:1.
-  The codec produces the same bytes as the C encoder, restoring the
-  Huffman/ANS entropy stages at levels 3-9, the optimal parse at levels 8-9
-  and the automatic x86/ARM64 branch filter. Frames no longer carry their own
+  This restores the Huffman/ANS entropy stages at levels 3-9, the optimal
+  parse at levels 8-9 and the automatic x86/ARM64 branch filter. Frames no longer carry their own
   checksum footer, as in 5.2.10; the block XXH64 and MAC still cover the data.
   The v1 frame format is unchanged. ZUPT 5.2.10 and 5.2.11 read the new
   archives, and the decoder still follows VaptVupt 2.65.14.
